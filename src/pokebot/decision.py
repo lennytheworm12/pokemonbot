@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from .actions import Action, legal_actions
+from .belief import OpponentBelief
 
 
 @dataclass(frozen=True)
@@ -26,6 +27,11 @@ class Decision:
     @property
     def request(self) -> dict[str, Any]:
         return self.obs["request"]
+
+    @property
+    def belief(self) -> OpponentBelief | None:
+        """Belief over the opponent's hidden sets; None unless the agent sets needs_belief."""
+        return OpponentBelief.from_obs(self.obs)
 
     @property
     def is_team_preview(self) -> bool:

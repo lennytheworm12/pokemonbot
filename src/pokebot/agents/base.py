@@ -16,6 +16,9 @@ class Agent:
 
     #: Whether this agent needs damage-calc features (they cost sim throughput).
     needs_features: bool = False
+    #: Whether this agent wants the belief over opponent sets (`obs["belief"]`); when the
+    #: agent also uses features, they then average over the belief instead of one guess.
+    needs_belief: bool = False
 
     def act(self, d: Decision, rng: random.Random) -> str:
         if d.is_team_preview:

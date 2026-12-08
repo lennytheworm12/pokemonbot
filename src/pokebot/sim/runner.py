@@ -92,7 +92,9 @@ def play_battles(
             live[w][spec.id] = _Live(spec, {s: random.Random(f"{spec.seed}:{s}") for s in ("p1", "p2")})
             start.append({"id": spec.id, "format": spec.format, "seed": spec.sim_seed(),
                           "p1": spec.p1_team, "p2": spec.p2_team,
-                          "features": features, "keepLog": keep_logs})
+                          "features": features, "keepLog": keep_logs,
+                          "belief": {"p1": agents[spec.p1_agent].needs_belief,
+                                     "p2": agents[spec.p2_agent].needs_belief}})
         step = []
         for b in live[w].values():
             if not b.pending:
