@@ -18,3 +18,7 @@ results/
 
 # Node sim worker
 sim/node_modules/
+
+# Smogon usage stats and generated teams (downloaded / regenerated on demand)
+data/usage/
+data/variants/

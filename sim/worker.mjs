@@ -2,6 +2,7 @@
 // Holds no logic of its own; see src/host.mjs.
 import {createInterface} from 'node:readline';
 import {BattleHost, SimError, teamStats, validateTeam} from './src/host.mjs';
+import {dexInfo} from './src/dex.mjs';
 
 const host = new BattleHost();
 
@@ -16,6 +17,8 @@ function handle(msg) {
       ]};
     case 'stats': // real stats of each set in packed teams: {species: {hp, atk, ...}} per team
       return {results: msg.teams.map(teamStats)};
+    case 'dex':
+      return {result: dexInfo(msg.gen || 9, msg)};
     case 'ping':
       return {pong: true, battles: host.battles.size};
     default:

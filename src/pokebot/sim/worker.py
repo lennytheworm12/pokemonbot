@@ -14,6 +14,9 @@ Wire protocol (one JSON object per line each way):
 
     -> {"op": "stats", "teams": [packed, ...]}      real stats of each set (for evaluation)
     <- {"results": [{species: {"hp", "atk", "def", "spa", "spd", "spe"}}]}
+    -> {"op": "dex", "gen": 9, "species": [name, ...], "moves": [name, ...]}
+    <- {"result": {"species": {name: {name, baseSpecies, types, baseStats} | {exists: false}},
+                   "moves": {name: {name, category, type} | {exists: false}}}}
 
     <- {"error": {"kind", "message"}}   on any failure; the worker stays usable.
 
@@ -113,6 +116,9 @@ class SimWorker:
     def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
         return self.request({"op": "validate", "format": fmt, "teams": teams})["results"]
 
+    def dex(self, species: list[str] = (), moves: list[str] = (), gen: int = 9) -> dict[str, Any]:
+        return self.request({"op": "dex", "gen": gen, "species": list(species), "moves": list(moves)})["result"]
+
     def stderr_tail(self, n: int = 4000) -> str:
         self._stderr.seek(0)
         return self._stderr.read()[-n:]
@@ -169,6 +175,13 @@ class WorkerPool:
         i, reply = self.recv_any()
         assert i == 0, i
         return reply["results"]
+
+    def dex(self, species: list[str] = (), moves: list[str] = (), gen: int = 9) -> dict[str, Any]:
+        """Must not overlap with other traffic on the pool."""
+        self.send(0, {"op": "dex", "gen": gen, "species": list(species), "moves": list(moves)})
+        i, reply = self.recv_any()
+        assert i == 0, i
+        return reply["result"]
 
     def close(self) -> None:
         for w in self.workers:

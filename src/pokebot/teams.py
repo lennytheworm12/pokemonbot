@@ -1,10 +1,9 @@
 """Where battle teams come from.
 
-Training will draw opponents from a `TeamSource`. Today the only source is a fixed pool of
-hand-written meta teams. The plan is to add sources that mutate those teams (swap a member
-for a likely teammate from Smogon usage stats, or for a similar Pokemon picked at random)
-so the agent sees many plausible variants instead of memorising a handful of teams; any such
-source only has to implement `sample`.
+Training draws opponents from a `TeamSource`: either a fixed pool of hand-written meta teams
+(`FixedPool`), or `pokebot.variants.VariantSource`, which mutates those teams using Smogon
+usage stats so the agent sees many plausible variants instead of memorising a handful of
+teams. Any source only has to implement `sample`.
 """
 from __future__ import annotations
 
@@ -20,6 +19,8 @@ TEAMS_DIR = Path(__file__).resolve().parents[2] / "teams"
 class Team:
     name: str
     text: str  # Showdown export format; the sim validates and packs it
+    origin: str = ""                # for a variant: the meta team it was made from
+    changes: tuple[str, ...] = ()   # for a variant: what was changed, human readable
 
 
 class TeamSource(Protocol):
