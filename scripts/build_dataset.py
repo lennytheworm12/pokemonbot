@@ -1,0 +1,132 @@
+"""Convert downloaded replays (scripts/fetch_replays.py) into training shards.
+
+    python scripts/build_dataset.py --min-rating 1500 --workers 8
+    python scripts/build_dataset.py --inputs "data/replays/raw/showdown-*.jsonl.gz" --out data/replays/val
+
+Each replay becomes two trajectories (one per player). Every worker process runs its own
+Node converter (sim/src/replay.mjs) and encoder, so this scales with CPU cores. Roughly
+5-10 ms per decision per core with damage features and belief on.
+"""
+from __future__ import annotations
+
+import argparse
+import glob
+import gzip
+import json
+import multiprocessing as mp
+import time
+from collections import Counter
+from datetime import datetime, timezone
+from pathlib import Path
+
+from pokebot.belief import BeliefFeatures
+from pokebot.encoding import StateEncoder
+from pokebot.imitation.dataset import ShardWriter, encode_trajectory
+from pokebot.sim.worker import SimWorker
+
+ROOT = Path(__file__).resolve().parents[1]
+
+_worker: SimWorker | None = None
+_encoder: StateEncoder | None = None
+_opts: dict = {}
+
+
+def _init(opts: dict) -> None:
+    global _worker, _encoder, _opts
+    _opts = opts
+    _worker = SimWorker()
+    _encoder = StateEncoder(belief=BeliefFeatures() if opts["belief"] else None)
+
+
+def _convert(batch: list[dict]) -> list[tuple]:
+    assert _worker is not None and _encoder is not None
+    reply = _worker.request({"op": "convert", "replays": [{"id": r["id"], "log": r["log"]} for r in batch],
+                             "features": _opts["features"], "belief": _opts["belief"]}, timeout_s=600)
+    rating = {r["id"]: r.get("rating") for r in batch}
+    out = []
+    for res in reply["results"]:
+        if not res["ok"]:
+            out.append(("error", res["id"], res["error"]["kind"], res["error"]["message"]))
+            continue
+        trajs = []
+        for side, s in res["sides"].items():
+            if not s["steps"]:
+                continue
+            arrays = encode_trajectory(_encoder, s["steps"])
+            trajs.append((arrays, {"id": res["id"], "side": side, "won": s["won"], "rating": rating[res["id"]]}))
+        out.append(("ok", res["id"], trajs, res["stats"]))
+    return out
+
+
+def read_replays(patterns: list[str], min_rating: int, since: int, limit: int | None):
+    seen = set()
+    for pat in patterns:
+        for path in sorted(glob.glob(pat)):
+            with gzip.open(path, "rt", encoding="utf-8") as fh:
+                for line in fh:
+                    r = json.loads(line)
+                    if r["id"] in seen or (r.get("rating") or 0) < min_rating or (r.get("uploadtime") or 0) < since:
+                        continue
+                    seen.add(r["id"])
+                    yield r
+                    if limit and len(seen) >= limit:
+                        return
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--inputs", nargs="+", default=[str(ROOT / "data/replays/raw/*.jsonl.gz")])
+    ap.add_argument("--out", default=str(ROOT / "data/replays/shards"))
+    ap.add_argument("--prefix", default="shard")
+    ap.add_argument("--min-rating", type=int, default=0)
+    ap.add_argument("--since", help="YYYY-MM-DD")
+    ap.add_argument("--limit", type=int, help="stop after this many replays")
+    ap.add_argument("--workers", type=int, default=max(1, mp.cpu_count() - 1))
+    ap.add_argument("--per-shard", type=int, default=4000, help="trajectories per shard")
+    ap.add_argument("--batch", type=int, default=4, help="replays per worker message")
+    ap.add_argument("--no-features", action="store_true", help="skip damage-calc features (faster)")
+    ap.add_argument("--no-belief", action="store_true", help="skip the belief over opponent sets (faster)")
+    args = ap.parse_args()
+
+    since = int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) if args.since else 0
+    opts = {"features": not args.no_features, "belief": not args.no_belief}
+    writer = ShardWriter(Path(args.out), args.prefix, args.per_shard)
+
+    def batches():
+        b = []
+        for r in read_replays(args.inputs, args.min_rating, since, args.limit):
+            b.append(r)
+            if len(b) == args.batch:
+                yield b
+                b = []
+        if b:
+            yield b
+
+    errors: Counter = Counter()
+    labels: Counter = Counter()
+    n_ok = n_steps = 0
+    t0 = time.time()
+    with mp.get_context("spawn").Pool(args.workers, initializer=_init, initargs=(opts,)) as pool:
+        for results in pool.imap_unordered(_convert, batches(), chunksize=1):
+            for res in results:
+                if res[0] == "error":
+                    errors[res[2]] += 1
+                    continue
+                n_ok += 1
+                labels.update(res[3])
+                for arrays, meta in res[2]:
+                    n_steps += len(arrays["action"])
+                    writer.add(arrays, meta)
+            if n_ok and n_ok % 500 < args.batch:
+                rate = n_steps / (time.time() - t0)
+                print(f"  {n_ok} replays, {n_steps} steps ({rate:.0f} steps/s), skipped {sum(errors.values())}", flush=True)
+    writer.flush()
+    total = n_ok + sum(errors.values())
+    print(f"converted {n_ok}/{total} replays into {n_steps} steps in {time.time() - t0:.0f}s")
+    print(f"labels: {dict(labels)}")
+    print(f"skipped: {dict(errors)}")
+    print(f"shards: {[p.name for p in writer.written]}")
+
+
+if __name__ == "__main__":
+    main()

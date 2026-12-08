@@ -14,6 +14,11 @@ Wire protocol (one JSON object per line each way):
 
     -> {"op": "stats", "teams": [packed, ...]}      real stats of each set (for evaluation)
     <- {"results": [{species: {"hp", "atk", "def", "spa", "spd", "spe"}}]}
+    -> {"op": "convert", "replays": [{"id", "log"}], "features": bool, "belief": bool}
+    <- {"results": [{"id", "ok", "error"?, "winner", "turns", "stats",
+                     "sides": {"p1": {"won", "team", "steps": [{"kind", "turn", "obs", "features"?, "action"}]}}}]}
+       Replay logs -> one trajectory per player (sim/src/replay.mjs).
+
     -> {"op": "dex", "gen": 9, "species": [name, ...], "moves": [name, ...]}
     <- {"result": {"species": {name: {name, baseSpecies, types, baseStats} | {exists: false}},
                    "moves": {name: {name, category, type} | {exists: false}}}}
