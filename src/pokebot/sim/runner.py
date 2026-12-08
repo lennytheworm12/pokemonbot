@@ -1,0 +1,143 @@
+"""Run many battles between agents across a pool of sim worker processes.
+
+Each worker hosts many battles at once and has at most one message in flight. As soon as a
+worker replies, the runner picks moves for its waiting battles, tops it up with new battles,
+and sends it straight back, so no worker idles while another is still simulating.
+"""
+from __future__ import annotations
+
+import random
+import time
+from dataclasses import dataclass, field
+from typing import Iterable
+
+from ..agents.base import Agent
+from ..decision import Decision
+from .worker import WorkerPool
+
+MAX_TURNS = 1000  # Showdown ends battles at turn 1000; this bounds our own loop.
+
+
+@dataclass(frozen=True)
+class BattleSpec:
+    """Everything needed to replay a battle exactly: teams (packed), seed, agents, format."""
+
+    id: int
+    p1_team: str
+    p2_team: str
+    seed: int
+    p1_agent: str = "p1"  # key into the `agents` mapping given to play_battles
+    p2_agent: str = "p2"
+    format: str = "gen9ou"
+    tag: tuple = ()  # caller's bookkeeping, returned untouched
+
+    def sim_seed(self) -> str:
+        return "sodium," + f"{self.seed % (1 << 128):032x}"
+
+
+@dataclass
+class BattleResult:
+    spec: BattleSpec
+    winner: str | None  # "p1", "p2", or None for a tie
+    turns: int
+    decisions: int
+    log: str | None = None
+
+
+@dataclass
+class RunStats:
+    battles: int = 0
+    decisions: int = 0
+    wall_s: float = 0.0
+    host_s: float = 0.0  # time workers spent simulating, summed over workers
+
+    @property
+    def battles_per_s(self) -> float:
+        return self.battles / self.wall_s if self.wall_s else 0.0
+
+    @property
+    def decisions_per_s(self) -> float:
+        return self.decisions / self.wall_s if self.wall_s else 0.0
+
+
+@dataclass
+class _Live:
+    spec: BattleSpec
+    rngs: dict[str, random.Random]
+    pending: list[Decision] = field(default_factory=list)
+    decisions: int = 0
+
+
+def play_battles(
+    specs: Iterable[BattleSpec],
+    agents: dict[str, Agent],
+    pool: WorkerPool,
+    per_worker: int = 16,
+    keep_logs: bool = False,
+    stats: RunStats | None = None,
+) -> list[BattleResult]:
+    queue = list(specs)
+    queue.reverse()  # pop() from the end keeps spec order
+    total = len(queue)
+    features = any(agents[n].needs_features for s in queue for n in (s.p1_agent, s.p2_agent))
+    live: list[dict[int, _Live]] = [{} for _ in range(len(pool))]
+    results: list[BattleResult] = []
+    stats = stats if stats is not None else RunStats()
+    t0 = time.perf_counter()
+
+    def next_msg(w: int) -> dict | None:
+        start = []
+        while queue and len(live[w]) < per_worker:
+            spec = queue.pop()
+            live[w][spec.id] = _Live(spec, {s: random.Random(f"{spec.seed}:{s}") for s in ("p1", "p2")})
+            start.append({"id": spec.id, "format": spec.format, "seed": spec.sim_seed(),
+                          "p1": spec.p1_team, "p2": spec.p2_team,
+                          "features": features, "keepLog": keep_logs})
+        step = []
+        for b in live[w].values():
+            if not b.pending:
+                continue
+            who = {"p1": b.spec.p1_agent, "p2": b.spec.p2_agent}
+            step.append({"id": b.spec.id,
+                         "choices": {d.side: agents[who[d.side]].act(d, b.rngs[d.side]) for d in b.pending}})
+            b.decisions += len(b.pending)
+            b.pending = []
+        return {"op": "advance", "start": start, "step": step} if start or step else None
+
+    def absorb(w: int, reply: dict) -> None:
+        stats.host_s += reply.get("host_ms", 0.0) / 1000
+        for r in reply["results"]:
+            b = live[w][r["id"]]
+            if r["ended"]:
+                del live[w][r["id"]]
+                results.append(BattleResult(b.spec, r["winner"], r["turns"], b.decisions, r.get("log")))
+            else:
+                b.pending = [Decision.from_wire(d) for d in r["decisions"]]
+                assert b.pending, f"battle {b.spec.id} is stuck: not ended and nobody to move"
+
+    in_flight = 0
+    for w in range(len(pool)):
+        msg = next_msg(w)
+        if msg:
+            pool.send(w, msg)
+            in_flight += 1
+    # Every reply advances at least one battle by one decision: a loose but finite bound.
+    for _ in range((total + 1) * MAX_TURNS * 4):
+        if not in_flight:
+            break
+        w, reply = pool.recv_any()
+        in_flight -= 1
+        absorb(w, reply)
+        msg = next_msg(w)
+        if msg:
+            pool.send(w, msg)
+            in_flight += 1
+    else:
+        raise RuntimeError("battle loop exceeded its iteration bound")
+    assert len(results) == total, (len(results), total)
+
+    stats.wall_s += time.perf_counter() - t0
+    stats.battles += len(results)
+    stats.decisions += sum(r.decisions for r in results)
+    results.sort(key=lambda r: r.spec.id)
+    return results

@@ -1,0 +1,176 @@
+// Runs Showdown battles in-process and turns them into per-player decision points.
+//
+// The simulator (@pkmn/sim) is Showdown's own engine, so mechanics match the ladder exactly.
+// Each player also gets a @pkmn/client view built only from the protocol lines that player
+// would see online, so observations never leak hidden information (the opponent's unrevealed
+// moves, items, EVs, or the random rolls ahead).
+import {Battle, Teams, TeamValidator, toID} from '@pkmn/sim';
+import {Battle as ClientBattle} from '@pkmn/client';
+import {Generations} from '@pkmn/data';
+import {Dex as DataDex} from '@pkmn/dex';
+
+import {buildObservation} from './observation.mjs';
+import {buildFeatures} from './features.mjs';
+
+const GENS = new Generations(DataDex);
+const SIDES = ['p1', 'p2'];
+
+export class SimError extends Error {
+  constructor(kind, message) {
+    super(message);
+    this.kind = kind;
+  }
+}
+
+/** Validates an exported (or packed) team against a format; returns {packed, errors}. */
+export function validateTeam(formatid, teamText) {
+  const sets = teamText.includes('\n') ? Teams.import(teamText) : Teams.unpack(teamText);
+  if (!sets || sets.length === 0) return {packed: null, errors: ['team did not parse']};
+  const errors = new TeamValidator(formatid).validateTeam(sets);
+  return {packed: errors ? null : Teams.pack(sets), errors: errors || []};
+}
+
+/** Splits a sim 'update' chunk into what each player and a spectator can see. */
+function splitUpdate(lines) {
+  const out = {p1: [], p2: [], spectator: []};
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('|split|')) {
+      const owner = line.slice('|split|'.length);
+      const secret = lines[i + 1];
+      const pub = lines[i + 2];
+      for (const side of SIDES) out[side].push(side === owner ? secret : pub);
+      out.spectator.push(pub);
+      i += 2;
+    } else {
+      for (const side of SIDES) out[side].push(line);
+      out.spectator.push(line);
+    }
+  }
+  return out;
+}
+
+class HostedBattle {
+  constructor({id, format, seed, p1, p2, features, keepLog}) {
+    this.id = id;
+    this.features = !!features;
+    this.keepLog = !!keepLog;
+    this.spectatorLog = [];
+    this.requests = {p1: null, p2: null};
+    this.requestLines = {p1: null, p2: null};
+    this.errors = {p1: null, p2: null};
+    this.end = null;
+    this.sets = {p1: Teams.unpack(p1), p2: Teams.unpack(p2)};
+    if (!this.sets.p1 || !this.sets.p2) throw new SimError('bad_team', `battle ${id}: team did not unpack`);
+    // Views learn our own team from requests; own EVs/natures for damage calcs come from this.sets.
+    this.views = {p1: new ClientBattle(GENS, 'p1'), p2: new ClientBattle(GENS, 'p2')};
+    this.pendingLines = {p1: [], p2: []};
+    this.sim = new Battle({formatid: format, seed, send: (type, data) => this.onSend(type, data)});
+    this.sim.setPlayer('p1', {name: 'p1', team: p1});
+    this.sim.setPlayer('p2', {name: 'p2', team: p2});
+    this.flush();
+  }
+
+  onSend(type, data) {
+    if (type === 'update') {
+      const split = splitUpdate(data);
+      for (const side of SIDES) this.pendingLines[side].push(...split[side]);
+      if (this.keepLog) this.spectatorLog.push(...split.spectator);
+    } else if (type === 'sideupdate') {
+      const nl = data.indexOf('\n');
+      const side = data.slice(0, nl);
+      const line = data.slice(nl + 1);
+      if (line.startsWith('|request|')) {
+        this.requestLines[side] = line;
+        this.requests[side] = JSON.parse(line.slice('|request|'.length));
+      } else if (line.startsWith('|error|')) {
+        this.errors[side] = line.slice('|error|'.length);
+      }
+    } else if (type === 'end') {
+      this.end = JSON.parse(data);
+    }
+  }
+
+  /** Pushes buffered sim output into the client views. */
+  flush() {
+    this.sim.sendUpdates();
+    for (const side of SIDES) {
+      const view = this.views[side];
+      for (const line of this.pendingLines[side]) view.add(line);
+      this.pendingLines[side] = [];
+      // The request is applied after the log so the view merges it into up-to-date state.
+      if (this.requestLines[side]) view.add(this.requestLines[side]);
+      this.requestLines[side] = null;
+    }
+  }
+
+  /** Sides that must choose now, with what they can see. */
+  decisions() {
+    if (this.sim.ended) return [];
+    const out = [];
+    for (const side of SIDES) {
+      const req = this.requests[side];
+      if (!req || req.wait || this.sim.getSide(side).isChoiceDone()) continue;
+      const decision = {side, obs: buildObservation(this.views[side], side, req)};
+      if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side]);
+      out.push(decision);
+    }
+    return out;
+  }
+
+  choose(choices) {
+    for (const side of Object.keys(choices)) {
+      if (!SIDES.includes(side)) throw new SimError('bad_side', `battle ${this.id}: unknown side ${side}`);
+      this.errors[side] = null;
+      const ok = this.sim.choose(side, choices[side]);
+      if (!ok) {
+        this.flush();
+        const err = this.errors[side] || 'choice rejected';
+        // An "Unavailable choice" means the player just learned something (e.g. a move is disabled);
+        // the sim has re-sent an updated request, so the side simply decides again.
+        if (err.startsWith('[Unavailable choice]')) continue;
+        throw new SimError('invalid_choice', `battle ${this.id} ${side} chose "${choices[side]}": ${err}`);
+      }
+    }
+    this.flush();
+  }
+
+  result() {
+    const r = {id: this.id, decisions: this.decisions(), ended: this.sim.ended};
+    if (this.sim.ended) {
+      r.winner = this.sim.winner === 'p1' ? 'p1' : this.sim.winner === 'p2' ? 'p2' : null;
+      r.turns = this.sim.turn;
+      if (this.keepLog) r.log = this.spectatorLog.join('\n');
+    }
+    return r;
+  }
+}
+
+/** Owns many concurrent battles; the unit a single worker process serves. */
+export class BattleHost {
+  constructor() {
+    this.battles = new Map();
+  }
+
+  start(spec) {
+    if (this.battles.has(spec.id)) throw new SimError('duplicate_id', `battle ${spec.id} already exists`);
+    const b = new HostedBattle(spec);
+    this.battles.set(spec.id, b);
+    return this.finish(b);
+  }
+
+  step(id, choices) {
+    const b = this.battles.get(id);
+    if (!b) throw new SimError('unknown_id', `battle ${id} does not exist`);
+    b.choose(choices);
+    return this.finish(b);
+  }
+
+  finish(b) {
+    const r = b.result();
+    if (r.ended) this.battles.delete(b.id);
+    return r;
+  }
+}
+
+export {toID};

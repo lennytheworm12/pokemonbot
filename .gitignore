@@ -14,3 +14,7 @@ logs/
 data/replays/
 *.pt
 *.zip
+results/
+
+# Node sim worker
+sim/node_modules/

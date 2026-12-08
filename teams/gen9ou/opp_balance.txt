@@ -1,0 +1,62 @@
+Gliscor @ Toxic Orb
+Ability: Poison Heal
+Tera Type: Dark
+EVs: 244 HP / 12 Def / 252 Spe
+Jolly Nature
+- Protect
+- Knock Off
+- Earthquake
+- Toxic
+
+Kyurem @ Leftovers
+Ability: Pressure
+Tera Type: Ground
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Freeze-Dry
+- Earth Power
+- Substitute
+- Protect
+
+Cinderace @ Heavy-Duty Boots
+Ability: Libero
+Tera Type: Fire
+EVs: 224 HP / 32 Atk / 252 Spe
+Jolly Nature
+- Pyro Ball
+- U-turn
+- Court Change
+- Will-O-Wisp
+
+Gholdengo @ Choice Scarf
+Ability: Good as Gold
+Tera Type: Steel
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Make It Rain
+- Shadow Ball
+- Trick
+- Psyshock
+
+Primarina @ Assault Vest
+Ability: Liquid Voice
+Tera Type: Poison
+EVs: 168 HP / 252 SpA / 88 Spe
+Modest Nature
+IVs: 0 Atk
+- Moonblast
+- Psychic Noise
+- Flip Turn
+- Surf
+
+Great Tusk @ Booster Energy
+Ability: Protosynthesis
+Tera Type: Ice
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Bulk Up
+- Headlong Rush
+- Ice Spinner
+- Rapid Spin

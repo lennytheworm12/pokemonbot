@@ -1,0 +1,62 @@
+Glimmora @ Focus Sash
+Ability: Toxic Debris
+Tera Type: Ghost
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Stealth Rock
+- Mortal Spin
+- Earth Power
+- Power Gem
+
+Iron Valiant @ Booster Energy
+Ability: Quark Drive
+Tera Type: Ghost
+EVs: 252 SpA / 4 SpD / 252 Spe
+Timid Nature
+IVs: 0 Atk
+- Calm Mind
+- Moonblast
+- Shadow Ball
+- Thunderbolt
+
+Raging Bolt @ Booster Energy
+Ability: Protosynthesis
+Tera Type: Fairy
+EVs: 4 Def / 252 SpA / 252 Spe
+Modest Nature
+IVs: 20 Atk
+- Calm Mind
+- Thunderclap
+- Thunderbolt
+- Dragon Pulse
+
+Kingambit @ Black Glasses
+Ability: Supreme Overlord
+Tera Type: Ghost
+EVs: 248 HP / 252 Atk / 8 Def
+Adamant Nature
+- Swords Dance
+- Sucker Punch
+- Kowtow Cleave
+- Low Kick
+
+Zamazenta @ Life Orb
+Ability: Dauntless Shield
+Tera Type: Fire
+EVs: 252 Atk / 4 SpD / 252 Spe
+Adamant Nature
+- Close Combat
+- Crunch
+- Stone Edge
+- Heavy Slam
+
+Dragonite @ Loaded Dice
+Ability: Multiscale
+Tera Type: Normal
+EVs: 252 Atk / 4 SpD / 252 Spe
+Jolly Nature
+- Dragon Dance
+- Scale Shot
+- Extreme Speed
+- Earthquake

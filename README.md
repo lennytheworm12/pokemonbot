@@ -1,48 +1,94 @@
 # pokemonbot
 
-An ML agent that plays competitive Pokemon battles on [Pokemon Showdown](https://pokemonshowdown.com/), built on [poke-env](https://github.com/hsahovic/poke-env).
+A decision model for competitive Pokemon, aiming at the top of the **Gen 9 OU** ladder on
+[Pokemon Showdown](https://pokemonshowdown.com/).
+
+The model is trained offline against a headless simulator and only hooked up to Showdown to
+play. The simulator is Showdown's own engine ([`@pkmn/sim`](https://github.com/pkmn/ps)),
+so the mechanics, the format rules and the banlist are exactly the ladder's.
 
 ## Plan
 
-1. **Baselines**: random and max-damage heuristic players to benchmark against.
-2. **Imitation learning**: train a policy on parsed human replays (high-ladder Gen 9 Random Battles / OU) to bootstrap.
-3. **RL fine-tuning**: PPO self-play against a pool of past checkpoints plus the heuristic bots.
+1. **Headless sim + baselines** (this stage): run thousands of OU battles a minute from Python;
+   random, max-damage and heuristic players to measure against.
+2. **Opponent pool**: current meta teams, plus variants made by swapping members for likely
+   teammates from Smogon usage stats or for similar Pokemon, so the agent can't just memorise
+   a few teams. Plug-in point: `TeamSource` in `src/pokebot/teams.py`.
+3. **Belief over hidden info**: a distribution over each opponent's set (moves, item, spread)
+   from usage stats, updated as things are revealed.
+4. **Imitation learning** from high-ladder OU replays, then **RL** in a league
+   (past checkpoints, heuristic bots, meta teams), AlphaStar style.
+5. A **faster engine** (e.g. poke-engine) for search and bulk self-play, checked against this one.
 
-Start with Gen 9 Random Battles (no team building), then move to a fixed-team format like OU.
+## How it fits together
+
+```
+Python (agents, training)                       Node (sim/)
+-------------------------                       ------------------------------------------
+scripts/round_robin.py                          worker.mjs    JSON lines over stdin/stdout
+  pokebot.sim.play_battles  ── "advance" ──►      src/host.mjs      @pkmn/sim battles
+    WorkerPool (N processes)  ◄── decisions ──    src/observation.mjs  per-player view
+    agents: random/maxdmg/heuristic               src/features.mjs     @smogon/calc damage
+```
+
+- **One worker = one Node process hosting many battles.** Each message to a worker carries
+  choices for all its waiting battles, and the pool serves whichever worker replies first, so
+  all CPU cores stay busy.
+- **The observation is the contract.** Each player gets only what it could see online: its
+  own team exactly (from Showdown's request), and the opponent as revealed so far (via
+  `@pkmn/client`, which tracks the battle log the same way the real client does). The same
+  observation builder will run when we connect to the real ladder, so the model sees identical
+  inputs online and offline.
+- **Fixed action space** (13 slots: 4 moves, 4 moves + Tera, 5 switches), with a legality
+  mask from the request. See `src/pokebot/actions.py`.
+- **Every battle is reproducible** from its seed, teams and agents.
+
+## Results so far
+
+`python scripts/round_robin.py --games 600 --workers 8` on a Ryzen 7 5700 (8 cores).
+Games are paired: same teams and seed, played once from each side, so team strength and side
+advantage cancel out. Teams are drawn from the 5-team pool in `teams/gen9ou/`.
+
+| A vs B | A's win rate | 95% CI | avg turns |
+|---|---|---|---|
+| random vs maxdmg | 2.0% | 1-3% | 32 |
+| random vs heuristic | 0.5% | 0-1% | 22 |
+| maxdmg vs heuristic | 26.8% | 23-31% | 24 |
+| random vs random | 47.5% | 44-51% | 89 |
+| maxdmg vs maxdmg | 50.5% | 47-54% | 30 |
+| heuristic vs heuristic | 50.0% | 46-54% | 28 |
+
+Throughput: about 20-35 battles/s (1.5-3k decisions/s) with 8 workers, i.e. roughly 100k
+battles an hour. Showdown's engine costs about 1 ms per decision and damage calcs about
+0.6 ms more; a faster engine is the next step if RL needs more.
 
 ## Setup
 
-Requires Python 3.10+ and Node.js (for a local Showdown server).
+Requires Python 3.10+ and Node.js 18+.
 
 ```bash
-# Local Showdown server (no rate limits, much faster than the public one)
-git clone https://github.com/smogon/pokemon-showdown.git
-cd pokemon-showdown
-npm install
-cp config/config-example.js config/config.js
-node pokemon-showdown start --no-security
-```
-
-```bash
-# This project
-python -m venv .venv
-source .venv/bin/activate   # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+cd sim && npm install && cd ..
 pip install -e .
+pytest
 ```
 
-## Run the baseline
-
-With the local server running:
+## Run
 
 ```bash
-python scripts/run_baseline.py --n-battles 100
+python scripts/round_robin.py --games 400            # baselines round-robin + throughput
+python scripts/save_replays.py --p1 heuristic --p2 maxdmg --games 3
+                                                     # open results/replays/*.html to watch
 ```
 
 ## Layout
 
 ```
-src/pokebot/agents/   # player implementations (heuristic, learned)
-scripts/              # entry points: baselines, training, evaluation
+sim/                    Node worker: Showdown engine, observations, damage features
+src/pokebot/sim/        Python side: worker processes, parallel battle runner
+src/pokebot/agents/     players (random, max damage, heuristic; learned ones later)
+src/pokebot/actions.py  fixed action space + legality
+src/pokebot/teams.py    team sources (fixed pool today, usage-stat variants later)
+teams/gen9ou/           meta team + opponent pool, Showdown export format
+scripts/                entry points
 tests/
 ```
