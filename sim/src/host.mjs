@@ -11,6 +11,7 @@ import {Dex as DataDex} from '@pkmn/dex';
 
 import {buildObservation} from './observation.mjs';
 import {buildFeatures} from './features.mjs';
+import {BeliefTracker} from './belief.mjs';
 
 const GENS = new Generations(DataDex);
 const SIDES = ['p1', 'p2'];
@@ -28,6 +29,26 @@ export function validateTeam(formatid, teamText) {
   if (!sets || sets.length === 0) return {packed: null, errors: ['team did not parse']};
   const errors = new TeamValidator(formatid).validateTeam(sets);
   return {packed: errors ? null : Teams.pack(sets), errors: errors || []};
+}
+
+/** Real stats of every set in a packed team, keyed by species. */
+export function teamStats(packed) {
+  const out = {};
+  for (const set of Teams.unpack(packed)) {
+    out[set.species] = statsOf(set);
+  }
+  return out;
+}
+
+function statsOf(set) {
+  const gen = GENS.get(9);
+  const species = gen.species.get(set.species);
+  const nature = gen.natures.get(set.nature || 'Serious');
+  const out = {};
+  for (const stat of ['hp', 'atk', 'def', 'spa', 'spd', 'spe']) {
+    out[stat] = gen.stats.calc(stat, species.baseStats[stat], set.ivs?.[stat] ?? 31, set.evs?.[stat] ?? 0, set.level || 100, nature);
+  }
+  return out;
 }
 
 /** Splits a sim 'update' chunk into what each player and a spectator can see. */
@@ -51,7 +72,7 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, keepLog}) {
+  constructor({id, format, seed, p1, p2, features, belief, keepLog}) {
     this.id = id;
     this.features = !!features;
     this.keepLog = !!keepLog;
@@ -64,6 +85,11 @@ class HostedBattle {
     if (!this.sets.p1 || !this.sets.p2) throw new SimError('bad_team', `battle ${id}: team did not unpack`);
     // Views learn our own team from requests; own EVs/natures for damage calcs come from this.sets.
     this.views = {p1: new ClientBattle(GENS, 'p1'), p2: new ClientBattle(GENS, 'p2')};
+    // Belief over the opponent's hidden sets, per side that asked for it (true, or {p1, p2}).
+    this.beliefs = {};
+    for (const side of SIDES) {
+      if (belief === true || belief?.[side]) this.beliefs[side] = new BeliefTracker(side, this.sets[side]);
+    }
     this.pendingLines = {p1: [], p2: []};
     this.sim = new Battle({formatid: format, seed, send: (type, data) => this.onSend(type, data)});
     this.sim.setPlayer('p1', {name: 'p1', team: p1});
@@ -96,7 +122,11 @@ class HostedBattle {
     this.sim.sendUpdates();
     for (const side of SIDES) {
       const view = this.views[side];
-      for (const line of this.pendingLines[side]) view.add(line);
+      const tracker = this.beliefs[side];
+      for (const line of this.pendingLines[side]) {
+        if (tracker) tracker.add(line, view); // sees the state before the line applies
+        view.add(line);
+      }
       this.pendingLines[side] = [];
       // The request is applied after the log so the view merges it into up-to-date state.
       if (this.requestLines[side]) view.add(this.requestLines[side]);
@@ -112,7 +142,9 @@ class HostedBattle {
       const req = this.requests[side];
       if (!req || req.wait || this.sim.getSide(side).isChoiceDone()) continue;
       const decision = {side, obs: buildObservation(this.views[side], side, req)};
-      if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side]);
+      const tracker = this.beliefs[side];
+      if (tracker) decision.obs.belief = tracker.summary(this.views[side]);
+      if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side], tracker);
       out.push(decision);
     }
     return out;

@@ -1,8 +1,9 @@
 """A hand-written player in the style of a decent beginner: take KOs, avoid bad matchups,
 set up or lay hazards when safe, heal when low, otherwise hit hard.
 
-Its numbers come from the damage calc in `features`, which assumes an unknown opponent
-spread (see sim/src/features.mjs). It is a sparring partner and a sanity check for the
+Its numbers come from the damage calc in `features`. `HeuristicAgent` assumes one average
+spread for the opponent; `HeuristicBeliefAgent` averages over the belief model's likely sets
+(sim/src/belief.mjs), which also tells it the opponent's unrevealed moves and likely Speed. It is a sparring partner and a sanity check for the
 learned agents, not something to tune for long.
 """
 from __future__ import annotations
@@ -48,12 +49,18 @@ class HeuristicAgent(Agent):
     def _threat(self, d: Decision, pos: int) -> float:
         """How much of `pos`'s max HP the opposing active can probably take in one hit."""
         p = d.features["party"][pos]
-        guess = UNSEEN_STAB_DMG * p["opp_stab_eff"]
         known = p["opp_best_known_dmg"]
+        expected = p.get("opp_best_dmg_exp")  # only with a belief model
+        if expected is not None:
+            return max(expected, known or 0.0)
+        guess = UNSEEN_STAB_DMG * p["opp_stab_eff"]
         return guess if known is None else max(known, guess)
 
     def _faster(self, d: Decision, pos: int) -> bool:
-        return d.features["party"][pos]["speed"] > d.features["opp_speed_est"]
+        p = d.features["party"][pos]
+        if "p_outspeed" in p:  # only with a belief model
+            return p["p_outspeed"] > 0.5
+        return p["speed"] > d.features["opp_speed_est"]
 
     def _matchup(self, d: Decision, pos: int) -> float:
         p = d.features["party"][pos]
@@ -141,3 +148,9 @@ class HeuristicAgent(Agent):
 def rng_free_best(actions: list[Action]) -> Action:
     """Deterministic fallback: the first legal action."""
     return min(actions, key=lambda a: a.index)
+
+
+class HeuristicBeliefAgent(HeuristicAgent):
+    """The same rules, fed by the belief over opponent sets instead of one average guess."""
+
+    needs_belief = True

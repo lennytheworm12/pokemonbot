@@ -6,11 +6,14 @@ Wire protocol (one JSON object per line each way):
     <- {"results": [{"packed": str | null, "errors": [str]}]}
 
     -> {"op": "advance",
-        "start": [{"id", "format", "seed", "p1", "p2", "features", "keepLog"}],
+        "start": [{"id", "format", "seed", "p1", "p2", "features", "keepLog",
+                   "belief": {"p1": bool, "p2": bool}}],
         "step":  [{"id", "choices": {"p1": "move 1", "p2": "switch 3"}}]}
     <- {"results": [{"id", "decisions": [{"side", "obs", "features"?}], "ended",
                      "winner"?, "turns"?, "log"?}], "host_ms"}
 
+    -> {"op": "stats", "teams": [packed, ...]}      real stats of each set (for evaluation)
+    <- {"results": [{species: {"hp", "atk", "def", "spa", "spd", "spe"}}]}
     -> {"op": "dex", "gen": 9, "species": [name, ...], "moves": [name, ...]}
     <- {"result": {"species": {name: {name, baseSpecies, types, baseStats} | {exists: false}},
                    "moves": {name: {name, category, type} | {exists: false}}}}

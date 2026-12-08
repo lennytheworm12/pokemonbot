@@ -1,7 +1,7 @@
 // JSON-lines driver over BattleHost: one request per stdin line, one response per stdout line.
 // Holds no logic of its own; see src/host.mjs.
 import {createInterface} from 'node:readline';
-import {BattleHost, SimError, validateTeam} from './src/host.mjs';
+import {BattleHost, SimError, teamStats, validateTeam} from './src/host.mjs';
 import {dexInfo} from './src/dex.mjs';
 
 const host = new BattleHost();
@@ -15,6 +15,8 @@ function handle(msg) {
         ...(msg.start || []).map(spec => host.start(spec)),
         ...(msg.step || []).map(it => host.step(it.id, it.choices)),
       ]};
+    case 'stats': // real stats of each set in packed teams: {species: {hp, atk, ...}} per team
+      return {results: msg.teams.map(teamStats)};
     case 'dex':
       return {result: dexInfo(msg.gen || 9, msg)};
     case 'ping':
