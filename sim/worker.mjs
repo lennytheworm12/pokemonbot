@@ -2,6 +2,7 @@
 // Holds no logic of its own; see src/host.mjs.
 import {createInterface} from 'node:readline';
 import {BattleHost, SimError, validateTeam} from './src/host.mjs';
+import {dexInfo} from './src/dex.mjs';
 
 const host = new BattleHost();
 
@@ -14,6 +15,8 @@ function handle(msg) {
         ...(msg.start || []).map(spec => host.start(spec)),
         ...(msg.step || []).map(it => host.step(it.id, it.choices)),
       ]};
+    case 'dex':
+      return {result: dexInfo(msg.gen || 9, msg)};
     case 'ping':
       return {pong: true, battles: host.battles.size};
     default:

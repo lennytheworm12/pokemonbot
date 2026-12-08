@@ -11,9 +11,9 @@ so the mechanics, the format rules and the banlist are exactly the ladder's.
 
 1. **Headless sim + baselines** (this stage): run thousands of OU battles a minute from Python;
    random, max-damage and heuristic players to measure against.
-2. **Opponent pool**: current meta teams, plus variants made by swapping members for likely
-   teammates from Smogon usage stats or for similar Pokemon, so the agent can't just memorise
-   a few teams. Plug-in point: `TeamSource` in `src/pokebot/teams.py`.
+2. **Opponent pool** (done): current meta teams, plus variants made by swapping members for
+   likely teammates from Smogon usage stats or for similar Pokemon, so the agent can't just
+   memorise a few teams. See [Opponent teams](#opponent-teams).
 3. **Belief over hidden info**: a distribution over each opponent's set (moves, item, spread)
    from usage stats, updated as things are revealed.
 4. **Imitation learning** from high-ladder OU replays, then **RL** in a league
@@ -62,6 +62,40 @@ Throughput: about 20-35 battles/s (1.5-3k decisions/s) with 8 workers, i.e. roug
 battles an hour. Showdown's engine costs about 1 ms per decision and damage calcs about
 0.6 ms more; a faster engine is the next step if RL needs more.
 
+## Opponent teams
+
+`src/pokebot/variants.py` turns the meta teams in `teams/gen9ou/opp_*.txt` into a stream of
+plausible, legal variants, using the latest Smogon ladder usage stats:
+
+- **Usage-weighted swap**: replace a member with what players actually pair with the other
+  five (Smogon teammate stats), preferring Pokemon that do a similar job.
+- **Similar-role swap**: replace a member with one of its 8 most similar Pokemon, picked
+  uniformly, so off-meta picks show up too. Similarity is learnt from the stats: Pokemon
+  with similar movesets that are used on similar teams.
+- **Set tweak**: same Pokemon, one move / the item / the Tera type changed to another option
+  people use.
+
+New members get a full set sampled from their usage stats, with simple rules to keep it
+sensible (no status moves under Choice items, physical moves avoided on special spreads...).
+Banned Pokemon, moves and items still in the stats are found by asking the sim's validator,
+and every team is validated before use. Teams are reproducible from a seed.
+
+```python
+from pokebot.variants import VariantConfig, build_variant_source
+src, _ = build_variant_source("gen9ou", worker_pool, meta_pool, VariantConfig(swap_rate=0.25))
+team = src.sample(rng)                    # a TeamSource, like FixedPool
+league_opponents = src.build_pool(500, seed=3)   # frozen population, e.g. per league generation
+```
+
+```bash
+python scripts/make_variants.py --fetch --n 200 --show 3     # see what it makes
+```
+
+Knobs (all on `VariantConfig` and the script's flags): `swap_rate`, `max_swaps`,
+`similar_share` (how many swaps are similar-role rather than usage-weighted), `tweak_rate`,
+`temperature` (>1 for more off-meta choices), `keep_base` (how often the meta team itself is
+used). On the current stats, 2,000 variants in a row passed the validator first time.
+
 ## State encoding
 
 `pokebot.encoding.StateEncoder` turns an observation into fixed-shape numpy arrays, and
@@ -106,7 +140,8 @@ sim/                    Node worker: Showdown engine, observations, damage featu
 src/pokebot/sim/        Python side: worker processes, parallel battle runner
 src/pokebot/agents/     players (random, max damage, heuristic; learned ones later)
 src/pokebot/actions.py  fixed action space + legality
-src/pokebot/teams.py    team sources (fixed pool today, usage-stat variants later)
+src/pokebot/teams.py    team sources: fixed pool of meta teams
+src/pokebot/variants.py variants of meta teams from usage stats (usage.py loads the stats)
 src/pokebot/encoding/   observation -> arrays (+ dex vocab)
 src/pokebot/model/      PyTorch layers (state embedder so far)
 teams/gen9ou/           meta team + opponent pool, Showdown export format
