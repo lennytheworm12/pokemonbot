@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.ipynb_checkpoints/
+# training outputs
+runs/
+checkpoints/
+wandb/
+logs/
+data/replays/
+*.pt
+*.zip

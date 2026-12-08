@@ -1,0 +1,6 @@
+poke-env>=0.17
+torch
+gymnasium
+stable-baselines3
+numpy
+pytest
