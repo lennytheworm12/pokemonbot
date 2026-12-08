@@ -1,0 +1,61 @@
+Clefable @ Leftovers
+Ability: Magic Guard
+Tera Type: Water
+EVs: 252 HP / 252 Def / 4 SpD
+Bold Nature
+IVs: 0 Atk
+- Moonblast
+- Moonlight
+- Knock Off
+- Stealth Rock
+
+Ting-Lu @ Leftovers
+Ability: Vessel of Ruin
+Tera Type: Water
+EVs: 252 HP / 16 Def / 240 SpD
+Impish Nature
+- Earthquake
+- Ruination
+- Spikes
+- Whirlwind
+
+Corviknight @ Rocky Helmet
+Ability: Pressure
+Tera Type: Dragon
+EVs: 252 HP / 4 Def / 252 SpD
+Careful Nature
+- Roost
+- Brave Bird
+- Defog
+- U-turn
+
+Toxapex @ Leftovers
+Ability: Regenerator
+Tera Type: Steel
+EVs: 252 HP / 244 Def / 12 SpD
+Impish Nature
+- Recover
+- Baneful Bunker
+- Toxic
+- Haze
+
+Dondozo @ Leftovers
+Ability: Unaware
+Tera Type: Dark
+EVs: 248 HP / 252 Def / 8 SpD
+Impish Nature
+- Rest
+- Curse
+- Sleep Talk
+- Crunch
+
+Pecharunt @ Heavy-Duty Boots
+Ability: Poison Puppeteer
+Tera Type: Ghost
+EVs: 216 HP / 252 Def / 40 Spe
+Bold Nature
+IVs: 0 Atk
+- Recover
+- Malignant Chain
+- Shadow Ball
+- Parting Shot

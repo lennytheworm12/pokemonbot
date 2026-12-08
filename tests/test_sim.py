@@ -1,0 +1,111 @@
+"""End-to-end tests against the real Showdown engine. Skipped when Node or the sim's npm
+packages are missing."""
+import random
+import shutil
+
+import pytest
+
+from pokebot.agents import AGENTS
+from pokebot.sim import BattleSpec, SimError, SimWorker, WorkerPool, play_battles
+from pokebot.sim.worker import SIM_DIR
+from pokebot.teams import TEAMS_DIR, load_dir
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("node") is None or not (SIM_DIR / "node_modules" / "@pkmn" / "sim").exists(),
+    reason="needs Node and `npm install` in sim/",
+)
+
+FORMAT = "gen9ou"
+
+
+@pytest.fixture(scope="module")
+def pool():
+    with WorkerPool(2) as p:
+        yield p
+
+
+@pytest.fixture(scope="module")
+def packed(pool):
+    teams = load_dir(TEAMS_DIR / FORMAT)
+    results = pool.validate(FORMAT, [t.text for t in teams.teams])
+    return {t.name: r["packed"] for t, r in zip(teams.teams, results)}
+
+
+def specs(packed, n, seed=0, p1="a", p2="b"):
+    rng = random.Random(seed)
+    names = sorted(packed)
+    return [BattleSpec(i, packed[rng.choice(names)], packed[rng.choice(names)], rng.getrandbits(128), p1, p2)
+            for i in range(n)]
+
+
+def test_all_pool_teams_are_legal(pool):
+    teams = load_dir(TEAMS_DIR / FORMAT)
+    for team, res in zip(teams.teams, pool.validate(FORMAT, [t.text for t in teams.teams])):
+        assert res["errors"] == [], team.name
+
+
+def test_validator_rejects_banned_pokemon(pool):
+    banned = "Roaring Moon @ Booster Energy\nAbility: Protosynthesis\n- Knock Off\n"
+    [res] = pool.validate(FORMAT, [banned + "\n" + banned.replace("Roaring Moon", "Great Tusk")])
+    assert res["packed"] is None
+    assert any("Roaring Moon" in e for e in res["errors"])
+
+
+@pytest.mark.parametrize("a,b", [("random", "random"), ("maxdmg", "heuristic")])
+def test_battles_finish_with_only_legal_choices(pool, packed, a, b):
+    # Random play reaches odd corners (Tera, forced switches, Struggle); any illegal choice raises.
+    agents = {"a": AGENTS[a](), "b": AGENTS[b]()}
+    results = play_battles(specs(packed, 24, seed=7), agents, pool, per_worker=6)
+    assert len(results) == 24
+    assert all(r.winner in ("p1", "p2", None) and r.turns > 0 for r in results)
+
+
+def logs(results):
+    # Timestamps ("|t:|...") are the only wall-clock input to a battle log.
+    return ["\n".join(l for l in r.log.split("\n") if not l.startswith("|t:|")) for r in results]
+
+
+def test_same_seed_replays_exactly(pool, packed):
+    agents = {"a": AGENTS["random"](), "b": AGENTS["heuristic"]()}
+    run1 = play_battles(specs(packed, 4, seed=3), agents, pool, keep_logs=True)
+    run2 = play_battles(specs(packed, 4, seed=3), agents, pool, keep_logs=True)
+    assert logs(run1) == logs(run2)
+    run3 = play_battles(specs(packed, 4, seed=4), agents, pool, keep_logs=True)
+    assert logs(run1) != logs(run3)
+
+
+def test_observation_hides_unrevealed_opponent_info(packed):
+    with SimWorker() as w:
+        reply = w.request({"op": "advance", "start": [{
+            "id": 1, "format": FORMAT, "seed": "sodium," + "0" * 31 + "1",
+            "p1": packed["ours_balance"], "p2": packed["opp_stall"], "features": False}]})
+        [res] = reply["results"]
+        d = next(d for d in res["decisions"] if d["side"] == "p1")
+        assert d["obs"]["request"]["teamPreview"]
+        # Team preview shows species only: no moves, items or abilities yet.
+        assert len(d["obs"]["opp"]["team"]) == 6
+        for p in d["obs"]["opp"]["team"]:
+            assert p["moves"] == [] and p["item"] is None and p["ability"] is None
+        # Our own side is fully known.
+        assert all(len(p["moves"]) == 4 and p["item"] for p in d["obs"]["me"]["team"])
+
+
+def test_invalid_choice_is_an_error_and_worker_survives(packed):
+    with SimWorker() as w:
+        start = {"id": 9, "format": FORMAT, "seed": "sodium," + "0" * 31 + "2",
+                 "p1": packed["ours_balance"], "p2": packed["opp_balance"]}
+        w.request({"op": "advance", "start": [start]})
+        with pytest.raises(SimError) as e:
+            w.request({"op": "advance", "step": [{"id": 9, "choices": {"p1": "move 7"}}]})
+        assert e.value.kind == "invalid_choice"
+        with pytest.raises(SimError) as e:
+            w.request({"op": "advance", "step": [{"id": 12345, "choices": {"p1": "move 1"}}]})
+        assert e.value.kind == "unknown_id"
+        assert w.request({"op": "ping"})["pong"]
+
+
+def test_unknown_op_is_reported():
+    with SimWorker() as w:
+        with pytest.raises(SimError) as e:
+            w.request({"op": "nope"})
+        assert e.value.kind == "bad_op"

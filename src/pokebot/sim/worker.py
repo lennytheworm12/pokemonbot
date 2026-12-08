@@ -1,0 +1,177 @@
+"""Node processes running `sim/worker.mjs`, spoken to over JSON lines.
+
+Wire protocol (one JSON object per line each way):
+
+    -> {"op": "validate", "format": "gen9ou", "teams": [export_text, ...]}
+    <- {"results": [{"packed": str | null, "errors": [str]}]}
+
+    -> {"op": "advance",
+        "start": [{"id", "format", "seed", "p1", "p2", "features", "keepLog"}],
+        "step":  [{"id", "choices": {"p1": "move 1", "p2": "switch 3"}}]}
+    <- {"results": [{"id", "decisions": [{"side", "obs", "features"?}], "ended",
+                     "winner"?, "turns"?, "log"?}], "host_ms"}
+
+    <- {"error": {"kind", "message"}}   on any failure; the worker stays usable.
+
+One message serves many battles, so the per-message cost is shared.
+"""
+from __future__ import annotations
+
+import json
+import queue
+import shutil
+import subprocess
+import tempfile
+import threading
+from pathlib import Path
+from typing import Any
+
+SIM_DIR = Path(__file__).resolve().parents[3] / "sim"
+DEFAULT_TIMEOUT_S = 120.0
+
+
+class SimError(RuntimeError):
+    """The simulator rejected a request. `kind` is stable and matchable (e.g. "invalid_choice")."""
+
+    def __init__(self, kind: str, message: str):
+        super().__init__(f"[{kind}] {message}")
+        self.kind = kind
+
+
+def _parse(line: str) -> dict[str, Any]:
+    reply = json.loads(line)
+    if "error" in reply:
+        err = reply["error"]
+        detail = err.get("message", "") + ("\n" + err["stack"] if err.get("stack") else "")
+        raise SimError(err.get("kind", "internal"), detail)
+    return reply
+
+
+class SimWorker:
+    """One Node process. Replies are delivered as (tag, line) to `replies`, which a pool
+    may share between workers so it can wait on whichever answers first."""
+
+    def __init__(self, sim_dir: Path = SIM_DIR, node: str | None = None,
+                 replies: "queue.Queue[tuple[int, str]] | None" = None, tag: int = 0):
+        node = node or shutil.which("node")
+        if node is None:
+            raise SimError("no_node", "Node.js is not on PATH")
+        if not (sim_dir / "node_modules" / "@pkmn" / "sim").exists():
+            raise SimError("not_installed", f"run `npm install` in {sim_dir}")
+        self.tag = tag
+        self._replies = replies if replies is not None else queue.Queue()
+        self._stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+        self._proc = subprocess.Popen(
+            [node, str(sim_dir / "worker.mjs")],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=self._stderr,
+            text=True,
+            encoding="utf-8",
+            bufsize=1,
+        )
+        # A reader thread lets callers wait with a deadline instead of blocking forever.
+        self._reader = threading.Thread(target=self._read_loop, daemon=True)
+        self._reader.start()
+
+    def _read_loop(self) -> None:
+        assert self._proc.stdout is not None
+        for line in self._proc.stdout:
+            self._replies.put((self.tag, line))
+        self._replies.put((self.tag, ""))  # EOF marker
+
+    def send(self, msg: dict[str, Any]) -> None:
+        assert self._proc.stdin is not None
+        try:
+            self._proc.stdin.write(json.dumps(msg, separators=(",", ":")) + "\n")
+            self._proc.stdin.flush()
+        except (BrokenPipeError, OSError) as e:
+            raise SimError("worker_died", f"writing to sim worker: {e}; stderr: {self.stderr_tail()}") from e
+
+    def recv(self, timeout_s: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
+        """Next reply; only valid when this worker does not share its reply queue."""
+        try:
+            tag, line = self._replies.get(timeout=timeout_s)
+        except queue.Empty:
+            raise SimError("timeout", f"sim worker sent nothing for {timeout_s}s") from None
+        assert tag == self.tag, "recv() on a worker whose replies are pooled"
+        return self.decode(line)
+
+    def decode(self, line: str) -> dict[str, Any]:
+        if not line:
+            raise SimError("worker_died", f"sim worker exited; stderr: {self.stderr_tail()}")
+        return _parse(line)
+
+    def request(self, msg: dict[str, Any], timeout_s: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
+        self.send(msg)
+        return self.recv(timeout_s)
+
+    def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
+        return self.request({"op": "validate", "format": fmt, "teams": teams})["results"]
+
+    def stderr_tail(self, n: int = 4000) -> str:
+        self._stderr.seek(0)
+        return self._stderr.read()[-n:]
+
+    def close(self) -> None:
+        if self._proc.poll() is None:
+            assert self._proc.stdin is not None
+            try:
+                self._proc.stdin.close()
+                self._proc.wait(timeout=5)
+            except (OSError, subprocess.TimeoutExpired):
+                self._proc.kill()
+                self._proc.wait(timeout=5)
+        self._stderr.close()
+
+    def __enter__(self) -> "SimWorker":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class WorkerPool:
+    """N workers whose replies arrive on one queue, so the caller can serve whichever
+    worker is ready instead of waiting for the slowest each round."""
+
+    def __init__(self, n: int, **kwargs: Any):
+        assert n >= 1, n
+        self._replies: queue.Queue[tuple[int, str]] = queue.Queue()
+        self.workers: list[SimWorker] = []
+        try:
+            for i in range(n):
+                self.workers.append(SimWorker(replies=self._replies, tag=i, **kwargs))
+        except BaseException:
+            self.close()
+            raise
+
+    def __len__(self) -> int:
+        return len(self.workers)
+
+    def send(self, i: int, msg: dict[str, Any]) -> None:
+        self.workers[i].send(msg)
+
+    def recv_any(self, timeout_s: float = DEFAULT_TIMEOUT_S) -> tuple[int, dict[str, Any]]:
+        try:
+            i, line = self._replies.get(timeout=timeout_s)
+        except queue.Empty:
+            raise SimError("timeout", f"no sim worker replied for {timeout_s}s") from None
+        return i, self.workers[i].decode(line)
+
+    def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
+        """Must not overlap with other traffic on the pool."""
+        self.send(0, {"op": "validate", "format": fmt, "teams": teams})
+        i, reply = self.recv_any()
+        assert i == 0, i
+        return reply["results"]
+
+    def close(self) -> None:
+        for w in self.workers:
+            w.close()
+
+    def __enter__(self) -> "WorkerPool":
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()

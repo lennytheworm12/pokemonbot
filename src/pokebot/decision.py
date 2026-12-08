@@ -1,0 +1,36 @@
+"""What an agent sees when it must act: one player's observation at one decision point."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+from .actions import Action, legal_actions
+
+
+@dataclass(frozen=True)
+class Decision:
+    side: str  # "p1" | "p2"
+    obs: dict[str, Any]  # schema: sim/src/observation.mjs
+    features: dict[str, Any] | None  # schema: sim/src/features.mjs; None when not requested
+    legal: list[Action] = field(default_factory=list)
+
+    @staticmethod
+    def from_wire(d: dict[str, Any]) -> "Decision":
+        return Decision(
+            side=d["side"],
+            obs=d["obs"],
+            features=d.get("features"),
+            legal=legal_actions(d["obs"]["request"]),
+        )
+
+    @property
+    def request(self) -> dict[str, Any]:
+        return self.obs["request"]
+
+    @property
+    def is_team_preview(self) -> bool:
+        return bool(self.request.get("teamPreview"))
+
+    @property
+    def team_size(self) -> int:
+        return len(self.request["side"]["pokemon"])

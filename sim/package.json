@@ -1,0 +1,13 @@
+{
+  "name": "pokebot-sim",
+  "private": true,
+  "type": "module",
+  "description": "Headless Pokemon Showdown engine worker driven from Python over JSON lines",
+  "dependencies": {
+    "@pkmn/client": "0.7.5",
+    "@pkmn/data": "0.11.2",
+    "@pkmn/dex": "0.11.2",
+    "@pkmn/sim": "0.11.2",
+    "@smogon/calc": "0.12.0"
+  }
+}
