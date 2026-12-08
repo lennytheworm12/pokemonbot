@@ -8,10 +8,12 @@ Two sources, written in the same format (gzipped JSON lines, one replay per line
              month's games, so it matches the current banlist and meta.
   metamon    the Metamon project's bulk dump on Hugging Face (jakegrigsby/metamon-raw-replays):
              about 1.2M Gen 9 OU replays up to May 2026 with pseudonymous player names.
-             Much faster for volume, but older, so filter with --since.
+             Much faster for volume, but older, so filter with --since. Its 46 parquet shards
+             are sorted by format, not date: 0-33 are Gen 9 OU, 34 is mixed, 35-45 are
+             older gens; every Gen 9 OU shard spans the same dates.
 
     python scripts/fetch_replays.py showdown --min-rating 1500 --max 3000
-    python scripts/fetch_replays.py metamon --shards 42-45 --since 2026-01-01 --min-rating 1400
+    python scripts/fetch_replays.py metamon --shards 26-33 --since 2026-01-01 --min-rating 1400
 
 Only the standard library is needed for `showdown`; `metamon` needs pyarrow.
 The cloud box running Claude can't reach either site; run this on your own machine or Colab.
@@ -190,7 +192,7 @@ def main() -> None:
     sd.add_argument("--delay", type=float, default=0.5, help="seconds between requests per thread")
     sd.add_argument("--threads", type=int, default=2)
     mm = sub.choices["metamon"]
-    mm.add_argument("--shards", default="42-45", help="e.g. 45 or 40-45 (of 0-45; higher = newer)")
+    mm.add_argument("--shards", default="26-33", help="e.g. 33 or 26-33; Gen 9 OU is in 0-34")
     mm.add_argument("--cache", default=str(OUT_DIR.parent / "parquet"))
     mm.add_argument("--keep-parquet", action="store_true")
     args = ap.parse_args()

@@ -15,6 +15,7 @@ import gzip
 import json
 import multiprocessing as mp
 import time
+import zlib
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
@@ -84,6 +85,8 @@ def main() -> None:
     ap.add_argument("--workers", type=int, default=max(1, mp.cpu_count() - 1))
     ap.add_argument("--per-shard", type=int, default=4000, help="trajectories per shard")
     ap.add_argument("--batch", type=int, default=4, help="replays per worker message")
+    ap.add_argument("--val-frac", type=float, default=0.03,
+                    help="share of replays (picked by id hash, so stable across runs) written to <out>/../val")
     ap.add_argument("--no-features", action="store_true", help="skip damage-calc features (faster)")
     ap.add_argument("--no-belief", action="store_true", help="skip the belief over opponent sets (faster)")
     args = ap.parse_args()
@@ -91,6 +94,7 @@ def main() -> None:
     since = int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) if args.since else 0
     opts = {"features": not args.no_features, "belief": not args.no_belief}
     writer = ShardWriter(Path(args.out), args.prefix, args.per_shard)
+    val_writer = ShardWriter(Path(args.out).parent / "val", args.prefix, args.per_shard)
 
     def batches():
         b = []
@@ -114,18 +118,20 @@ def main() -> None:
                     continue
                 n_ok += 1
                 labels.update(res[3])
+                to_val = zlib.crc32(res[1].encode()) % 10_000 < args.val_frac * 10_000
                 for arrays, meta in res[2]:
                     n_steps += len(arrays["action"])
-                    writer.add(arrays, meta)
+                    (val_writer if to_val else writer).add(arrays, meta)
             if n_ok and n_ok % 500 < args.batch:
                 rate = n_steps / (time.time() - t0)
                 print(f"  {n_ok} replays, {n_steps} steps ({rate:.0f} steps/s), skipped {sum(errors.values())}", flush=True)
     writer.flush()
+    val_writer.flush()
     total = n_ok + sum(errors.values())
     print(f"converted {n_ok}/{total} replays into {n_steps} steps in {time.time() - t0:.0f}s")
     print(f"labels: {dict(labels)}")
     print(f"skipped: {dict(errors)}")
-    print(f"shards: {[p.name for p in writer.written]}")
+    print(f"train shards: {[p.name for p in writer.written]}  val shards: {[p.name for p in val_writer.written]}")
 
 
 if __name__ == "__main__":
