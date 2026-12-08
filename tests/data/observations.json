@@ -1,0 +1,1662 @@
+{
+ "team_preview": {
+  "obs": {
+   "turn": 0,
+   "side": "p1",
+   "request": {
+    "teamPreview": true,
+    "side": {
+     "name": "p1",
+     "id": "p1",
+     "pokemon": [
+      {
+       "ident": "p1: Gliscor",
+       "details": "Gliscor, F",
+       "condition": "352/352",
+       "active": true,
+       "stats": {
+        "atk": 226,
+        "def": 289,
+        "spa": 113,
+        "spd": 186,
+        "spe": 317
+       },
+       "moves": [
+        "protect",
+        "knockoff",
+        "earthquake",
+        "toxic"
+       ],
+       "baseAbility": "poisonheal",
+       "item": "toxicorb",
+       "pokeball": "pokeball",
+       "ability": "poisonheal",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Dark",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Kyurem",
+       "details": "Kyurem",
+       "condition": "391/391",
+       "active": false,
+       "stats": {
+        "atk": 238,
+        "def": 216,
+        "spa": 359,
+        "spd": 217,
+        "spe": 317
+       },
+       "moves": [
+        "freezedry",
+        "earthpower",
+        "substitute",
+        "protect"
+       ],
+       "baseAbility": "pressure",
+       "item": "leftovers",
+       "pokeball": "pokeball",
+       "ability": "pressure",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ground",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Cinderace",
+       "details": "Cinderace, F",
+       "condition": "357/357",
+       "active": false,
+       "stats": {
+        "atk": 276,
+        "def": 186,
+        "spa": 149,
+        "spd": 186,
+        "spe": 370
+       },
+       "moves": [
+        "pyroball",
+        "uturn",
+        "courtchange",
+        "willowisp"
+       ],
+       "baseAbility": "libero",
+       "item": "heavydutyboots",
+       "pokeball": "pokeball",
+       "ability": "libero",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Fire",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Gholdengo",
+       "details": "Gholdengo",
+       "condition": "315/315",
+       "active": false,
+       "stats": {
+        "atk": 112,
+        "def": 226,
+        "spa": 365,
+        "spd": 219,
+        "spe": 293
+       },
+       "moves": [
+        "makeitrain",
+        "shadowball",
+        "trick",
+        "psyshock"
+       ],
+       "baseAbility": "goodasgold",
+       "item": "choicescarf",
+       "pokeball": "pokeball",
+       "ability": "goodasgold",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Steel",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Primarina",
+       "details": "Primarina, M",
+       "condition": "343/343",
+       "active": false,
+       "stats": {
+        "atk": 137,
+        "def": 184,
+        "spa": 386,
+        "spd": 268,
+        "spe": 178
+       },
+       "moves": [
+        "moonblast",
+        "psychicnoise",
+        "flipturn",
+        "surf"
+       ],
+       "baseAbility": "liquidvoice",
+       "item": "assaultvest",
+       "pokeball": "pokeball",
+       "ability": "liquidvoice",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Poison",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Great Tusk",
+       "details": "Great Tusk",
+       "condition": "371/371",
+       "active": false,
+       "stats": {
+        "atk": 361,
+        "def": 298,
+        "spa": 127,
+        "spd": 143,
+        "spe": 300
+       },
+       "moves": [
+        "bulkup",
+        "headlongrush",
+        "icespinner",
+        "rapidspin"
+       ],
+       "baseAbility": "protosynthesis",
+       "item": "boosterenergy",
+       "pokeball": "pokeball",
+       "ability": "protosynthesis",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ice",
+       "terastallized": ""
+      }
+     ]
+    }
+   },
+   "field": {
+    "weather": null,
+    "terrain": null,
+    "pseudo_weather": []
+   },
+   "me": {
+    "conditions": {},
+    "team": [
+     {
+      "species": "Gliscor",
+      "hp": 1,
+      "hp_abs": 352,
+      "maxhp": 352,
+      "status": null,
+      "fainted": false,
+      "active": true,
+      "stats": {
+       "atk": 226,
+       "def": 289,
+       "spa": 113,
+       "spd": 186,
+       "spe": 317
+      },
+      "item": "toxicorb",
+      "ability": "poisonheal",
+      "moves": [
+       "protect",
+       "knockoff",
+       "earthquake",
+       "toxic"
+      ],
+      "tera_type": "Dark",
+      "tera": null,
+      "types": [
+       "Ground",
+       "Flying"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Kyurem",
+      "hp": 1,
+      "hp_abs": 391,
+      "maxhp": 391,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 238,
+       "def": 216,
+       "spa": 359,
+       "spd": 217,
+       "spe": 317
+      },
+      "item": "leftovers",
+      "ability": "pressure",
+      "moves": [
+       "freezedry",
+       "earthpower",
+       "substitute",
+       "protect"
+      ],
+      "tera_type": "Ground",
+      "tera": null,
+      "types": [
+       "Dragon",
+       "Ice"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Cinderace",
+      "hp": 1,
+      "hp_abs": 357,
+      "maxhp": 357,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 276,
+       "def": 186,
+       "spa": 149,
+       "spd": 186,
+       "spe": 370
+      },
+      "item": "heavydutyboots",
+      "ability": "libero",
+      "moves": [
+       "pyroball",
+       "uturn",
+       "courtchange",
+       "willowisp"
+      ],
+      "tera_type": "Fire",
+      "tera": null,
+      "types": [
+       "Fire"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Gholdengo",
+      "hp": 1,
+      "hp_abs": 315,
+      "maxhp": 315,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 112,
+       "def": 226,
+       "spa": 365,
+       "spd": 219,
+       "spe": 293
+      },
+      "item": "choicescarf",
+      "ability": "goodasgold",
+      "moves": [
+       "makeitrain",
+       "shadowball",
+       "trick",
+       "psyshock"
+      ],
+      "tera_type": "Steel",
+      "tera": null,
+      "types": [
+       "Steel",
+       "Ghost"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Primarina",
+      "hp": 1,
+      "hp_abs": 343,
+      "maxhp": 343,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 137,
+       "def": 184,
+       "spa": 386,
+       "spd": 268,
+       "spe": 178
+      },
+      "item": "assaultvest",
+      "ability": "liquidvoice",
+      "moves": [
+       "moonblast",
+       "psychicnoise",
+       "flipturn",
+       "surf"
+      ],
+      "tera_type": "Poison",
+      "tera": null,
+      "types": [
+       "Water",
+       "Fairy"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Great Tusk",
+      "hp": 1,
+      "hp_abs": 371,
+      "maxhp": 371,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 361,
+       "def": 298,
+       "spa": 127,
+       "spd": 143,
+       "spe": 300
+      },
+      "item": "boosterenergy",
+      "ability": "protosynthesis",
+      "moves": [
+       "bulkup",
+       "headlongrush",
+       "icespinner",
+       "rapidspin"
+      ],
+      "tera_type": "Ice",
+      "tera": null,
+      "types": [
+       "Ground",
+       "Fighting"
+      ],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   },
+   "opp": {
+    "conditions": {},
+    "total": 6,
+    "team": [
+     {
+      "species": "Glimmora",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Rock",
+       "Poison"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Iron Valiant",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Fairy",
+       "Fighting"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Raging Bolt",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Electric",
+       "Dragon"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Kingambit",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Dark",
+       "Steel"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Zamazenta-*",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Fighting"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Dragonite",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Dragon",
+       "Flying"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   }
+  },
+  "features": null
+ },
+ "force_switch": {
+  "obs": {
+   "turn": 2,
+   "side": "p2",
+   "request": {
+    "forceSwitch": [
+     true
+    ],
+    "side": {
+     "name": "p2",
+     "id": "p2",
+     "pokemon": [
+      {
+       "ident": "p2: Glimmora",
+       "details": "Glimmora, M",
+       "condition": "0 fnt",
+       "active": true,
+       "stats": {
+        "atk": 103,
+        "def": 216,
+        "spa": 359,
+        "spd": 199,
+        "spe": 298
+       },
+       "moves": [
+        "stealthrock",
+        "mortalspin",
+        "earthpower",
+        "powergem"
+       ],
+       "baseAbility": "toxicdebris",
+       "item": "",
+       "pokeball": "pokeball",
+       "ability": "toxicdebris",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ghost",
+       "terastallized": ""
+      },
+      {
+       "ident": "p2: Iron Valiant",
+       "details": "Iron Valiant",
+       "condition": "289/289",
+       "active": false,
+       "stats": {
+        "atk": 238,
+        "def": 216,
+        "spa": 339,
+        "spd": 157,
+        "spe": 364
+       },
+       "moves": [
+        "calmmind",
+        "moonblast",
+        "shadowball",
+        "thunderbolt"
+       ],
+       "baseAbility": "quarkdrive",
+       "item": "boosterenergy",
+       "pokeball": "pokeball",
+       "ability": "quarkdrive",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ghost",
+       "terastallized": ""
+      },
+      {
+       "ident": "p2: Raging Bolt",
+       "details": "Raging Bolt",
+       "condition": "391/391",
+       "active": false,
+       "stats": {
+        "atk": 153,
+        "def": 219,
+        "spa": 410,
+        "spd": 214,
+        "spe": 249
+       },
+       "moves": [
+        "calmmind",
+        "thunderclap",
+        "thunderbolt",
+        "dragonpulse"
+       ],
+       "baseAbility": "protosynthesis",
+       "item": "boosterenergy",
+       "pokeball": "pokeball",
+       "ability": "protosynthesis",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Fairy",
+       "terastallized": ""
+      },
+      {
+       "ident": "p2: Kingambit",
+       "details": "Kingambit, M",
+       "condition": "403/403",
+       "active": false,
+       "stats": {
+        "atk": 405,
+        "def": 278,
+        "spa": 140,
+        "spd": 206,
+        "spe": 136
+       },
+       "moves": [
+        "swordsdance",
+        "suckerpunch",
+        "kowtowcleave",
+        "lowkick"
+       ],
+       "baseAbility": "supremeoverlord",
+       "item": "blackglasses",
+       "pokeball": "pokeball",
+       "ability": "supremeoverlord",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ghost",
+       "terastallized": ""
+      },
+      {
+       "ident": "p2: Zamazenta",
+       "details": "Zamazenta",
+       "condition": "325/325",
+       "active": false,
+       "stats": {
+        "atk": 372,
+        "def": 266,
+        "spa": 176,
+        "spd": 267,
+        "spe": 375
+       },
+       "moves": [
+        "closecombat",
+        "crunch",
+        "stoneedge",
+        "heavyslam"
+       ],
+       "baseAbility": "dauntlessshield",
+       "item": "lifeorb",
+       "pokeball": "pokeball",
+       "ability": "dauntlessshield",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Fire",
+       "terastallized": ""
+      },
+      {
+       "ident": "p2: Dragonite",
+       "details": "Dragonite, F",
+       "condition": "323/323",
+       "active": false,
+       "stats": {
+        "atk": 367,
+        "def": 226,
+        "spa": 212,
+        "spd": 237,
+        "spe": 284
+       },
+       "moves": [
+        "dragondance",
+        "scaleshot",
+        "extremespeed",
+        "earthquake"
+       ],
+       "baseAbility": "multiscale",
+       "item": "loadeddice",
+       "pokeball": "pokeball",
+       "ability": "multiscale",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Normal",
+       "terastallized": ""
+      }
+     ]
+    },
+    "noCancel": true
+   },
+   "field": {
+    "weather": null,
+    "terrain": null,
+    "pseudo_weather": []
+   },
+   "me": {
+    "conditions": {},
+    "team": [
+     {
+      "species": "Glimmora",
+      "hp": 0,
+      "hp_abs": 0,
+      "maxhp": 0,
+      "status": "fnt",
+      "fainted": true,
+      "active": true,
+      "stats": {
+       "atk": 103,
+       "def": 216,
+       "spa": 359,
+       "spd": 199,
+       "spe": 298
+      },
+      "item": null,
+      "ability": "toxicdebris",
+      "moves": [
+       "stealthrock",
+       "mortalspin",
+       "earthpower",
+       "powergem"
+      ],
+      "tera_type": "Ghost",
+      "tera": null,
+      "types": [
+       "Rock",
+       "Poison"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Iron Valiant",
+      "hp": 1,
+      "hp_abs": 289,
+      "maxhp": 289,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 238,
+       "def": 216,
+       "spa": 339,
+       "spd": 157,
+       "spe": 364
+      },
+      "item": "boosterenergy",
+      "ability": "quarkdrive",
+      "moves": [
+       "calmmind",
+       "moonblast",
+       "shadowball",
+       "thunderbolt"
+      ],
+      "tera_type": "Ghost",
+      "tera": null,
+      "types": [
+       "Fairy",
+       "Fighting"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Raging Bolt",
+      "hp": 1,
+      "hp_abs": 391,
+      "maxhp": 391,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 153,
+       "def": 219,
+       "spa": 410,
+       "spd": 214,
+       "spe": 249
+      },
+      "item": "boosterenergy",
+      "ability": "protosynthesis",
+      "moves": [
+       "calmmind",
+       "thunderclap",
+       "thunderbolt",
+       "dragonpulse"
+      ],
+      "tera_type": "Fairy",
+      "tera": null,
+      "types": [
+       "Electric",
+       "Dragon"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Kingambit",
+      "hp": 1,
+      "hp_abs": 403,
+      "maxhp": 403,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 405,
+       "def": 278,
+       "spa": 140,
+       "spd": 206,
+       "spe": 136
+      },
+      "item": "blackglasses",
+      "ability": "supremeoverlord",
+      "moves": [
+       "swordsdance",
+       "suckerpunch",
+       "kowtowcleave",
+       "lowkick"
+      ],
+      "tera_type": "Ghost",
+      "tera": null,
+      "types": [
+       "Dark",
+       "Steel"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Zamazenta",
+      "hp": 1,
+      "hp_abs": 325,
+      "maxhp": 325,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 372,
+       "def": 266,
+       "spa": 176,
+       "spd": 267,
+       "spe": 375
+      },
+      "item": "lifeorb",
+      "ability": "dauntlessshield",
+      "moves": [
+       "closecombat",
+       "crunch",
+       "stoneedge",
+       "heavyslam"
+      ],
+      "tera_type": "Fire",
+      "tera": null,
+      "types": [
+       "Fighting"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Dragonite",
+      "hp": 1,
+      "hp_abs": 323,
+      "maxhp": 323,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 367,
+       "def": 226,
+       "spa": 212,
+       "spd": 237,
+       "spe": 284
+      },
+      "item": "loadeddice",
+      "ability": "multiscale",
+      "moves": [
+       "dragondance",
+       "scaleshot",
+       "extremespeed",
+       "earthquake"
+      ],
+      "tera_type": "Normal",
+      "tera": null,
+      "types": [
+       "Dragon",
+       "Flying"
+      ],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   },
+   "opp": {
+    "conditions": {
+     "toxicspikes": 2
+    },
+    "total": 6,
+    "team": [
+     {
+      "species": "Gliscor",
+      "level": 100,
+      "hp": 0.64,
+      "status": "tox",
+      "fainted": false,
+      "active": true,
+      "types": [
+       "Ground",
+       "Flying"
+      ],
+      "tera": null,
+      "item": "toxicorb",
+      "ability": "poisonheal",
+      "moves": [
+       "earthquake"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Kyurem",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Dragon",
+       "Ice"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Cinderace",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Fire"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Gholdengo",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Steel",
+       "Ghost"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Primarina",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Water",
+       "Fairy"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Great Tusk",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Ground",
+       "Fighting"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   }
+  },
+  "features": {
+   "moves": null,
+   "party": [
+    null,
+    {
+     "best_dmg": 0.6346153846153846,
+     "opp_best_known_dmg": 0.5086505190311419,
+     "opp_stab_eff": 2,
+     "speed": 364
+    },
+    {
+     "best_dmg": 0.6858974358974359,
+     "opp_best_known_dmg": 0.7365728900255755,
+     "opp_stab_eff": 2,
+     "speed": 249
+    },
+    {
+     "best_dmg": 0.5512820512820513,
+     "opp_best_known_dmg": 0.56575682382134,
+     "opp_stab_eff": 2,
+     "speed": 136
+    },
+    {
+     "best_dmg": 0.42948717948717946,
+     "opp_best_known_dmg": 0.36923076923076925,
+     "opp_stab_eff": 2,
+     "speed": 375
+    },
+    {
+     "best_dmg": 0.38461538461538464,
+     "opp_best_known_dmg": 0,
+     "opp_stab_eff": 1,
+     "speed": 284
+    }
+   ],
+   "opp_speed_est": 247
+  }
+ },
+ "midgame": {
+  "obs": {
+   "turn": 8,
+   "side": "p1",
+   "request": {
+    "active": [
+     {
+      "moves": [
+       {
+        "move": "Protect",
+        "id": "protect",
+        "pp": 16,
+        "maxpp": 16,
+        "target": "self",
+        "disabled": false
+       },
+       {
+        "move": "Knock Off",
+        "id": "knockoff",
+        "pp": 32,
+        "maxpp": 32,
+        "target": "normal",
+        "disabled": false
+       },
+       {
+        "move": "Earthquake",
+        "id": "earthquake",
+        "pp": 16,
+        "maxpp": 16,
+        "target": "allAdjacent",
+        "disabled": false
+       },
+       {
+        "move": "Spikes",
+        "id": "spikes",
+        "pp": 30,
+        "maxpp": 32,
+        "target": "foeSide",
+        "disabled": false
+       }
+      ],
+      "canTerastallize": "Normal"
+     }
+    ],
+    "side": {
+     "name": "p1",
+     "id": "p1",
+     "pokemon": [
+      {
+       "ident": "p1: Gliscor",
+       "details": "Gliscor, F",
+       "condition": "308/352 tox",
+       "active": true,
+       "stats": {
+        "atk": 226,
+        "def": 289,
+        "spa": 113,
+        "spd": 186,
+        "spe": 317
+       },
+       "moves": [
+        "protect",
+        "knockoff",
+        "earthquake",
+        "spikes"
+       ],
+       "baseAbility": "poisonheal",
+       "item": "toxicorb",
+       "pokeball": "pokeball",
+       "ability": "poisonheal",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Normal",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Zamazenta",
+       "details": "Zamazenta",
+       "condition": "351/351",
+       "active": false,
+       "stats": {
+        "atk": 276,
+        "def": 328,
+        "spa": 176,
+        "spd": 266,
+        "spe": 386
+       },
+       "moves": [
+        "irondefense",
+        "bodypress",
+        "crunch",
+        "roar"
+       ],
+       "baseAbility": "dauntlessshield",
+       "item": "leftovers",
+       "pokeball": "pokeball",
+       "ability": "dauntlessshield",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Steel",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Dragapult",
+       "details": "Dragapult, M",
+       "condition": "318/318",
+       "active": false,
+       "stats": {
+        "atk": 248,
+        "def": 186,
+        "spa": 299,
+        "spd": 186,
+        "spe": 421
+       },
+       "moves": [
+        "dracometeor",
+        "shadowball",
+        "flamethrower",
+        "uturn"
+       ],
+       "baseAbility": "infiltrator",
+       "item": "choicespecs",
+       "pokeball": "pokeball",
+       "ability": "infiltrator",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Ghost",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Landorus",
+       "details": "Landorus-Therian, M",
+       "condition": "132/379",
+       "active": false,
+       "stats": {
+        "atk": 326,
+        "def": 275,
+        "spa": 221,
+        "spd": 196,
+        "spe": 251
+       },
+       "moves": [
+        "stealthrock",
+        "earthquake",
+        "uturn",
+        "taunt"
+       ],
+       "baseAbility": "intimidate",
+       "item": "rockyhelmet",
+       "pokeball": "pokeball",
+       "ability": "intimidate",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Water",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Samurott",
+       "details": "Samurott-Hisui, M",
+       "condition": "321/321",
+       "active": false,
+       "stats": {
+        "atk": 315,
+        "def": 196,
+        "spa": 212,
+        "spd": 167,
+        "spe": 295
+       },
+       "moves": [
+        "ceaselessedge",
+        "razorshell",
+        "suckerpunch",
+        "knockoff"
+       ],
+       "baseAbility": "sharpness",
+       "item": "assaultvest",
+       "pokeball": "pokeball",
+       "ability": "sharpness",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Poison",
+       "terastallized": ""
+      },
+      {
+       "ident": "p1: Iron Moth",
+       "details": "Iron Moth",
+       "condition": "0 fnt",
+       "active": false,
+       "stats": {
+        "atk": 130,
+        "def": 187,
+        "spa": 349,
+        "spd": 256,
+        "spe": 350
+       },
+       "moves": [
+        "fierydance",
+        "sludgewave",
+        "energyball",
+        "morningsun"
+       ],
+       "baseAbility": "quarkdrive",
+       "item": "",
+       "pokeball": "pokeball",
+       "ability": "quarkdrive",
+       "commanding": false,
+       "reviving": false,
+       "teraType": "Grass",
+       "terastallized": ""
+      }
+     ]
+    }
+   },
+   "field": {
+    "weather": null,
+    "terrain": null,
+    "pseudo_weather": []
+   },
+   "me": {
+    "conditions": {
+     "stealthrock": 1
+    },
+    "team": [
+     {
+      "species": "Gliscor",
+      "hp": 0.875,
+      "hp_abs": 308,
+      "maxhp": 352,
+      "status": "tox",
+      "fainted": false,
+      "active": true,
+      "stats": {
+       "atk": 226,
+       "def": 289,
+       "spa": 113,
+       "spd": 186,
+       "spe": 317
+      },
+      "item": "toxicorb",
+      "ability": "poisonheal",
+      "moves": [
+       "protect",
+       "knockoff",
+       "earthquake",
+       "spikes"
+      ],
+      "tera_type": "Normal",
+      "tera": null,
+      "types": [
+       "Ground",
+       "Flying"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Zamazenta",
+      "hp": 1,
+      "hp_abs": 351,
+      "maxhp": 351,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 276,
+       "def": 328,
+       "spa": 176,
+       "spd": 266,
+       "spe": 386
+      },
+      "item": "leftovers",
+      "ability": "dauntlessshield",
+      "moves": [
+       "irondefense",
+       "bodypress",
+       "crunch",
+       "roar"
+      ],
+      "tera_type": "Steel",
+      "tera": null,
+      "types": [
+       "Fighting"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Dragapult",
+      "hp": 1,
+      "hp_abs": 318,
+      "maxhp": 318,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 248,
+       "def": 186,
+       "spa": 299,
+       "spd": 186,
+       "spe": 421
+      },
+      "item": "choicespecs",
+      "ability": "infiltrator",
+      "moves": [
+       "dracometeor",
+       "shadowball",
+       "flamethrower",
+       "uturn"
+      ],
+      "tera_type": "Ghost",
+      "tera": null,
+      "types": [
+       "Dragon",
+       "Ghost"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Landorus-Therian",
+      "hp": 0.3482849604221636,
+      "hp_abs": 132,
+      "maxhp": 379,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 326,
+       "def": 275,
+       "spa": 221,
+       "spd": 196,
+       "spe": 251
+      },
+      "item": "rockyhelmet",
+      "ability": "intimidate",
+      "moves": [
+       "stealthrock",
+       "earthquake",
+       "uturn",
+       "taunt"
+      ],
+      "tera_type": "Water",
+      "tera": null,
+      "types": [
+       "Ground",
+       "Flying"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Samurott-Hisui",
+      "hp": 1,
+      "hp_abs": 321,
+      "maxhp": 321,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "stats": {
+       "atk": 315,
+       "def": 196,
+       "spa": 212,
+       "spd": 167,
+       "spe": 295
+      },
+      "item": "assaultvest",
+      "ability": "sharpness",
+      "moves": [
+       "ceaselessedge",
+       "razorshell",
+       "suckerpunch",
+       "knockoff"
+      ],
+      "tera_type": "Poison",
+      "tera": null,
+      "types": [
+       "Water",
+       "Dark"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Iron Moth",
+      "hp": 0,
+      "hp_abs": 0,
+      "maxhp": 0,
+      "status": "fnt",
+      "fainted": true,
+      "active": false,
+      "stats": {
+       "atk": 130,
+       "def": 187,
+       "spa": 349,
+       "spd": 256,
+       "spe": 350
+      },
+      "item": null,
+      "ability": "quarkdrive",
+      "moves": [
+       "fierydance",
+       "sludgewave",
+       "energyball",
+       "morningsun"
+      ],
+      "tera_type": "Grass",
+      "tera": null,
+      "types": [
+       "Fire",
+       "Poison"
+      ],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   },
+   "opp": {
+    "conditions": {
+     "stealthrock": 1,
+     "spikes": 1
+    },
+    "total": 6,
+    "team": [
+     {
+      "species": "Clefable",
+      "level": 100,
+      "hp": 0.41,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Fairy"
+      ],
+      "tera": null,
+      "item": "leftovers",
+      "ability": null,
+      "moves": [
+       "stealthrock",
+       "moonblast"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Ting-Lu",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Dark",
+       "Ground"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Corviknight",
+      "level": 100,
+      "hp": 0.65,
+      "status": null,
+      "fainted": false,
+      "active": true,
+      "types": [
+       "Flying",
+       "Steel"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": "pressure",
+      "moves": [
+       "bravebird",
+       "roost"
+      ],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Toxapex",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Poison",
+       "Water"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Dondozo",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Water"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     },
+     {
+      "species": "Pecharunt",
+      "level": 100,
+      "hp": 0,
+      "status": null,
+      "fainted": false,
+      "active": false,
+      "types": [
+       "Poison",
+       "Ghost"
+      ],
+      "tera": null,
+      "item": null,
+      "ability": null,
+      "moves": [],
+      "boosts": {},
+      "volatiles": []
+     }
+    ]
+   }
+  },
+  "features": {
+   "moves": [
+    {
+     "id": "protect",
+     "category": "Status",
+     "priority": 4,
+     "accuracy": 1,
+     "dmg": [
+      0,
+      0
+     ],
+     "tera_dmg": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "knockoff",
+     "category": "Physical",
+     "priority": 0,
+     "accuracy": 1,
+     "dmg": [
+      0.11173184357541899,
+      0.1340782122905028
+     ],
+     "tera_dmg": [
+      0.11173184357541899,
+      0.1340782122905028
+     ]
+    },
+    {
+     "id": "earthquake",
+     "category": "Physical",
+     "priority": 0,
+     "accuracy": 1,
+     "dmg": [
+      0,
+      0
+     ],
+     "tera_dmg": [
+      0,
+      0
+     ]
+    },
+    {
+     "id": "spikes",
+     "category": "Status",
+     "priority": 0,
+     "accuracy": 1,
+     "dmg": [
+      0,
+      0
+     ],
+     "tera_dmg": [
+      0,
+      0
+     ]
+    }
+   ],
+   "party": [
+    {
+     "best_dmg": 0.1340782122905028,
+     "opp_best_known_dmg": 0.3494318181818182,
+     "opp_stab_eff": 1,
+     "speed": 317
+    },
+    {
+     "best_dmg": 0.35195530726256985,
+     "opp_best_known_dmg": 0.6153846153846154,
+     "opp_stab_eff": 2,
+     "speed": 386
+    },
+    {
+     "best_dmg": 0.8435754189944135,
+     "opp_best_known_dmg": 0.5974842767295597,
+     "opp_stab_eff": 1,
+     "speed": 421
+    },
+    {
+     "best_dmg": 0.05027932960893855,
+     "opp_best_known_dmg": 0.3403693931398417,
+     "opp_stab_eff": 1,
+     "speed": 251
+    },
+    {
+     "best_dmg": 0.4692737430167598,
+     "opp_best_known_dmg": 0.5607476635514018,
+     "opp_stab_eff": 1,
+     "speed": 295
+    },
+    null
+   ],
+   "opp_speed_est": 191
+  }
+ }
+}

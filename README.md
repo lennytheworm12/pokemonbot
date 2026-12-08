@@ -62,6 +62,25 @@ Throughput: about 20-35 battles/s (1.5-3k decisions/s) with 8 workers, i.e. roug
 battles an hour. Showdown's engine costs about 1 ms per decision and damage calcs about
 0.6 ms more; a faster engine is the next step if RL needs more.
 
+## State encoding
+
+`pokebot.encoding.StateEncoder` turns an observation into fixed-shape numpy arrays, and
+`pokebot.model.StateEmbedder` (PyTorch) turns those into one vector per Pokemon plus one for
+the field, ready for a transformer and policy/value heads.
+
+- **12 Pokemon slots**: ours 0-5 in request order (slot 0 = active, slot k = switch action
+  7+k), the opponent's 6-11. Our active's move i = move action i. Heads can score each action
+  from the matching vector.
+- **Ids for embeddings** (species, item, ability, 4 moves) with reserved ids that keep
+  "unknown" (not revealed yet) apart from "none" (item knocked off). Indices come from
+  `src/pokebot/encoding/dex_gen9.json`, exported from the dex by `sim/scripts/export_dex.mjs`,
+  which only ever appends so trained models keep working after dex updates.
+- **Numbers** next to the ids: HP, status, boosts, types, Tera, base stats, real stats (ours),
+  volatiles, move type/power/accuracy/priority/flags, PP, damage-calc estimates when the sim
+  sends them, and field/hazards/screens/turn. `encoder.feature_names()` labels every column.
+- **Belief hook**: pass `belief=` any object with `dim` and `features(obs) -> [n_opp, dim]`
+  (see `BeliefModel`); its rows are concatenated onto each opponent Pokemon's vector.
+
 ## Setup
 
 Requires Python 3.10+ and Node.js 18+.
@@ -88,6 +107,8 @@ src/pokebot/sim/        Python side: worker processes, parallel battle runner
 src/pokebot/agents/     players (random, max damage, heuristic; learned ones later)
 src/pokebot/actions.py  fixed action space + legality
 src/pokebot/teams.py    team sources (fixed pool today, usage-stat variants later)
+src/pokebot/encoding/   observation -> arrays (+ dex vocab)
+src/pokebot/model/      PyTorch layers (state embedder so far)
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 scripts/                entry points
 tests/
