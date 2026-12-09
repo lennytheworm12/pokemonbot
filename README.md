@@ -237,13 +237,13 @@ the ratings that best explain all of them at once (the Bradley-Terry model, whic
 approximates). Order doesn't matter, and more games only sharpen it.
 
 Only differences are measured, so something has to fix the scale: the random bot is pinned at
-1000 (roughly where a random player sits on the real ladder, since accounts start at 1000).
-Bots with a known public rating can start from a guess that the games then correct: Foul Play
-starts at 1879 ± 200, its peak on the Gen 9 OU ladder, and drifts to wherever its results put
-it. The ± range on each rating is a 95% interval relative to random; it shrinks with games.
-The two loose ties to the ladder (random near 1000, Foul Play near 1879) make our numbers read
-roughly like ladder Elo, but they are not ladder Elo: we play a 5-team pool, and Showdown's own
-rating system behaves differently near the 1000 floor.
+**0**, so a rating reads as "points above random". A random player sits around 1000 on the real
+ladder (accounts start there and it can't climb), so adding 1000 gives a rough ladder-Elo
+reading. Bots with a known public rating can start from a guess that the games then correct:
+Foul Play peaked at 1879 on the Gen 9 OU ladder, i.e. 879 above random, so it starts at
+879 ± 200 and drifts to wherever its results put it. The ± range on each rating is a 95%
+interval relative to random; it shrinks with games. The ladder reading is rough: we play a
+5-team pool, and Showdown's own rating system behaves differently near its 1000 floor.
 
 ```bash
 # play every pairing up to 200 games (pairings that already have them are skipped), print the ladder
@@ -258,12 +258,12 @@ Current ladder (200 paired games per pairing on wormpc, 95% ranges relative to r
 
 | # | player | rating | range |
 |---|---|---|---|
-| 1 | bc2 | 2040 | ±128 |
-| 2 | bc1 | 1981 | ±128 |
-| 3 | heuristic_belief | 1887 | ±127 |
-| 4 | heuristic | 1826 | ±127 |
-| 5 | maxdmg | 1708 | ±126 |
-| 6 | random | 1000 | anchor |
+| 1 | bc2 | 1040 | ±128 |
+| 2 | bc1 | 981 | ±128 |
+| 3 | heuristic_belief | 887 | ±127 |
+| 4 | heuristic | 826 | ±127 |
+| 5 | maxdmg | 708 | ±126 |
+| 6 | random | 0 | anchor |
 
 The ranges are wide because they're measured against random, which loses almost every game and
 so pins down little; the gaps *between* the other bots are much tighter (bc2 beats bc1 67%).

@@ -13,7 +13,7 @@ which is the usual Elo expected score (+400 points = 10:1 odds, ~91% expected sc
 of nudging ratings game by game, we find the ratings that best explain *all* the results we
 have (maximum likelihood), so the answer doesn't depend on game order and adding games only
 makes it sharper. Only rating *differences* matter, so one player (the random bot) is pinned
-at 1000 and everyone else is measured against it. The ± range on each rating is a 95%
+at 0 and everyone else is measured against it. The ± range on each rating is a 95%
 interval from the curvature of the likelihood: more games, narrower range.
 
 The results live in a small store (one JSON line per batch of games between two players), so
@@ -33,15 +33,17 @@ import numpy as np
 
 ELO_SCALE = 400 / math.log(10)  # rating points per unit of log-odds
 DEFAULT_ANCHOR = "random"
-DEFAULT_ANCHOR_RATING = 1000.0
+DEFAULT_ANCHOR_RATING = 0.0
+# A random player sits around 1000 on the real ladder (accounts start at 1000 and it can't climb),
+# so with random at 0, adding LADDER_OFFSET to our numbers gives a rough ladder-Elo reading.
+LADDER_OFFSET = 1000.0
 # Starting guesses for players whose public Showdown rating we know: (rating, how unsure).
 # They start there and move as games come in: with few games the guess dominates, with many the
 # results do. Foul Play: peak 1879 on the gen9ou ladder (80% GXE), from
 # https://pmariglia.github.io/posts/foul-play. That was a peak, with its own team and search
-# time, hence the wide +-200. The random bot sits at 1000, which is also roughly where a random
-# player ends up on the real ladder (new accounts start at 1000 and it can't climb), so the two
-# together tie our scale loosely to ladder Elo.
-PRIORS: dict[str, tuple[float, float]] = {"foulplay": (1879.0, 200.0)}
+# time, hence the wide +-200. Ladder numbers are shifted by LADDER_OFFSET onto our scale
+# (random = 0), so Foul Play starts at 879: the same 879-point gap over random as on the ladder.
+PRIORS: dict[str, tuple[float, float]] = {"foulplay": (1879.0 - LADDER_OFFSET, 200.0)}
 
 
 def expected_score(r_a: float, r_b: float) -> float:

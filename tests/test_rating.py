@@ -21,9 +21,9 @@ def by_name(ratings):
 
 
 def test_recovers_true_ratings_within_interval():
-    true = {"random": 1000, "maxdmg": 1550, "heuristic": 1750, "bc": 1900}
+    true = {"random": 0, "maxdmg": 550, "heuristic": 750, "bc": 900}
     got = by_name(fit_ratings(simulate(true, 2000), prior_games=0, priors={}))
-    assert got["random"].rating == pytest.approx(1000)
+    assert got["random"].rating == pytest.approx(0)
     for name, r in true.items():
         assert got[name].lo - 15 <= r <= got[name].hi + 15, (name, got[name])
     assert [x.name for x in sorted(got.values(), key=lambda x: -x.rating)] == ["bc", "heuristic", "maxdmg", "random"]
@@ -54,14 +54,14 @@ def test_anchor_and_scale():
 
 def test_shutout_is_finite():
     got = by_name(fit_ratings([Result("random", "x", 300, 0)]))
-    assert 1900 < got["x"].rating < 2300
+    assert 900 < got["x"].rating < 1300
 
 
 def test_ratings_chain_through_common_opponents():
     # x never met random, but both met y.
     res = [Result("random", "y", 1100, 100), Result("y", "x", 1100, 100)]
     got = by_name(fit_ratings(res, prior_games=0))
-    assert got["x"].rating == pytest.approx(1800)
+    assert got["x"].rating == pytest.approx(800)
 
 
 def test_disconnected_player_is_an_error():
@@ -72,20 +72,20 @@ def test_disconnected_player_is_an_error():
 def test_mirror_games_and_ties_count_correctly():
     res = [Result("random", "random", 100, 50), Result("random", "x", 10, 5, ties=10)]
     got = by_name(fit_ratings(res))
-    assert got["x"].rating == pytest.approx(1000)
+    assert got["x"].rating == pytest.approx(0)
     assert got["x"].games == 10
 
 
 def test_guessed_rating_moves_with_evidence():
-    # Truth: fp is 1500. Guess 1879 +- 200. Few games: close to the guess; many: close to the truth.
-    truth = {"random": 1000, "h": 1400, "fp": 1500}
-    priors = {"fp": (1879, 200)}
+    # Truth: fp is 500. Guess 879 +- 200. Few games: close to the guess; many: close to the truth.
+    truth = {"random": 0, "h": 400, "fp": 500}
+    priors = {"fp": (879, 200)}
     few = by_name(fit_ratings(simulate(truth, 4, seed=1), priors=priors))["fp"].rating
     many = by_name(fit_ratings(simulate(truth, 5000, seed=1), priors=priors))["fp"].rating
-    assert few > 1650
-    assert abs(many - 1500) < 40
+    assert few > 650
+    assert abs(many - 500) < 40
     # Without games against anyone it isn't rated at all, and the others don't move.
-    base = by_name(fit_ratings(simulate({"random": 1000, "h": 1400}, 500), priors=priors))
+    base = by_name(fit_ratings(simulate({"random": 0, "h": 400}, 500), priors=priors))
     assert "fp" not in base
 
 
