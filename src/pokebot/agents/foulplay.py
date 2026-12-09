@@ -130,7 +130,8 @@ class FoulPlayAgent(Agent):
         self.log_dir.mkdir(parents=True, exist_ok=True)
         ready = threading.Event()
         self._loop = asyncio.new_event_loop()
-        threading.Thread(target=self._run_loop, args=(ready,), daemon=True, name="foulplay-server").start()
+        self._thread = threading.Thread(target=self._run_loop, args=(ready,), daemon=True, name="foulplay-server")
+        self._thread.start()
         ready.wait(30)
         if not hasattr(self, "_port"):
             raise RuntimeError("Foul Play bridge server failed to start")
@@ -159,7 +160,9 @@ class FoulPlayAgent(Agent):
                 p.kill()
         self._procs = []
         if self._loop is not None:
-            self._loop.call_soon_threadsafe(self._loop.stop)
+            # Let the server close its connections and return, so the loop ends with nothing pending.
+            self._loop.call_soon_threadsafe(self._stop.set)
+            self._thread.join(15)
             self._loop = None
 
     def _run_loop(self, ready: threading.Event) -> None:
@@ -173,16 +176,18 @@ class FoulPlayAgent(Agent):
         for c in self._clients:
             self._free.put_nowait(c)
 
+        self._stop = asyncio.Event()
+
         async def main():
             server = await serve(self._handle, "127.0.0.1", 0, max_size=None, ping_interval=None)
             self._port = server.sockets[0].getsockname()[1]
             ready.set()
-            await asyncio.Future()  # run until the loop is stopped
+            await self._stop.wait()  # set by close()
+            server.close()
+            await server.wait_closed()
 
-        try:
-            self._loop.run_until_complete(main())
-        except RuntimeError:
-            pass  # loop stopped by close()
+        self._loop.run_until_complete(main())
+        self._loop.close()
 
     # ------------------------------------------------------------------ websocket side
 

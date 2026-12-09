@@ -129,7 +129,7 @@ def cmd_play(args) -> int:
                 store.add([Result(a, b, n, score, ties, {"format": args.format, "source": "rate.py"})])
                 lo, hi = wilson(score, n)
                 print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
-                      f"{st.battles_per_s:.1f} battles/s", flush=True)
+                      f"{st.battles_per_s:.2f} battles/s, {st.wall_s / 60:.1f} min", flush=True)
             if fp_pool:
                 fp_pool.close()
             for agent in agents.values():
