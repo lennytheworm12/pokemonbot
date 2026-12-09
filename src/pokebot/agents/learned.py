@@ -69,7 +69,10 @@ class PolicyAgent(Agent):
         return self._choose([(d, rng)])[0]
 
     @torch.no_grad()
-    def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
+    def _forward(self, items: list[tuple[Decision, random.Random]]):
+        """Score a batch of decisions: masked logits [N,13], value logits [N], the encoded
+        states (numpy, batched) and each decision's memory entry. Appends this step's vector
+        to each battle's history (the caller sets mem["prev"] once it has picked)."""
         m, dev = self.model, self.device
         states = [self.encoder.encode(d.obs, d.features) for d, _ in items]
         batch = stack(states)
@@ -98,7 +101,11 @@ class PolicyAgent(Agent):
         logits = m.score(h_t, tokens, moves)
         mask = torch.from_numpy(batch["action_mask"]).to(dev)
         logits = logits.masked_fill(~mask, -1e9)
+        value = m.value_head(h_t).squeeze(-1)
+        return logits, value, batch, mems
 
+    def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
+        logits, _, _, mems = self._forward(items)
         out = []
         for i, (d, rng) in enumerate(items):
             if self.greedy:

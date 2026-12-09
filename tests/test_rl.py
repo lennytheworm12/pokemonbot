@@ -1,0 +1,138 @@
+"""RL: replaying recorded decisions reproduces play exactly (PPO ratio starts at 1), GAE, the
+league, and a tiny end-to-end training run with resume. Skips without Node or PyTorch."""
+import json
+import random
+import shutil
+
+import numpy as np
+import pytest
+
+torch = pytest.importorskip("torch")
+
+from pokebot.imitation.train import make_encoder, save_checkpoint  # noqa: E402
+from pokebot.model.embed import EmbedConfig  # noqa: E402
+from pokebot.model.policy import PokePolicy, PolicyConfig  # noqa: E402
+from pokebot.rl.league import League, LeagueConfig, Member  # noqa: E402
+from pokebot.rl.ppo import PPOConfig, evaluate_trajectories, history_index, ppo_update, returns_and_advantages  # noqa: E402
+from pokebot.rl.rollout import RolloutAgent, Trajectory  # noqa: E402
+from pokebot.sim import BattleSpec, WorkerPool, play_battles  # noqa: E402
+from pokebot.sim.worker import SIM_DIR  # noqa: E402
+from pokebot.teams import TEAMS_DIR, load_dir  # noqa: E402
+
+needs_node = pytest.mark.skipif(
+    shutil.which("node") is None or not (SIM_DIR / "node_modules" / "@pkmn" / "sim").exists(),
+    reason="needs Node and `npm install` in sim/",
+)
+SMALL = PolicyConfig(embed=EmbedConfig(d_model=32, species_dim=16, move_dim=8, item_dim=8, ability_dim=8),
+                     entity_layers=1, history_layers=1, heads=2)
+
+
+def _traj(values, outcome, potential=None):
+    T = len(values)
+    return Trajectory(0, "p1", {}, np.zeros(T, np.int64), np.zeros(T, np.int64), np.zeros(T, np.float32),
+                      np.asarray(values, np.float32),
+                      np.asarray(potential if potential is not None else [0.0] * T, np.float32), outcome=outcome)
+
+
+def test_gae_terminal_reward():
+    cfg = PPOConfig(gamma=1.0, lam=1.0)
+    ret, adv = returns_and_advantages(_traj([0.0, 0.0, 0.0], 1.0), cfg)
+    assert np.allclose(ret, 1.0) and np.allclose(adv, 1.0)  # lambda=1: Monte Carlo return
+    cfg = PPOConfig(gamma=1.0, lam=0.0)
+    big = 5.0  # value logit ~ certain win -> v ~ 1
+    ret, adv = returns_and_advantages(_traj([big, big], -1.0), cfg)
+    assert adv[-1] < -1.9 and abs(adv[0]) < 0.02  # TD(0): only the last step sees the loss
+
+
+def test_shaping_telescopes():
+    cfg = PPOConfig(gamma=1.0, lam=1.0)
+    plain, _ = returns_and_advantages(_traj([0, 0, 0], 1.0), cfg)
+    shaped, _ = returns_and_advantages(_traj([0, 0, 0], 1.0, [0.2, 0.5, -0.1]), cfg, shaping=1.0)
+    # potential-based: the return from each step only shifts by -phi(s_t)
+    assert np.allclose(shaped - plain, -np.array([0.2, 0.5, -0.1]), atol=1e-6)
+
+
+def test_history_index_matches_play_windows():
+    idx, last = history_index([3, 5], window=2)
+    assert idx.tolist() == [[0, -1], [0, 1], [1, 2], [3, -1], [3, 4], [4, 5], [5, 6], [6, 7]]
+    assert last.tolist() == [0, 1, 1, 0, 1, 1, 1, 1]
+
+
+def test_league_pfsp_prefers_hard_opponents():
+    lg = League(LeagueConfig(self_share=0, past_share=1, anchor_share=0, baseline_share=0))
+    lg.add(Member("easy", "past", ckpt="x", winrate=0.95, added_iter=1))
+    lg.add(Member("hard", "past", ckpt="y", winrate=0.30, added_iter=2))
+    rng = random.Random(0)
+    picks = [lg.sample(rng) for _ in range(2000)]
+    assert picks.count("hard") > 20 * picks.count("easy")
+    lg.record("hard", 1.0)
+    assert lg.members["hard"].winrate > 0.30 and lg.members["hard"].games == 1
+    assert League.from_dict(json.loads(json.dumps(lg.to_dict()))).members["hard"].winrate == lg.members["hard"].winrate
+
+
+@pytest.fixture(scope="module")
+def tiny_ckpt(tmp_path_factory):
+    torch.manual_seed(0)
+    enc = make_encoder(belief=True)
+    model = PokePolicy(enc, SMALL)
+    path = tmp_path_factory.mktemp("ck") / "tiny.pt"
+    save_checkpoint(path, model, {"belief": True, "features": True, "train": {"window": 4}})
+    return path
+
+
+@needs_node
+def test_replay_reproduces_play_and_update_runs(tiny_ckpt):
+    from pokebot.agents import AGENTS
+    from pokebot.imitation.train import load_policy
+
+    model, enc, _ = load_policy(tiny_ckpt)
+    agent = RolloutAgent(model, enc, window=4, temperature=0.5)
+    teams = load_dir(TEAMS_DIR / "gen9ou")
+    with WorkerPool(1) as pool:
+        packed = [r["packed"] for r in pool.validate("gen9ou", [t.text for t in teams.teams])]
+        specs = [BattleSpec(0, packed[0], packed[1], 5, "a", "a"), BattleSpec(1, packed[2], packed[3], 6, "a", "h")]
+        results = play_battles(specs, {"a": agent, "h": AGENTS["heuristic"]()}, pool)
+    trajs = []
+    for r in results:
+        for side in ("p1", "p2"):
+            t = agent.take(r.spec.id, side)
+            if t is not None:
+                t.outcome = 0.0 if r.winner is None else (1.0 if r.winner == side else -1.0)
+                trajs.append(t)
+    assert len(trajs) == 3  # self-play gives two, vs heuristic one
+    # Battles are longer than the window, so this checks the sliding window too.
+    assert max(len(t) for t in trajs) > 4
+    logits, value, mask = evaluate_trajectories(model, trajs, 4, torch.device("cpu"))
+    logp = torch.log_softmax(logits / 0.5, -1).gather(1, torch.from_numpy(np.concatenate([t.action for t in trajs]))[:, None]).squeeze(1)
+    assert torch.allclose(logp, torch.from_numpy(np.concatenate([t.logp for t in trajs])), atol=1e-4)
+    assert torch.allclose(value, torch.from_numpy(np.concatenate([t.value for t in trajs])), atol=1e-4)
+
+    ref, _, _ = load_policy(tiny_ckpt)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-3)
+    st = ppo_update(model, ref, opt, trajs, PPOConfig(epochs=2, minibatch_steps=64, window=4, target_kl=10, temperature=0.5),
+                    torch.device("cpu"), random.Random(0), beta=0.1)
+    assert st["ratio_dev_first"] < 1e-3
+    assert st["kl_ref"] > 0 and np.isfinite(st["pg_loss"])
+
+
+@needs_node
+def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):
+    from pokebot.rl.train import RLConfig, Trainer
+
+    cfg = RLConfig(iters=2, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=1,
+                   snapshot_every=1, eval_every=2, eval_games=4, eval_vs="bc,heuristic", gate="bc",
+                   baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    out = tmp_path / "rl"
+    tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    tr.run()
+    assert tr.iter == 2
+    assert (out / "snapshots" / "it00002.pt").exists() and (out / "best.pt").exists()
+    lines = (out / "metrics.jsonl").read_text().splitlines()
+    assert len(lines) == 2 and json.loads(lines[0])["value_only"] and not json.loads(lines[1])["value_only"]
+    assert "bc" in json.loads((out / "eval.jsonl").read_text().splitlines()[0])
+    # Rerunning resumes from state.pt with the league and counters intact.
+    tr2 = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    assert tr2.iter == 2 and "it00002" in tr2.league.members
+    tr2.cfg.iters = 3
+    tr2.run()
+    assert tr2.iter == 3

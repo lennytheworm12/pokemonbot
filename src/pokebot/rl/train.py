@@ -1,0 +1,344 @@
+"""PPO in a league, starting from a behavior-cloned policy.
+
+One iteration:
+    1. draw `games_per_iter` battles: an opponent from the league for each (self-play, past
+       snapshots by PFSP, frozen BC anchors, rule-based baselines), a team for each side
+       (the learner mostly plays our fixed team; opponents play meta teams or variants),
+       and a random side for the learner
+    2. play them in the headless sim; the learner samples its moves and records them
+    3. PPO update on the learner's decisions (KL to the BC policy, annealed)
+    4. every `snapshot_every` iterations: freeze a snapshot into the league
+       every `eval_every` iterations: greedy paired games vs the gate opponents; if the policy
+       falls below `gate_min` against the gate twice in a row, roll back to the best
+       checkpoint and halve the learning rate
+    5. save everything (weights, optimizer, league, RNG, counters) so that rerunning the same
+       command resumes where it stopped (PC asleep, crash, reboot)
+
+Outputs in `out_dir`: state.pt (resume), snapshots/itNNNNN.pt (loadable like any BC checkpoint,
+so scripts/rate.py and eval_policy.py take them), best.pt, metrics.jsonl, eval.jsonl, run.log.
+Create a file named STOP in `out_dir` to end the run cleanly after the current iteration.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import math
+import os
+import random
+import time
+from collections import OrderedDict
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+import torch
+
+from ..agents import AGENTS
+from ..agents.learned import PolicyAgent
+from ..imitation.train import load_policy, save_checkpoint
+from ..sim import BattleSpec, RunStats, WorkerPool, play_battles
+from ..teams import TEAMS_DIR, FixedPool, Team, load_dir
+from .league import League, LeagueConfig, Member
+from .ppo import PPOConfig, ppo_update
+from .rollout import RolloutAgent
+
+
+@dataclass
+class RLConfig:
+    iters: int = 1000
+    games_per_iter: int = 256
+    workers: int = 6
+    per_worker: int = 24
+    fmt: str = "gen9ou"
+    ours_share: float = 0.75          # how often the learner plays our team (else a meta/variant team)
+    variants: bool = False            # opponents play usage-based variants of the meta teams
+    value_warmup_iters: int = 3       # value head only, before the policy moves
+    beta_start: float = 0.10          # KL(pi || pi_BC) weight ...
+    beta_end: float = 0.01            # ... annealed linearly to this
+    beta_iters: int = 300
+    shaping_start: float = 0.0        # material-balance shaping coefficient, annealed to 0
+    shaping_iters: int = 100
+    snapshot_every: int = 10
+    eval_every: int = 10
+    eval_games: int = 200             # per gate opponent, paired
+    eval_vs: str = "bc2,heuristic_belief"
+    gate: str = "bc2"                 # rollback if the greedy policy scores below gate_min vs this
+    gate_min: float = 0.45
+    anchors: str = "bc2"              # name=path or names resolved from --anchor-ckpt
+    baselines: str = "heuristic_belief,heuristic,maxdmg"
+    snapshot_cache: int = 12          # past snapshots kept loaded at once
+    device: str = "cpu"
+    seed: int = 0
+    ppo: PPOConfig = field(default_factory=PPOConfig)
+    league: LeagueConfig = field(default_factory=LeagueConfig)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @staticmethod
+    def from_dict(d: dict[str, Any]) -> "RLConfig":
+        d = dict(d)
+        d["ppo"] = PPOConfig(**d["ppo"])
+        d["league"] = LeagueConfig(**d["league"])
+        return RLConfig(**d)
+
+
+def _lin(start: float, end: float, it: int, n: int) -> float:
+    return end if n <= 0 or it >= n else start + (end - start) * it / n
+
+
+def _atomic_save(obj: Any, path: Path) -> None:
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    torch.save(obj, tmp)
+    os.replace(tmp, path)
+
+
+class Trainer:
+    def __init__(self, out_dir: Path, cfg: RLConfig, init_ckpt: str, anchor_ckpts: dict[str, str],
+                 log=print):
+        self.out = Path(out_dir)
+        self.out.mkdir(parents=True, exist_ok=True)
+        (self.out / "snapshots").mkdir(exist_ok=True)
+        self.log = log
+        self.dev = torch.device(cfg.device)
+        state_path = self.out / "state.pt"
+        resume = state_path.exists()
+        state = torch.load(state_path, map_location=self.dev, weights_only=False) if resume else None
+        if state is not None:
+            cfg = RLConfig.from_dict(state["cfg"])  # a resumed run keeps its own settings
+            init_ckpt = state["init_ckpt"]
+            anchor_ckpts = state["anchor_ckpts"]
+        self.cfg = cfg
+        self.init_ckpt = init_ckpt
+        self.anchor_ckpts = anchor_ckpts
+        self.model, self.encoder, self.meta = load_policy(init_ckpt, self.dev)
+        self.ref, _, _ = load_policy(init_ckpt, self.dev)
+        for p in self.ref.parameters():
+            p.requires_grad_(False)
+        self.opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.ppo.lr, weight_decay=0.0)
+        self.window = self.meta.get("train", {}).get("window", 32)
+        self.cfg.ppo.window = self.window
+        self.rng = random.Random(cfg.seed)
+        self.iter = 0
+        self.lr_scale = 1.0
+        self.gate_fails = 0
+        self.best: dict[str, Any] = {"score": -1.0, "iter": None}
+        if state is not None:
+            self.model.load_state_dict(state["model"])
+            self.opt.load_state_dict(state["opt"])
+            self.league = League.from_dict(state["league"])
+            self.rng.setstate(state["rng"])
+            self.iter = state["iter"]
+            self.lr_scale = state.get("lr_scale", 1.0)
+            self.gate_fails = state.get("gate_fails", 0)
+            self.best = state.get("best", self.best)
+            self.log(f"resumed at iteration {self.iter} from {state_path}")
+        else:
+            self.league = League(cfg.league)
+            for name, path in anchor_ckpts.items():
+                self.league.add(Member(name, "anchor", ckpt=path))
+            for b in filter(None, cfg.baselines.split(",")):
+                self.league.add(Member(b, "baseline", agent=b))
+            self.log(f"new run from {init_ckpt}; league: {', '.join(self.league.members)}")
+        self._set_lr()
+        self._loaded: OrderedDict[str, PolicyAgent] = OrderedDict()
+        self.meta_teams = load_dir(TEAMS_DIR / cfg.fmt)
+        self.ours = [t for t in self.meta_teams.teams if t.name.startswith("ours")] or list(self.meta_teams.teams)
+        self.opp_pool = FixedPool(tuple(t for t in self.meta_teams.teams if not t.name.startswith("ours")) or self.meta_teams.teams)
+        self._packed: dict[str, str] = {}
+        self.variant_src = None
+
+    # ---- helpers -------------------------------------------------------------------------
+
+    def _set_lr(self) -> None:
+        for g in self.opt.param_groups:
+            g["lr"] = self.cfg.ppo.lr * self.lr_scale
+
+    def _pack(self, pool: WorkerPool, teams: list[Team]) -> list[str]:
+        todo = sorted({t.text for t in teams if t.text not in self._packed})
+        if todo:
+            for text, r in zip(todo, pool.validate(self.cfg.fmt, todo)):
+                if not r["packed"]:
+                    raise RuntimeError(f"team failed validation: {r['errors']}")
+                self._packed[text] = r["packed"]
+        return [self._packed[t.text] for t in teams]
+
+    def _opponent_agent(self, name: str):
+        m = self.league.members[name]
+        if m.kind == "baseline":
+            return AGENTS[m.agent]()
+        if name in self._loaded:
+            self._loaded.move_to_end(name)
+            return self._loaded[name]
+        agent = PolicyAgent.from_checkpoint(m.ckpt, device=self.cfg.device)
+        self._loaded[name] = agent
+        while len(self._loaded) > self.cfg.snapshot_cache:
+            self._loaded.popitem(last=False)
+        return agent
+
+    def _opp_team(self) -> Team:
+        if self.variant_src is not None:
+            return self.variant_src.sample(self.rng)
+        return self.opp_pool.sample(self.rng)
+
+    def _learner_team(self) -> Team:
+        return self.rng.choice(self.ours) if self.rng.random() < self.cfg.ours_share else self._opp_team()
+
+    def _save_policy(self, path: Path, extra: dict[str, Any] | None = None) -> None:
+        meta = dict(self.meta)
+        meta["rl"] = {"iter": self.iter, "init": self.init_ckpt, **(extra or {})}
+        save_checkpoint(path, self.model, meta)
+
+    def _save_state(self) -> None:
+        _atomic_save({
+            "model": self.model.state_dict(), "opt": self.opt.state_dict(), "league": self.league.to_dict(),
+            "rng": self.rng.getstate(), "iter": self.iter, "cfg": self.cfg.to_dict(),
+            "init_ckpt": self.init_ckpt, "anchor_ckpts": self.anchor_ckpts,
+            "lr_scale": self.lr_scale, "gate_fails": self.gate_fails, "best": self.best,
+        }, self.out / "state.pt")
+
+    def _append(self, name: str, rec: dict[str, Any]) -> None:
+        with open(self.out / name, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec) + "\n")
+
+    # ---- one iteration -------------------------------------------------------------------
+
+    def collect(self, pool: WorkerPool) -> tuple[list, dict[str, Any]]:
+        cfg = self.cfg
+        learner = RolloutAgent(self.model, self.encoder, window=self.window, device=cfg.device,
+                               temperature=cfg.ppo.temperature)
+        plan = []  # (opponent, learner side or "both", p1 team, p2 team)
+        for _ in range(cfg.games_per_iter):
+            opp = self.league.sample(self.rng)
+            mine, theirs = self._learner_team(), self._opp_team()
+            if self.rng.random() < 0.5:
+                plan.append((opp, "p1", mine, theirs))
+            else:
+                plan.append((opp, "p2", theirs, mine))
+        packed = self._pack(pool, [t for p in plan for t in (p[2], p[3])])
+        agents: dict[str, Any] = {"learner": learner}
+        specs = []
+        for i, (opp, side, _, _) in enumerate(plan):
+            if opp != "self":
+                agents.setdefault(opp, self._opponent_agent(opp))
+            other = "learner" if opp == "self" else opp
+            p1, p2 = ("learner", other) if side == "p1" else (other, "learner")
+            specs.append(BattleSpec(i, packed[2 * i], packed[2 * i + 1], self.rng.getrandbits(64), p1, p2,
+                                    cfg.fmt, (opp,)))
+        st = RunStats()
+        results = play_battles(specs, agents, pool, cfg.per_worker, stats=st)
+        trajs, by_opp = [], {}
+        for r in results:
+            opp = r.spec.tag[0]
+            for side in ("p1", "p2"):
+                if (r.spec.p1_agent if side == "p1" else r.spec.p2_agent) != "learner":
+                    continue
+                t = learner.take(r.spec.id, side)
+                if t is None:
+                    continue
+                t.opponent = opp
+                t.outcome = 0.0 if r.winner is None else (1.0 if r.winner == side else -1.0)
+                trajs.append(t)
+                if opp != "self":
+                    score = (t.outcome + 1) / 2
+                    self.league.record(opp, score)
+                    s = by_opp.setdefault(opp, [0.0, 0])
+                    s[0] += score
+                    s[1] += 1
+        info = {"games": len(results), "decisions": sum(len(t) for t in trajs),
+                "sim_decisions_per_s": st.decisions_per_s, "play_s": st.wall_s,
+                "avg_turns": sum(r.turns for r in results) / max(1, len(results)),
+                "vs": {k: round(v[0] / v[1], 3) for k, v in by_opp.items()},
+                "n_vs": {k: v[1] for k, v in by_opp.items()}}
+        return trajs, info
+
+    def evaluate(self, pool: WorkerPool) -> dict[str, float]:
+        """Greedy paired games (same teams and seed from both sides) on the whole team pool,
+        the same setup as scripts/eval_policy.py, so numbers compare with BC's."""
+        cfg = self.cfg
+        me = PolicyAgent(copy.deepcopy(self.model), self.encoder, window=self.window, device=cfg.device)
+        teams = list(self.meta_teams.teams)
+        packed = self._pack(pool, teams)
+        rng = random.Random(10_000 + self.iter)
+        out = {}
+        for opp in filter(None, cfg.eval_vs.split(",")):
+            if opp not in self.league.members:
+                continue
+            specs = []
+            for i in range(cfg.eval_games // 2):
+                a, b = rng.randrange(len(teams)), rng.randrange(len(teams))
+                seed = rng.getrandbits(64)
+                specs.append(BattleSpec(2 * i, packed[a], packed[b], seed, "me", "opp", cfg.fmt))
+                specs.append(BattleSpec(2 * i + 1, packed[b], packed[a], seed, "opp", "me", cfg.fmt))
+            results = play_battles(specs, {"me": me, "opp": self._opponent_agent(opp)}, pool, cfg.per_worker)
+            score = sum(0.5 if r.winner is None else float((r.winner == "p1") == (r.spec.p1_agent == "me"))
+                        for r in results)
+            out[opp] = score / max(1, len(results))
+        return out
+
+    def step(self, pool: WorkerPool) -> dict[str, Any]:
+        cfg = self.cfg
+        t0 = time.time()
+        trajs, info = self.collect(pool)
+        t1 = time.time()
+        beta = _lin(cfg.beta_start, cfg.beta_end, self.iter, cfg.beta_iters)
+        shaping = _lin(cfg.shaping_start, 0.0, self.iter, cfg.shaping_iters)
+        warm = self.iter < cfg.value_warmup_iters
+        upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
+                         beta=beta, shaping=shaping, train_policy=not warm)
+        self.iter += 1
+        rec = {"iter": self.iter, "time": time.strftime("%Y-%m-%d %H:%M:%S"), **info,
+               "beta": beta, "shaping": shaping, "value_only": warm, "lr": self.opt.param_groups[0]["lr"],
+               "collect_s": round(t1 - t0, 1), "update_s": round(time.time() - t1, 1),
+               **{k: round(v, 4) for k, v in upd.items()}}
+        self._append("metrics.jsonl", rec)
+        self.log(f"it {self.iter}: {info['games']} games, {info['decisions']} decisions, "
+                 f"vs {info['vs']}  pg {upd.get('pg_loss', 0):.3f} v {upd.get('value_bce', 0):.3f} "
+                 f"ent {upd.get('entropy', 0):.3f} klref {upd.get('kl_ref', 0):.3f} kl {upd.get('approx_kl', 0):.4f} "
+                 f"clip {upd.get('clipfrac', 0):.2f} ev {upd.get('explained_var', 0):.2f}  "
+                 f"{rec['collect_s']}s play + {rec['update_s']}s update")
+
+        if self.iter % cfg.snapshot_every == 0:
+            path = self.out / "snapshots" / f"it{self.iter:05d}.pt"
+            self._save_policy(path)
+            self.league.add(Member(f"it{self.iter:05d}", "past", ckpt=str(path), added_iter=self.iter))
+        if self.iter % cfg.eval_every == 0:
+            ev = self.evaluate(pool)
+            self._append("eval.jsonl", {"iter": self.iter, **ev})
+            self.log(f"  eval (greedy, paired, {cfg.eval_games}/opp): {ev}")
+            g = ev.get(cfg.gate)
+            if g is not None:
+                if g > self.best["score"]:
+                    self.best = {"score": g, "iter": self.iter}
+                    self._save_policy(self.out / "best.pt", {"gate": cfg.gate, "gate_score": g})
+                    _atomic_save(self.model.state_dict(), self.out / "best_weights.pt")
+                if g < cfg.gate_min:
+                    self.gate_fails += 1
+                    if self.gate_fails >= 2 and (self.out / "best_weights.pt").exists():
+                        self.model.load_state_dict(torch.load(self.out / "best_weights.pt", map_location=self.dev))
+                        self.opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.ppo.lr, weight_decay=0.0)
+                        self.lr_scale *= 0.5
+                        self._set_lr()
+                        self.gate_fails = 0
+                        self.log(f"  gate: {g:.3f} < {cfg.gate_min} twice; rolled back to iteration "
+                                 f"{self.best['iter']}, lr x{self.lr_scale}")
+                        self._append("eval.jsonl", {"iter": self.iter, "rollback_to": self.best["iter"],
+                                                    "lr_scale": self.lr_scale})
+                else:
+                    self.gate_fails = 0
+        self._save_state()
+        return rec
+
+    def run(self, hours: float | None = None) -> None:
+        cfg = self.cfg
+        deadline = time.time() + hours * 3600 if hours else math.inf
+        with WorkerPool(cfg.workers) as pool:
+            if cfg.variants and self.variant_src is None:
+                from ..variants import VariantConfig, build_variant_source
+                self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
+            while self.iter < cfg.iters and time.time() < deadline:
+                if (self.out / "STOP").exists():
+                    self.log("STOP file found; stopping")
+                    break
+                self.step(pool)
+        self._save_policy(self.out / "last.pt")
