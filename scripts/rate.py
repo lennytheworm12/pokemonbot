@@ -73,7 +73,8 @@ def make_agent(spec: dict, args, teams: list[str]):
         if not args.foulplay_dir:
             raise SystemExit("foulplay needs --foulplay-dir (a checkout of github.com/pmariglia/foul-play)")
         return FoulPlayAgent(args.foulplay_dir, teams, python=args.foulplay_python, n_clients=args.foulplay_clients,
-                             search_time_ms=spec["search_time_ms"], fmt=args.format)
+                             search_time_ms=spec["search_time_ms"], fmt=args.format,
+                             wsl=args.foulplay_wsl, connect_host=args.foulplay_connect_host)
     if "agent" in spec:
         return AGENTS[spec["agent"]]()
     from pokebot.agents.learned import PolicyAgent
@@ -226,6 +227,10 @@ def main() -> int:
     p.add_argument("--foulplay-python", help="Python with Foul Play's requirements (default: this one)")
     p.add_argument("--foulplay-clients", type=int, default=6, help="Foul Play processes = its parallel battles")
     p.add_argument("--foulplay-search-ms", type=int, default=100, help="Foul Play search time per decision")
+    p.add_argument("--foulplay-wsl", action="store_true",
+                   help="run Foul Play inside WSL (much faster on Windows); dir/python are then WSL paths")
+    p.add_argument("--foulplay-connect-host", help="with --foulplay-wsl: address WSL uses to reach Windows "
+                   "(default: WSL's default gateway; use 127.0.0.1 with mirrored networking)")
     p.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("table", help="refit and print the ladder")

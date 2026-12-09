@@ -242,8 +242,7 @@ random player shows 1000 there but is really weaker). Bots with a known public r
 that rating as a guess, which their games then correct: Foul Play starts at **1879 ± 200**, its
 peak on the Gen 9 OU ladder, and drifts to wherever its results put it. Because that number is
 external, it also pulls the rest of the table toward ladder-like values once Foul Play has
-games (on the real ladder a random player would sit near 1000 rather than 0, so this stretches
-the scale a little; we accept that to stay tied to an outside rating). The ± range on each
+games; we accept that to stay tied to an outside rating. The ± range on each
 rating is a 95% interval relative to random; it shrinks with games.
 
 ```bash
@@ -289,6 +288,9 @@ python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,b
 Each Foul Play process plays one battle at a time (`--foulplay-clients` of them in parallel,
 `--foulplay-search-ms` per decision, default 100), and they still need internet: Foul Play gets
 a guest token from play.pokemonshowdown.com and downloads usage stats and sets on first use.
+On Windows, run Foul Play inside WSL (`--foulplay-wsl`, with `--foulplay-dir`/`--foulplay-python`
+as WSL paths): it starts a process pool for every search, which costs seconds per decision on
+Windows but almost nothing on Linux.
 
 Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
 `players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing

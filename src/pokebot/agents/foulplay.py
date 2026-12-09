@@ -55,6 +55,13 @@ def to_id(text: str) -> str:
     return re.sub(r"[^a-z0-9]", "", text.lower())
 
 
+def wsl_path(path: Path) -> str:
+    """C:\\Users\\x -> /mnt/c/Users/x"""
+    p = Path(path).resolve()
+    drive = p.drive.rstrip(":").lower()
+    return f"/mnt/{drive}/" + "/".join(p.parts[1:]) if drive else p.as_posix()
+
+
 def team_species(text: str) -> frozenset[str]:
     """Species in a Showdown export (nickname-aware), as ids."""
     out = set()
@@ -102,11 +109,17 @@ class FoulPlayAgent(Agent):
     def __init__(self, foulplay_dir: str | Path, teams: list[str], python: str | None = None,
                  n_clients: int = 4, search_time_ms: int = 100, fmt: str = "gen9ou",
                  log_dir: str | Path = "results/foulplay", extra_args: list[str] | None = None,
-                 choice_timeout_s: float = 300.0):
-        self.foulplay_dir = Path(foulplay_dir).resolve()
-        if not (self.foulplay_dir / "run.py").exists():
+                 choice_timeout_s: float = 300.0, wsl: bool = False, connect_host: str | None = None):
+        """wsl: run Foul Play inside WSL (Windows host). Foul Play starts a process pool for every
+        search, which is cheap on Linux but costs seconds per decision on Windows. foulplay_dir and
+        python are then paths inside WSL, and the bridge listens on all interfaces so WSL can reach
+        it at connect_host (default: the WSL default gateway, i.e. the Windows host)."""
+        self.wsl = wsl
+        self.foulplay_dir = foulplay_dir if wsl else Path(foulplay_dir).resolve()
+        if not wsl and not (self.foulplay_dir / "run.py").exists():
             raise FileNotFoundError(f"no Foul Play checkout at {self.foulplay_dir} (expected run.py)")
-        self.python = python or sys.executable
+        self.python = python or ("python3" if wsl else sys.executable)
+        self.connect_host = connect_host
         self.n_clients = n_clients
         self.search_time_ms = search_time_ms
         self.fmt = fmt
@@ -136,16 +149,27 @@ class FoulPlayAgent(Agent):
         if not hasattr(self, "_port"):
             raise RuntimeError("Foul Play bridge server failed to start")
         tag = secrets.token_hex(3)
+        host = "127.0.0.1"
+        if self.wsl:
+            host = self.connect_host or subprocess.run(
+                ["wsl.exe", "-e", "sh", "-c", "ip route show default | awk '{print $3}'"],
+                capture_output=True, text=True, check=True).stdout.strip()
+            log.info("Foul Play in WSL will connect to %s:%d", host, self._port)
         for i in range(self.n_clients):
             c = self._clients[i]
             out = open(self.log_dir / f"client{i}.log", "w")
-            cmd = [self.python, "run.py",
-                   "--websocket-uri", f"ws://127.0.0.1:{self._port}/c{i}",
+            team = wsl_path(c.team_file) if self.wsl else str(c.team_file)
+            cmd = [self.python, "-u", "run.py",
+                   "--websocket-uri", f"ws://{host}:{self._port}/c{i}",
                    "--ps-username", c.name, "--bot-mode", "accept_challenge",
-                   "--pokemon-format", self.fmt, "--team-name", str(c.team_file),
+                   "--pokemon-format", self.fmt, "--team-name", team,
                    "--search-time-ms", str(self.search_time_ms), "--run-count", "100000000",
                    "--log-level", "INFO", *self.extra_args]
-            self._procs.append(subprocess.Popen(cmd, cwd=self.foulplay_dir, stdout=out, stderr=subprocess.STDOUT))
+            if self.wsl:
+                cmd = ["wsl.exe", "--cd", str(self.foulplay_dir), "-e", *cmd]
+                self._procs.append(subprocess.Popen(cmd, stdout=out, stderr=subprocess.STDOUT))
+            else:
+                self._procs.append(subprocess.Popen(cmd, cwd=self.foulplay_dir, stdout=out, stderr=subprocess.STDOUT))
         log.info("started %d Foul Play processes (%s)", self.n_clients, tag)
         atexit.register(self.close)
 
@@ -179,7 +203,8 @@ class FoulPlayAgent(Agent):
         self._stop = asyncio.Event()
 
         async def main():
-            server = await serve(self._handle, "127.0.0.1", 0, max_size=None, ping_interval=None)
+            bind = "0.0.0.0" if self.wsl else "127.0.0.1"  # WSL2 reaches Windows through its own interface
+            server = await serve(self._handle, bind, 0, max_size=None, ping_interval=None)
             self._port = server.sockets[0].getsockname()[1]
             ready.set()
             await self._stop.wait()  # set by close()
