@@ -254,21 +254,22 @@ python scripts/rate.py table --matrix               # ladder + head-to-head scor
 python scripts/rate.py import results/round_robin.json   # or an eval_policy.py JSON with --as NAME
 ```
 
-Current ladder (200 paired games per pairing on wormpc, 95% ranges relative to random):
+Current ladder (200 paired games per pairing on wormpc, 95% ranges):
 
-| # | player | rating | range |
+| # | player | rating (random = 400) | anchored on Foul Play = 1879 |
 |---|---|---|---|
-| 1 | bc2 | 1440 | ±128 |
-| 2 | bc1 | 1381 | ±128 |
-| 3 | heuristic_belief | 1287 | ±127 |
-| 4 | heuristic | 1226 | ±127 |
-| 5 | maxdmg | 1108 | ±126 |
-| 6 | random | 400 | anchor |
+| 1 | foulplay | 1573 ±128 | 1879 (anchor) |
+| 2 | bc2 | 1464 ±128 | 1771 ±33 |
+| 3 | bc1 | 1404 ±128 | 1711 ±33 |
+| 4 | heuristic_belief | 1308 ±127 | 1616 ±34 |
+| 5 | heuristic | 1256 ±127 | 1563 ±35 |
+| 6 | maxdmg | 1136 ±127 | 1444 ±37 |
+| 7 | random | 400 (anchor) | 740 ±124 |
 
-(Before Foul Play's games; its 1879 guess will pull these up.)
-
-The ranges are wide because they're measured against random, which loses almost every game and
-so pins down little; the gaps *between* the other bots are much tighter (bc2 beats bc1 67%).
+Head to head, Foul Play beats bc2 65.5% and bc1 74%. The ranges in the first column are wide
+because random loses almost every game, so it pins down little; anchored on Foul Play (which
+played everyone) they shrink to about ±35. Second column:
+`python scripts/rate.py --anchor foulplay --anchor-rating 1879 table`.
 
 ### Foul Play
 
