@@ -237,7 +237,8 @@ the ratings that best explain all of them at once (the Bradley-Terry model, whic
 approximates). Order doesn't matter, and more games only sharpen it.
 
 Only differences are measured, so something has to fix the scale: the random bot is pinned at
-**0**, so a rating reads as "points above random". Bots with a known public rating start from
+**400**: our guess at a random player's real strength (Showdown's ladder floors at 1000, so a
+random player shows 1000 there but is really weaker). Bots with a known public rating start from
 that rating as a guess, which their games then correct: Foul Play starts at **1879 ± 200**, its
 peak on the Gen 9 OU ladder, and drifts to wherever its results put it. Because that number is
 external, it also pulls the rest of the table toward ladder-like values once Foul Play has
@@ -258,12 +259,14 @@ Current ladder (200 paired games per pairing on wormpc, 95% ranges relative to r
 
 | # | player | rating | range |
 |---|---|---|---|
-| 1 | bc2 | 1040 | ±128 |
-| 2 | bc1 | 981 | ±128 |
-| 3 | heuristic_belief | 887 | ±127 |
-| 4 | heuristic | 826 | ±127 |
-| 5 | maxdmg | 708 | ±126 |
-| 6 | random | 0 | anchor |
+| 1 | bc2 | 1440 | ±128 |
+| 2 | bc1 | 1381 | ±128 |
+| 3 | heuristic_belief | 1287 | ±127 |
+| 4 | heuristic | 1226 | ±127 |
+| 5 | maxdmg | 1108 | ±126 |
+| 6 | random | 400 | anchor |
+
+(Before Foul Play's games; its 1879 guess will pull these up.)
 
 The ranges are wide because they're measured against random, which loses almost every game and
 so pins down little; the gaps *between* the other bots are much tighter (bc2 beats bc1 67%).

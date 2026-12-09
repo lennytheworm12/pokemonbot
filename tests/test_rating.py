@@ -2,7 +2,13 @@ import random
 
 import pytest
 
-from pokebot.rating import RatingStore, Result, expected_score, fit_ratings
+from pokebot.rating import RatingStore, Result, expected_score
+from pokebot.rating import fit_ratings as _fit
+
+
+def fit_ratings(*a, **k):
+    k.setdefault("anchor_rating", 0)  # tests are written with random at 0
+    return _fit(*a, **k)
 
 
 def simulate(true: dict[str, float], n: int, seed: int = 0) -> list[Result]:

@@ -13,7 +13,8 @@ which is the usual Elo expected score (+400 points = 10:1 odds, ~91% expected sc
 of nudging ratings game by game, we find the ratings that best explain *all* the results we
 have (maximum likelihood), so the answer doesn't depend on game order and adding games only
 makes it sharper. Only rating *differences* matter, so one player (the random bot) is pinned
-at 0 and everyone else is measured against it. The ± range on each rating is a 95%
+at 400 (our guess at a random player's true strength; Showdown's ladder floors at 1000, so the
+ladder itself can't tell us) and everyone else is measured against it. The ± range on each rating is a 95%
 interval from the curvature of the likelihood: more games, narrower range.
 
 The results live in a small store (one JSON line per batch of games between two players), so
@@ -33,7 +34,7 @@ import numpy as np
 
 ELO_SCALE = 400 / math.log(10)  # rating points per unit of log-odds
 DEFAULT_ANCHOR = "random"
-DEFAULT_ANCHOR_RATING = 0.0
+DEFAULT_ANCHOR_RATING = 400.0  # a guess at a random player's true strength (the ladder floors at 1000)
 
 # Starting guesses for players whose public Showdown rating we know: (rating, how unsure).
 # They start there and move as games come in: with few games the guess dominates, with many the
