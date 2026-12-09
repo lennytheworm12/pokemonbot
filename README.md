@@ -195,23 +195,29 @@ python scripts/fetch_replays.py metamon --shards 26-33 --since 2026-01-01 --min-
 python scripts/fetch_replays.py showdown --min-rating 1500 --max 4000
 python scripts/build_dataset.py --min-rating 1300 --workers 14     # -> data/replays/{shards,val}
 python scripts/train_bc.py --shards "data/replays/shards/*.npz" --val "data/replays/val/*.npz" \
-    --epochs 3 --batch 128 --lr 7e-4 --out runs/bc1
-python scripts/eval_policy.py --ckpt runs/bc1/best.pt --games 300 --device cuda
+    --epochs 8 --batch 128 --lr 5e-4 --d-model 256 --entity-layers 4 --history-layers 4 --out runs/bc2
+python scripts/eval_policy.py --ckpt runs/bc2/best.pt --games 300 --device cuda
 ```
 
-**First model (bc1).** 1.25M parameters, trained on 35.5k replays (2.29M decisions, ratings
-1300+) for 3 epochs: 10 minutes on an RTX 4060 Ti. On held-out games it predicts the human's
-exact action 48.7% of the time (moves 53.5%, voluntary switches 26.1%, forced switches 53.7%).
-Validation loss was still falling, so more data or a bigger model should help.
+**First models.** Both are trained on 35.5k replays (2.29M decisions, ratings 1300+) on an
+RTX 4060 Ti. "Accuracy" = how often the model's top choice is exactly the human's, on held-out games.
 
-Against the baselines, greedy play, 300 paired games each on our 5-team pool:
+| model | size | training | accuracy | moves | switches | forced switches |
+|---|---|---|---|---|---|---|
+| bc1 | 1.25M params, d=128, 3+3 layers | 3 epochs, 10 min | 48.7% | 53.5% | 26.1% | 53.7% |
+| bc2 | 5.5M params, d=256, 4+4 layers | 8 epochs, 26 min | 54.3% | 59.6% | 32.4% | 56.9% |
 
-| bc1 vs | bc1's win rate | 95% CI |
+bc2's validation loss flattened over its last epochs, so the next gains need more data
+(another ~140k Gen 9 OU replays are in the Metamon dump) more than more epochs.
+
+Against the baselines, greedy play, 300 paired games each on our 5-team pool (95% CI):
+
+| vs | bc1 | bc2 |
 |---|---|---|
-| random | 100.0% | 99-100% |
-| maxdmg | 84.7% | 80-88% |
-| heuristic | 67.0% | 61-72% |
-| heuristic_belief | 64.7% | 59-70% |
+| random | 100.0% (99-100) | 100.0% (99-100) |
+| maxdmg | 84.7% (80-88) | 86.3% (82-90) |
+| heuristic | 67.0% (61-72) | 81.3% (77-85) |
+| heuristic_belief | 64.7% (59-70) | 70.7% (65-76) |
 
 The learned player (`pokebot.agents.learned.PolicyAgent`) keeps one vector per past decision
 for each battle, and scores decisions from many battles in one batch. Runners pass
