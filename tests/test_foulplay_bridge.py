@@ -52,6 +52,14 @@ def test_choices_translate(cmd, choice):
     assert agent()._to_choice(decision(), cmd) == choice
 
 
+def test_struggle_with_tera_drops_the_tera():
+    req = {"active": [{"moves": [{"move": "Struggle", "id": "struggle", "target": "randomNormal"}]}],
+           "side": REQ["side"]}
+    a = agent()
+    assert a._to_choice(decision(req), "/choose move struggle terastallize|4") == "move 1"
+    assert a.fallbacks == 0
+
+
 def test_unknown_choice_falls_back_to_a_legal_one():
     a = agent()
     d = decision()

@@ -360,6 +360,8 @@ class FoulPlayAgent(Agent):
                 if to_id(mv.get("id", "")) == name or to_id(mv.get("move", "")) == name:
                     choice = f"move {i}" + (" terastallize" if tera else "")
                     break
+        if choice not in legal and choice and choice.endswith(" terastallize"):
+            choice = choice.removesuffix(" terastallize")  # e.g. Struggle while Tera is still available
         if choice not in legal:
             self.fallbacks += 1
             log.warning("Foul Play chose %r, not legal here; playing %s instead", cmd, d.legal[0].to_choice())
