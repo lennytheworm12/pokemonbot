@@ -36,7 +36,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from pokebot.agents import AGENTS  # noqa: E402
-from pokebot.rating import (DEFAULT_ANCHOR, DEFAULT_ANCHOR_RATING, LADDER_OFFSET, PRIORS, RatingStore, Result,  # noqa: E402
+from pokebot.rating import (DEFAULT_ANCHOR, DEFAULT_ANCHOR_RATING, PRIORS, RatingStore, Result,  # noqa: E402
                             file_sha256, fit_ratings, format_table)
 
 DEFAULT_STORE = Path("results/ratings")
@@ -148,10 +148,7 @@ def show_table(store: RatingStore, anchor: str, players: list[str] | None, matri
     ratings = fit_ratings(results, anchor=anchor, anchor_rating=anchor_rating, players=players)
     rated = {r.name for r in ratings}
     guesses = "".join(f", {n} starts from {m:.0f} ± {s:.0f}" for n, (m, s) in PRIORS.items() if n in rated)
-    print(f"{anchor} pinned at {anchor_rating:.0f}{guesses}")
-    if anchor == DEFAULT_ANCHOR and anchor_rating == DEFAULT_ANCHOR_RATING:
-        print(f"(add {LADDER_OFFSET:.0f} for a rough Showdown ladder Elo)")
-    print()
+    print(f"{anchor} pinned at {anchor_rating:.0f}{guesses}\n")
     print(format_table(ratings, anchor))
     if matrix:
         names = [r.name for r in ratings]

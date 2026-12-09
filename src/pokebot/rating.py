@@ -34,16 +34,15 @@ import numpy as np
 ELO_SCALE = 400 / math.log(10)  # rating points per unit of log-odds
 DEFAULT_ANCHOR = "random"
 DEFAULT_ANCHOR_RATING = 0.0
-# A random player sits around 1000 on the real ladder (accounts start at 1000 and it can't climb),
-# so with random at 0, adding LADDER_OFFSET to our numbers gives a rough ladder-Elo reading.
-LADDER_OFFSET = 1000.0
+
 # Starting guesses for players whose public Showdown rating we know: (rating, how unsure).
 # They start there and move as games come in: with few games the guess dominates, with many the
 # results do. Foul Play: peak 1879 on the gen9ou ladder (80% GXE), from
 # https://pmariglia.github.io/posts/foul-play. That was a peak, with its own team and search
-# time, hence the wide +-200. Ladder numbers are shifted by LADDER_OFFSET onto our scale
-# (random = 0), so Foul Play starts at 879: the same 879-point gap over random as on the ladder.
-PRIORS: dict[str, tuple[float, float]] = {"foulplay": (1879.0 - LADDER_OFFSET, 200.0)}
+# time, hence the wide +-200. Decided with the project owner: use the ladder number as is on our
+# scale (random = 0), trusting the external rating over our own pool; it pulls our bots up
+# toward ladder-like numbers (on the ladder a random player would sit near 1000, not 0).
+PRIORS: dict[str, tuple[float, float]] = {"foulplay": (1879.0, 200.0)}
 
 
 def expected_score(r_a: float, r_b: float) -> float:

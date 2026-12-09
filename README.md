@@ -237,13 +237,13 @@ the ratings that best explain all of them at once (the Bradley-Terry model, whic
 approximates). Order doesn't matter, and more games only sharpen it.
 
 Only differences are measured, so something has to fix the scale: the random bot is pinned at
-**0**, so a rating reads as "points above random". A random player sits around 1000 on the real
-ladder (accounts start there and it can't climb), so adding 1000 gives a rough ladder-Elo
-reading. Bots with a known public rating can start from a guess that the games then correct:
-Foul Play peaked at 1879 on the Gen 9 OU ladder, i.e. 879 above random, so it starts at
-879 ± 200 and drifts to wherever its results put it. The ± range on each rating is a 95%
-interval relative to random; it shrinks with games. The ladder reading is rough: we play a
-5-team pool, and Showdown's own rating system behaves differently near its 1000 floor.
+**0**, so a rating reads as "points above random". Bots with a known public rating start from
+that rating as a guess, which their games then correct: Foul Play starts at **1879 ± 200**, its
+peak on the Gen 9 OU ladder, and drifts to wherever its results put it. Because that number is
+external, it also pulls the rest of the table toward ladder-like values once Foul Play has
+games (on the real ladder a random player would sit near 1000 rather than 0, so this stretches
+the scale a little; we accept that to stay tied to an outside rating). The ± range on each
+rating is a 95% interval relative to random; it shrinks with games.
 
 ```bash
 # play every pairing up to 200 games (pairings that already have them are skipped), print the ladder
