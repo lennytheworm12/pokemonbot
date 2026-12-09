@@ -11,10 +11,10 @@ param(
 )
 Set-Location (Split-Path $PSScriptRoot -Parent)
 New-Item -ItemType Directory -Force results | Out-Null
-$args = @("scripts/rate.py", "play", "--players", $Players, "--games", $Games, "--device", "cuda",
+$cmd = @("scripts/rate.py", "play", "--players", $Players, "--games", $Games, "--device", "cuda",
           "--workers", "6", "--foulplay-wsl", "--foulplay-connect-host", "127.0.0.1",
           "--foulplay-dir", $FoulPlayDir, "--foulplay-python", "$FoulPlayDir/.venv/bin/python",
           "--foulplay-clients", $Clients)
-$p = Start-Process python -ArgumentList $args -WindowStyle Hidden -PassThru `
+$p = Start-Process python -ArgumentList $cmd -WindowStyle Hidden -PassThru `
        -RedirectStandardOutput results\ratings_fp.log -RedirectStandardError results\ratings_fp.err.log
 "started rating run, PID $($p.Id); log: results\ratings_fp.log"
