@@ -17,7 +17,7 @@ so the mechanics, the format rules and the banlist are exactly the ladder's.
 3. **Belief over hidden info** (done, see below): a distribution over each opponent's set
    (moves, item, ability, Tera type, spread) from usage stats, updated as the battle reveals
    things.
-4. **Imitation learning** from high-ladder OU replays, then **RL** in a league
+4. **Imitation learning** from high-ladder OU replays (first model done, see below), then **RL** in a league
    (past checkpoints, heuristic bots, meta teams), AlphaStar style.
 5. A **faster engine** (e.g. poke-engine) for search and bulk self-play, checked against this one.
 
@@ -158,6 +158,65 @@ average over 5 sets). Heuristic mirror: 1,585 decisions/s without, 444 with beli
 sides (3 workers). Agents that don't ask for it pay nothing. To refresh the prior each month, download the chaos JSON
 from smogon.com/stats and run `scripts/compact_usage_stats.py`.
 
+## Imitation learning from replays
+
+A policy network learns to copy what human players did in real Gen 9 OU games. That gives
+RL a starting point that already plays sensibly.
+
+**Data.** `scripts/fetch_replays.py` downloads replays from Showdown's public replay API and
+from the [Metamon](https://github.com/UT-Austin-RPL/metamon) project's bulk dump on Hugging Face.
+The first dataset has 46.5k games rated 1200+: 42.5k from Metamon (Jan-May 2026) and 4k
+Showdown games rated 1500+ (Nov-Dec 2026).
+
+**Replay -> training examples** (`sim/src/replay.mjs`). A replay is the spectator's view, so
+for each player we rebuild what they saw at each decision. Their own team sheet = everything the
+battle revealed plus the likeliest completion from usage stats (the belief model's prior). The
+request Showdown would have sent = party order, HP, PP, Tera, move locks. The observation,
+damage features and belief come from the same code the live sim uses, so the model sees the same
+inputs in training and in play. The action is that player's first visible choice each turn
+(a move, Tera + move, or switch), plus forced switches (after U-turn, faints...). Choices we
+can't see (full paralysis, KO'd before moving) are kept as history with no label.
+
+Checked on our own sim's battles, where the true choices are known
+(`node sim/scripts/check_replay.mjs 40`): 99.9% of labels match the real choice, 95% of choices
+are recovered, party order matches 100%. On real replays: 96% of games convert (most skips are
+Zoroark/Illusion games), 91% of decisions get a label, and 0.2% are dropped as inconsistent.
+
+**Model** (`src/pokebot/model/policy.py`). A transformer over 13 entity tokens (12 Pokemon +
+field) for each decision, then a causal transformer over the decisions so far in the battle
+(Metamon-style, instead of an LSTM). It has a policy head that scores each of the 13 action
+slots from its own vectors, a value head (P(win)), and illegal actions are masked out.
+
+**Training** (`scripts/train_bc.py`). Cross-entropy on the human action + 0.25 x value loss,
+over windows of 32 consecutive decisions. Colab: `notebooks/train_bc_colab.ipynb`.
+
+```bash
+python scripts/fetch_replays.py metamon --shards 26-33 --since 2026-01-01 --min-rating 1200
+python scripts/fetch_replays.py showdown --min-rating 1500 --max 4000
+python scripts/build_dataset.py --min-rating 1300 --workers 14     # -> data/replays/{shards,val}
+python scripts/train_bc.py --shards "data/replays/shards/*.npz" --val "data/replays/val/*.npz" \
+    --epochs 3 --batch 128 --lr 7e-4 --out runs/bc1
+python scripts/eval_policy.py --ckpt runs/bc1/best.pt --games 300 --device cuda
+```
+
+**First model (bc1).** 1.25M parameters, trained on 35.5k replays (2.29M decisions, ratings
+1300+) for 3 epochs: 10 minutes on an RTX 4060 Ti. On held-out games it predicts the human's
+exact action 48.7% of the time (moves 53.5%, voluntary switches 26.1%, forced switches 53.7%).
+Validation loss was still falling, so more data or a bigger model should help.
+
+Against the baselines, greedy play, 300 paired games each on our 5-team pool:
+
+| bc1 vs | bc1's win rate | 95% CI |
+|---|---|---|
+| random | 100.0% | 99-100% |
+| maxdmg | 84.7% | 80-88% |
+| heuristic | 67.0% | 61-72% |
+| heuristic_belief | 64.7% | 59-70% |
+
+The learned player (`pokebot.agents.learned.PolicyAgent`) keeps one vector per past decision
+for each battle, and scores decisions from many battles in one batch. Runners pass
+`Decision.battle` and call `Agent.end_battle` so that memory is freed.
+
 ## Setup
 
 Requires Python 3.10+ and Node.js 18+.
@@ -181,13 +240,15 @@ python scripts/save_replays.py --p1 heuristic --p2 maxdmg --games 3
 ```
 sim/                    Node worker: Showdown engine, observations, damage features
 src/pokebot/sim/        Python side: worker processes, parallel battle runner
-src/pokebot/agents/     players (random, max damage, heuristic; learned ones later)
+src/pokebot/agents/     players (random, max damage, heuristic, learned policy)
 src/pokebot/actions.py  fixed action space + legality
 src/pokebot/belief.py   belief over opponent sets (computed in sim/src/belief.mjs)
 src/pokebot/teams.py    team sources: fixed pool of meta teams
 src/pokebot/variants.py variants of meta teams from usage stats (usage.py loads the stats)
 src/pokebot/encoding/   observation -> arrays (+ dex vocab)
-src/pokebot/model/      PyTorch layers (state embedder so far)
+src/pokebot/model/      PyTorch: state embedder, policy (entity + history transformers)
+src/pokebot/imitation/  replay dataset shards and behavior-cloning training
+sim/src/replay.mjs      replay log -> per-player observations + actions
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 data/stats/             compacted Smogon usage stats (priors for the belief)
 scripts/                entry points
