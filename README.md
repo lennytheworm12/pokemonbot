@@ -254,6 +254,39 @@ python scripts/rate.py table --matrix               # ladder + head-to-head scor
 python scripts/rate.py import results/round_robin.json   # or an eval_policy.py JSON with --as NAME
 ```
 
+Current ladder (200 paired games per pairing on wormpc, 95% ranges relative to random):
+
+| # | player | rating | range |
+|---|---|---|---|
+| 1 | bc2 | 2040 | ±128 |
+| 2 | bc1 | 1981 | ±128 |
+| 3 | heuristic_belief | 1887 | ±127 |
+| 4 | heuristic | 1826 | ±127 |
+| 5 | maxdmg | 1708 | ±126 |
+| 6 | random | 1000 | anchor |
+
+The ranges are wide because they're measured against random, which loses almost every game and
+so pins down little; the gaps *between* the other bots are much tighter (bc2 beats bc1 67%).
+
+### Foul Play
+
+[Foul Play](https://github.com/pmariglia/foul-play) is an open-source search bot (poke-engine,
+Rust) that plays on Showdown servers. `src/pokebot/agents/foulplay.py` pretends to be a Showdown
+server for it, so unmodified Foul Play processes play inside our sim as an ordinary agent, on
+the same paired games and teams as everyone else. It stays a separate program (GPL-3), in its
+own checkout and Python environment:
+
+```bash
+git clone https://github.com/pmariglia/foul-play ../foul-play
+cd ../foul-play && python -m venv .venv && .venv/Scripts/pip install -r requirements.txt && cd -   # needs Rust
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,foulplay \
+    --foulplay-dir ../foul-play --foulplay-python ../foul-play/.venv/Scripts/python.exe --foulplay-clients 6
+```
+
+Each Foul Play process plays one battle at a time (`--foulplay-clients` of them in parallel,
+`--foulplay-search-ms` per decision, default 100), and they still need internet: Foul Play gets
+a guest token from play.pokemonshowdown.com and downloads usage stats and sets on first use.
+
 Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
 `players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
 its name is refused rather than mixing two bots' results.
@@ -281,7 +314,7 @@ python scripts/save_replays.py --p1 heuristic --p2 maxdmg --games 3
 ```
 sim/                    Node worker: Showdown engine, observations, damage features
 src/pokebot/sim/        Python side: worker processes, parallel battle runner
-src/pokebot/agents/     players (random, max damage, heuristic, learned policy)
+src/pokebot/agents/     players (random, max damage, heuristic, learned policy, Foul Play bridge)
 src/pokebot/actions.py  fixed action space + legality
 src/pokebot/belief.py   belief over opponent sets (computed in sim/src/belief.mjs)
 src/pokebot/teams.py    team sources: fixed pool of meta teams

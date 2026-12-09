@@ -15,6 +15,9 @@ class Decision:
     features: dict[str, Any] | None  # schema: sim/src/features.mjs; None when not requested
     legal: list[Action] = field(default_factory=list)
     battle: Any = None  # which battle this is, for agents that remember earlier turns
+    # Raw Showdown protocol since this side last decided, {"lines": [...], "request": "|request|..."};
+    # only for agents with needs_protocol (external bots that parse the protocol themselves).
+    protocol: dict[str, Any] | None = None
 
     @staticmethod
     def from_wire(d: dict[str, Any], battle: Any = None) -> "Decision":
@@ -24,6 +27,7 @@ class Decision:
             features=d.get("features"),
             legal=legal_actions(d["obs"]["request"]),
             battle=battle,
+            protocol=d.get("protocol"),
         )
 
     @property

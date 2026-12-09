@@ -72,8 +72,14 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, belief, keepLog}) {
+  constructor({id, format, seed, p1, p2, features, belief, keepLog, protocol}) {
     this.id = id;
+    // Sides that get the raw protocol (what a Showdown client would receive), for external bots
+    // such as Foul Play that read the protocol themselves: true, or {p1, p2}.
+    this.protocol = {};
+    for (const side of SIDES) {
+      if (protocol === true || protocol?.[side]) this.protocol[side] = {lines: [], request: null};
+    }
     this.features = !!features;
     this.keepLog = !!keepLog;
     this.spectatorLog = [];
@@ -100,7 +106,10 @@ class HostedBattle {
   onSend(type, data) {
     if (type === 'update') {
       const split = splitUpdate(data);
-      for (const side of SIDES) this.pendingLines[side].push(...split[side]);
+      for (const side of SIDES) {
+        this.pendingLines[side].push(...split[side]);
+        this.protocol[side]?.lines.push(...split[side]);
+      }
       if (this.keepLog) this.spectatorLog.push(...split.spectator);
     } else if (type === 'sideupdate') {
       const nl = data.indexOf('\n');
@@ -109,6 +118,7 @@ class HostedBattle {
       if (line.startsWith('|request|')) {
         this.requestLines[side] = line;
         this.requests[side] = JSON.parse(line.slice('|request|'.length));
+        if (this.protocol[side]) this.protocol[side].request = line;
       } else if (line.startsWith('|error|')) {
         this.errors[side] = line.slice('|error|'.length);
       }
@@ -145,8 +155,17 @@ class HostedBattle {
       const tracker = this.beliefs[side];
       if (tracker) decision.obs.belief = tracker.summary(this.views[side]);
       if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side], tracker);
+      if (this.protocol[side]) decision.protocol = this.drainProtocol(side, true);
       out.push(decision);
     }
+    return out;
+  }
+
+  /** Protocol lines this side has seen since it last decided (plus its request line). */
+  drainProtocol(side, withRequest) {
+    const p = this.protocol[side];
+    const out = {lines: p.lines, request: withRequest ? p.request : null};
+    p.lines = [];
     return out;
   }
 
@@ -173,6 +192,8 @@ class HostedBattle {
       r.winner = this.sim.winner === 'p1' ? 'p1' : this.sim.winner === 'p2' ? 'p2' : null;
       r.turns = this.sim.turn;
       if (this.keepLog) r.log = this.spectatorLog.join('\n');
+      const sides = Object.keys(this.protocol);
+      if (sides.length) r.protocol = Object.fromEntries(sides.map(s => [s, this.drainProtocol(s, false)]));
     }
     return r;
   }

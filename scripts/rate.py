@@ -15,8 +15,12 @@ Show the ladder, or import results from scripts/round_robin.py / scripts/eval_po
     python scripts/rate.py import results/round_robin.json
     python scripts/rate.py import runs/bc2/eval.json --as bc2
 
-Players are baseline names (random, maxdmg, heuristic, heuristic_belief) or name=path/to/ckpt.pt;
-a checkpoint already in the store can be given by name alone. Games use the same paired setup
+Players are baseline names (random, maxdmg, heuristic, heuristic_belief), name=path/to/ckpt.pt
+(a checkpoint already in the store can be given by name alone), or foulplay (the open-source
+search bot, run through src/pokebot/agents/foulplay.py; needs --foulplay-dir):
+
+    python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,foulplay \
+        --foulplay-dir ../foul-play --foulplay-python ../foul-play/.venv/Scripts/python.exe Games use the same paired setup
 as round_robin.py (each team pairing and seed played from both sides).
 """
 from __future__ import annotations
@@ -38,11 +42,13 @@ from pokebot.rating import (DEFAULT_ANCHOR, DEFAULT_ANCHOR_RATING, PRIORS, Ratin
 DEFAULT_STORE = Path("results/ratings")
 
 
-def parse_players(text: str, store: RatingStore) -> dict[str, dict]:
+def parse_players(text: str, store: RatingStore, fp_search_ms: int = 100) -> dict[str, dict]:
     known = store.players()
     out = {}
     for tok in filter(None, (t.strip() for t in text.split(","))):
-        if "=" in tok:
+        if tok == "foulplay":
+            out[tok] = {"agent": "foulplay", "search_time_ms": fp_search_ms}
+        elif "=" in tok:
             name, path = tok.split("=", 1)
             if not Path(path).exists():
                 raise SystemExit(f"{name}: no checkpoint at {path}")
@@ -60,12 +66,19 @@ def parse_players(text: str, store: RatingStore) -> dict[str, dict]:
     return out
 
 
-def make_agent(spec: dict, device: str):
+def make_agent(spec: dict, args, teams: list[str]):
+    if spec.get("agent") == "foulplay":
+        from pokebot.agents.foulplay import FoulPlayAgent
+
+        if not args.foulplay_dir:
+            raise SystemExit("foulplay needs --foulplay-dir (a checkout of github.com/pmariglia/foul-play)")
+        return FoulPlayAgent(args.foulplay_dir, teams, python=args.foulplay_python, n_clients=args.foulplay_clients,
+                             search_time_ms=spec["search_time_ms"], fmt=args.format)
     if "agent" in spec:
         return AGENTS[spec["agent"]]()
     from pokebot.agents.learned import PolicyAgent
 
-    return PolicyAgent.from_checkpoint(spec["ckpt"], device=device)
+    return PolicyAgent.from_checkpoint(spec["ckpt"], device=args.device)
 
 
 def cmd_play(args) -> int:
@@ -74,7 +87,7 @@ def cmd_play(args) -> int:
     from pokebot.teams import TEAMS_DIR, load_dir
 
     store = RatingStore(args.store)
-    players = parse_players(args.players, store)
+    players = parse_players(args.players, store, args.foulplay_search_ms)
     for name, spec in players.items():
         store.register(name, spec)
 
@@ -89,6 +102,7 @@ def cmd_play(args) -> int:
     if todo:
         teams = load_dir(TEAMS_DIR / args.format)
         agents: dict[str, object] = {}
+        fp_pool = None  # Foul Play battles run on their own single worker (see agents/foulplay.py)
         with WorkerPool(args.workers) as pool:
             packed = {t.name: r["packed"] for t, r in zip(teams.teams, pool.validate(args.format, [t.text for t in teams.teams]))}
             bad = [n for n, p in packed.items() if p is None]
@@ -99,19 +113,28 @@ def cmd_play(args) -> int:
             for a, b, have, need in todo:
                 for name in (a, b):
                     if name not in agents:
-                        agents[name] = make_agent(players[name], args.device)
+                        agents[name] = make_agent(players[name], args, [t.text for t in teams.teams])
+                run_pool, per_worker = pool, args.per_worker
+                if "foulplay" in (players[a].get("agent"), players[b].get("agent")):
+                    fp_pool = fp_pool or WorkerPool(1)
+                    run_pool, per_worker = fp_pool, args.foulplay_clients
                 # Seeded by the pairing and how many games it already has, so topping up plays new games.
                 rng = random.Random(f"{args.seed}|{a}|{b}|{have}")
                 specs = paired_specs(packed, a, b, need // 2, rng, args.format, next_id)
                 next_id += len(specs)
                 st = RunStats()
-                results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, pool, args.per_worker, stats=st)
+                results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, run_pool, per_worker, stats=st)
                 score, ties = a_score(results)
                 n = len(results)
                 store.add([Result(a, b, n, score, ties, {"format": args.format, "source": "rate.py"})])
                 lo, hi = wilson(score, n)
                 print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
                       f"{st.battles_per_s:.1f} battles/s", flush=True)
+            if fp_pool:
+                fp_pool.close()
+            for agent in agents.values():
+                if hasattr(agent, "close"):
+                    agent.close()
     print()
     return show_table(store, args.anchor, list(players), False, None, args.anchor_rating)
 
@@ -137,9 +160,10 @@ def show_table(store: RatingStore, anchor: str, players: list[str] | None, matri
                 pts[r.b, r.a][0] += r.n - r.a_score
                 pts[r.b, r.a][1] += r.n
         w = max(len(n) for n in names)
-        print(f"\nrow's score vs column (games)\n{'':<{w}}  " + "  ".join(f"{n[:9]:>9}" for n in names))
+        cw = max(w, 7)
+        print(f"\nrow's score vs column\n{'':<{w}}  " + "  ".join(f"{n:>{cw}}" for n in names))
         for a in names:
-            cells = [f"{pts[a, b][0] / pts[a, b][1]:>9.1%}" if pts[a, b][1] else f"{'-':>9}" for b in names]
+            cells = [f"{pts[a, b][0] / pts[a, b][1]:>{cw}.1%}" if pts[a, b][1] else f"{'-':>{cw}}" for b in names]
             print(f"{a:<{w}}  " + "  ".join(cells))
     if out:
         out.write_text(json.dumps([r.__dict__ for r in ratings], indent=2))
@@ -198,6 +222,10 @@ def main() -> int:
     p.add_argument("--device", default="cpu", help="for checkpoints: cpu or cuda")
     p.add_argument("--format", default="gen9ou")
     p.add_argument("--seed", type=int, default=11)
+    p.add_argument("--foulplay-dir", help="Foul Play checkout, for the player 'foulplay'")
+    p.add_argument("--foulplay-python", help="Python with Foul Play's requirements (default: this one)")
+    p.add_argument("--foulplay-clients", type=int, default=6, help="Foul Play processes = its parallel battles")
+    p.add_argument("--foulplay-search-ms", type=int, default=100, help="Foul Play search time per decision")
     p.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("table", help="refit and print the ladder")
@@ -212,6 +240,8 @@ def main() -> int:
     p.set_defaults(fn=cmd_import)
 
     args = ap.parse_args()
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # the ± sign, also when redirected to a file on Windows
     return args.fn(args)
 
 

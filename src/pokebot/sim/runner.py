@@ -97,7 +97,9 @@ def play_battles(
                           "p1": spec.p1_team, "p2": spec.p2_team,
                           "features": features, "keepLog": keep_logs,
                           "belief": {"p1": agents[spec.p1_agent].needs_belief,
-                                     "p2": agents[spec.p2_agent].needs_belief}})
+                                     "p2": agents[spec.p2_agent].needs_belief},
+                          "protocol": {"p1": agents[spec.p1_agent].needs_protocol,
+                                       "p2": agents[spec.p2_agent].needs_protocol}})
         # Group this message's decisions by agent, so learned agents can batch them.
         by_agent: dict[str, list[tuple[_Live, Decision]]] = {}
         for b in live[w].values():
@@ -124,6 +126,9 @@ def play_battles(
             b = live[w][r["id"]]
             if r["ended"]:
                 del live[w][r["id"]]
+                for side, proto in (r.get("protocol") or {}).items():
+                    who = b.spec.p1_agent if side == "p1" else b.spec.p2_agent
+                    agents[who].protocol_end((run_key, b.spec.id), side, proto["lines"])
                 for who in {b.spec.p1_agent, b.spec.p2_agent}:
                     agents[who].end_battle((run_key, b.spec.id))
                 results.append(BattleResult(b.spec, r["winner"], r["turns"], b.decisions, r.get("log")))

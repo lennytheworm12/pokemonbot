@@ -208,7 +208,7 @@ class RatingStore:
         players = self.players()
         old = players.get(name)
         if old is not None:
-            if old.get("agent") != spec.get("agent") or old.get("sha256") != spec.get("sha256"):
+            if old != spec:
                 raise ValueError(f"player {name!r} is already rated as {old}, not {spec}; pick a new name")
             return
         players[name] = spec
