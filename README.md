@@ -292,6 +292,10 @@ On Windows, run Foul Play inside WSL (`--foulplay-wsl`, with `--foulplay-dir`/`-
 as WSL paths): it starts a process pool for every search, which costs seconds per decision on
 Windows but almost nothing on Linux.
 
+`scripts/rate_foulplay.ps1` starts that run as a hidden background process that doesn't depend
+on any terminal (or Claude) staying open. Results are saved every 20 games, so if the run is
+interrupted (e.g. the PC sleeps), running the script again resumes where it stopped.
+
 Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
 `players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
 its name is refused rather than mixing two bots' results.

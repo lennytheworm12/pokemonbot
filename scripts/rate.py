@@ -5,7 +5,8 @@ enough games in the store are skipped), then refit and print the ladder:
 
     python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1=runs/bc1/best.pt,bc2=runs/bc2/best.pt --games 200
 
-Add a new checkpoint later: list it with the others and only its games get played.
+Add a new checkpoint later: list it with the others and only its games get played. Results are saved
+every --chunk games, so if a run is interrupted (PC asleep, crash), rerun the same command to resume.
 
     python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,bc3=runs/bc3/best.pt
 
@@ -119,15 +120,22 @@ def cmd_play(args) -> int:
                 if "foulplay" in (players[a].get("agent"), players[b].get("agent")):
                     fp_pool = fp_pool or WorkerPool(1)
                     run_pool, per_worker = fp_pool, args.foulplay_clients
-                # Seeded by the pairing and how many games it already has, so topping up plays new games.
-                rng = random.Random(f"{args.seed}|{a}|{b}|{have}")
-                specs = paired_specs(packed, a, b, need // 2, rng, args.format, next_id)
-                next_id += len(specs)
+                # Played and saved in chunks, so an interrupted run loses at most one chunk; rerunning the
+                # same command picks up where it stopped. Each chunk is seeded by the pairing and how many
+                # games it already has, so topping up always plays new games.
                 st = RunStats()
-                results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, run_pool, per_worker, stats=st)
-                score, ties = a_score(results)
-                n = len(results)
-                store.add([Result(a, b, n, score, ties, {"format": args.format, "source": "rate.py"})])
+                score, ties, n = 0.0, 0, 0
+                while n < need:
+                    k = min(args.chunk, need - n)
+                    rng = random.Random(f"{args.seed}|{a}|{b}|{have + n}")
+                    specs = paired_specs(packed, a, b, k // 2, rng, args.format, next_id)
+                    next_id += len(specs)
+                    results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, run_pool, per_worker, stats=st)
+                    c_score, c_ties = a_score(results)
+                    store.add([Result(a, b, len(results), c_score, c_ties, {"format": args.format, "source": "rate.py"})])
+                    score, ties, n = score + c_score, ties + c_ties, n + len(results)
+                    if n < need:
+                        print(f"  {a} vs {b}: {n}/{need} games saved", flush=True)
                 lo, hi = wilson(score, n)
                 print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
                       f"{st.battles_per_s:.2f} battles/s, {st.wall_s / 60:.1f} min", flush=True)
@@ -223,6 +231,7 @@ def main() -> int:
     p.add_argument("--device", default="cpu", help="for checkpoints: cpu or cuda")
     p.add_argument("--format", default="gen9ou")
     p.add_argument("--seed", type=int, default=11)
+    p.add_argument("--chunk", type=int, default=20, help="games per saved batch (an interruption loses at most this many)")
     p.add_argument("--foulplay-dir", help="Foul Play checkout, for the player 'foulplay'")
     p.add_argument("--foulplay-python", help="Python with Foul Play's requirements (default: this one)")
     p.add_argument("--foulplay-clients", type=int, default=6, help="Foul Play processes = its parallel battles")
