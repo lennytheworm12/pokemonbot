@@ -223,6 +223,41 @@ The learned player (`pokebot.agents.learned.PolicyAgent`) keeps one vector per p
 for each battle, and scores decisions from many battles in one batch. Runners pass
 `Decision.battle` and call `Agent.end_battle` so that memory is freed.
 
+## Ratings
+
+`scripts/rate.py` keeps an internal Elo-scale ladder of every bot and checkpoint, so a new
+model gets one number that is comparable with everything rated before it.
+
+**How it works.** The ratings mean the same as Elo: a gap of 200 points means the stronger bot
+should score about 76%, 400 points about 91%. Classic Elo gets there by starting everyone at
+the same number and moving ratings a little after each game; with enough games it does sort
+itself out, but slowly, the result depends on the order the games came in, and the numbers
+keep jittering. Our bots don't change once trained, so instead we keep every result and find
+the ratings that best explain all of them at once (the Bradley-Terry model, which is what Elo
+approximates). Order doesn't matter, and more games only sharpen it.
+
+Only differences are measured, so something has to fix the scale: the random bot is pinned at
+1000 (roughly where a random player sits on the real ladder, since accounts start at 1000).
+Bots with a known public rating can start from a guess that the games then correct: Foul Play
+starts at 1879 ± 200, its peak on the Gen 9 OU ladder, and drifts to wherever its results put
+it. The ± range on each rating is a 95% interval relative to random; it shrinks with games.
+The two loose ties to the ladder (random near 1000, Foul Play near 1879) make our numbers read
+roughly like ladder Elo, but they are not ladder Elo: we play a 5-team pool, and Showdown's own
+rating system behaves differently near the 1000 floor.
+
+```bash
+# play every pairing up to 200 games (pairings that already have them are skipped), print the ladder
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1=runs/bc1/best.pt,bc2=runs/bc2/best.pt --device cuda
+# a new checkpoint later: only its own games are played, then everything is refitted
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,bc3=runs/bc3/best.pt --device cuda
+python scripts/rate.py table --matrix               # ladder + head-to-head scores
+python scripts/rate.py import results/round_robin.json   # or an eval_policy.py JSON with --as NAME
+```
+
+Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
+`players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
+its name is refused rather than mixing two bots' results.
+
 ## Setup
 
 Requires Python 3.10+ and Node.js 18+.
@@ -257,6 +292,7 @@ src/pokebot/imitation/  replay dataset shards and behavior-cloning training
 sim/src/replay.mjs      replay log -> per-player observations + actions
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 data/stats/             compacted Smogon usage stats (priors for the belief)
+src/pokebot/rating.py   internal Elo-scale ratings + results store (scripts/rate.py)
 scripts/                entry points
 tests/
 ```

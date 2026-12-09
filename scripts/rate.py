@@ -1,0 +1,219 @@
+"""Internal Elo-scale ladder for our bots and checkpoints (see src/pokebot/rating.py for how it works).
+
+Play every pairing of the listed players up to --games games each (pairings that already have
+enough games in the store are skipped), then refit and print the ladder:
+
+    python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1=runs/bc1/best.pt,bc2=runs/bc2/best.pt --games 200
+
+Add a new checkpoint later: list it with the others and only its games get played.
+
+    python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,bc3=runs/bc3/best.pt
+
+Show the ladder, or import results from scripts/round_robin.py / scripts/eval_policy.py:
+
+    python scripts/rate.py table [--matrix]
+    python scripts/rate.py import results/round_robin.json
+    python scripts/rate.py import runs/bc2/eval.json --as bc2
+
+Players are baseline names (random, maxdmg, heuristic, heuristic_belief) or name=path/to/ckpt.pt;
+a checkpoint already in the store can be given by name alone. Games use the same paired setup
+as round_robin.py (each team pairing and seed played from both sides).
+"""
+from __future__ import annotations
+
+import argparse
+import itertools
+import json
+import os
+import random
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from pokebot.agents import AGENTS  # noqa: E402
+from pokebot.rating import (DEFAULT_ANCHOR, DEFAULT_ANCHOR_RATING, PRIORS, RatingStore, Result,  # noqa: E402
+                            file_sha256, fit_ratings, format_table)
+
+DEFAULT_STORE = Path("results/ratings")
+
+
+def parse_players(text: str, store: RatingStore) -> dict[str, dict]:
+    known = store.players()
+    out = {}
+    for tok in filter(None, (t.strip() for t in text.split(","))):
+        if "=" in tok:
+            name, path = tok.split("=", 1)
+            if not Path(path).exists():
+                raise SystemExit(f"{name}: no checkpoint at {path}")
+            out[name] = {"ckpt": path, "sha256": file_sha256(path)}
+        elif tok in known:
+            spec = dict(known[tok])
+            if "ckpt" in spec:
+                if not Path(spec["ckpt"]).exists() or file_sha256(spec["ckpt"]) != spec["sha256"]:
+                    raise SystemExit(f"{tok}: {spec['ckpt']} is missing or no longer the file that was rated")
+            out[tok] = spec
+        elif tok in AGENTS:
+            out[tok] = {"agent": tok}
+        else:
+            raise SystemExit(f"unknown player {tok!r}: use a baseline ({', '.join(AGENTS)}) or name=path.pt")
+    return out
+
+
+def make_agent(spec: dict, device: str):
+    if "agent" in spec:
+        return AGENTS[spec["agent"]]()
+    from pokebot.agents.learned import PolicyAgent
+
+    return PolicyAgent.from_checkpoint(spec["ckpt"], device=device)
+
+
+def cmd_play(args) -> int:
+    from round_robin import a_score, paired_specs, wilson
+    from pokebot.sim import RunStats, WorkerPool, play_battles
+    from pokebot.teams import TEAMS_DIR, load_dir
+
+    store = RatingStore(args.store)
+    players = parse_players(args.players, store)
+    for name, spec in players.items():
+        store.register(name, spec)
+
+    todo = []
+    for a, b in itertools.combinations(sorted(players), 2):
+        have = store.games_between(a, b)
+        need = (args.games - have) // 2 * 2
+        if need > 0:
+            todo.append((a, b, have, need))
+    print(f"{len(todo)} pairings to play, {sum(t[3] for t in todo)} games", flush=True)
+
+    if todo:
+        teams = load_dir(TEAMS_DIR / args.format)
+        agents: dict[str, object] = {}
+        with WorkerPool(args.workers) as pool:
+            packed = {t.name: r["packed"] for t, r in zip(teams.teams, pool.validate(args.format, [t.text for t in teams.teams]))}
+            bad = [n for n, p in packed.items() if p is None]
+            if bad:
+                print(f"teams not legal in {args.format}: {bad}", file=sys.stderr)
+                return 1
+            next_id = 0
+            for a, b, have, need in todo:
+                for name in (a, b):
+                    if name not in agents:
+                        agents[name] = make_agent(players[name], args.device)
+                # Seeded by the pairing and how many games it already has, so topping up plays new games.
+                rng = random.Random(f"{args.seed}|{a}|{b}|{have}")
+                specs = paired_specs(packed, a, b, need // 2, rng, args.format, next_id)
+                next_id += len(specs)
+                st = RunStats()
+                results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, pool, args.per_worker, stats=st)
+                score, ties = a_score(results)
+                n = len(results)
+                store.add([Result(a, b, n, score, ties, {"format": args.format, "source": "rate.py"})])
+                lo, hi = wilson(score, n)
+                print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
+                      f"{st.battles_per_s:.1f} battles/s", flush=True)
+    print()
+    return show_table(store, args.anchor, list(players), False, None, args.anchor_rating)
+
+
+def show_table(store: RatingStore, anchor: str, players: list[str] | None, matrix: bool,
+               out: Path | None = None, anchor_rating: float = DEFAULT_ANCHOR_RATING) -> int:
+    results = store.results()
+    if not results:
+        print("no results yet", file=sys.stderr)
+        return 1
+    ratings = fit_ratings(results, anchor=anchor, anchor_rating=anchor_rating, players=players)
+    rated = {r.name for r in ratings}
+    guesses = "".join(f", {n} starts from {m:.0f} ± {s:.0f}" for n, (m, s) in PRIORS.items() if n in rated)
+    print(f"{anchor} pinned at {anchor_rating:.0f}{guesses}\n")
+    print(format_table(ratings, anchor))
+    if matrix:
+        names = [r.name for r in ratings]
+        pts = {(a, b): [0.0, 0] for a in names for b in names}
+        for r in results:
+            if (r.a, r.b) in pts and r.a != r.b:
+                pts[r.a, r.b][0] += r.a_score
+                pts[r.a, r.b][1] += r.n
+                pts[r.b, r.a][0] += r.n - r.a_score
+                pts[r.b, r.a][1] += r.n
+        w = max(len(n) for n in names)
+        print(f"\nrow's score vs column (games)\n{'':<{w}}  " + "  ".join(f"{n[:9]:>9}" for n in names))
+        for a in names:
+            cells = [f"{pts[a, b][0] / pts[a, b][1]:>9.1%}" if pts[a, b][1] else f"{'-':>9}" for b in names]
+            print(f"{a:<{w}}  " + "  ".join(cells))
+    if out:
+        out.write_text(json.dumps([r.__dict__ for r in ratings], indent=2))
+    return 0
+
+
+def cmd_table(args) -> int:
+    store = RatingStore(args.store)
+    players = args.players.split(",") if args.players else None
+    return show_table(store, args.anchor, players, args.matrix, args.json, args.anchor_rating)
+
+
+def cmd_import(args) -> int:
+    store = RatingStore(args.store)
+    data = json.loads(Path(args.file).read_text())
+    meta = {"source": str(args.file)}
+    new = []
+    if "pairings" in data:  # scripts/round_robin.py
+        meta["format"] = data.get("args", {}).get("format", "gen9ou")
+        for p in data["pairings"]:
+            if p["a"] != p["b"]:
+                new.append(Result(p["a"], p["b"], p["n"], p["a_score"], p.get("ties", 0), meta))
+        for name in {n for r in new for n in (r.a, r.b)}:
+            if name not in AGENTS:
+                raise SystemExit(f"{name} is not a baseline agent; can't import it from a round robin")
+            store.register(name, {"agent": name})
+    elif "results" in data and "ckpt" in data:  # scripts/eval_policy.py
+        if not args.as_name:
+            raise SystemExit("give the checkpoint a name with --as")
+        ckpt = data["ckpt"]
+        if not Path(ckpt).exists():
+            raise SystemExit(f"{ckpt} not found (run from the repo root on the machine that has it)")
+        store.register(args.as_name, {"ckpt": ckpt, "sha256": file_sha256(ckpt)})
+        for p in data["results"]:
+            store.register(p["opponent"], {"agent": p["opponent"]})
+            new.append(Result(args.as_name, p["opponent"], p["n"], p["score"], p.get("ties", 0), meta))
+    else:
+        raise SystemExit("unrecognised file: expected round_robin.py or eval_policy.py JSON output")
+    store.add(new)
+    print(f"imported {len(new)} pairings, {sum(r.n for r in new)} games")
+    return 0
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--store", type=Path, default=DEFAULT_STORE)
+    ap.add_argument("--anchor", default=DEFAULT_ANCHOR, help="player whose rating is pinned")
+    ap.add_argument("--anchor-rating", type=float, default=DEFAULT_ANCHOR_RATING)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("play", help="play missing games between players, then print the ladder")
+    p.add_argument("--players", required=True)
+    p.add_argument("--games", type=int, default=200, help="target games per pairing (even)")
+    p.add_argument("--workers", type=int, default=max(1, min(8, (os.cpu_count() or 2) - 1)))
+    p.add_argument("--per-worker", type=int, default=16)
+    p.add_argument("--device", default="cpu", help="for checkpoints: cpu or cuda")
+    p.add_argument("--format", default="gen9ou")
+    p.add_argument("--seed", type=int, default=11)
+    p.set_defaults(fn=cmd_play)
+
+    p = sub.add_parser("table", help="refit and print the ladder")
+    p.add_argument("--players", help="only rate these (comma separated)")
+    p.add_argument("--matrix", action="store_true", help="also print the head-to-head score matrix")
+    p.add_argument("--json", type=Path, help="write the ratings here")
+    p.set_defaults(fn=cmd_table)
+
+    p = sub.add_parser("import", help="add results from round_robin.py or eval_policy.py JSON")
+    p.add_argument("file", type=Path)
+    p.add_argument("--as", dest="as_name", help="name for the checkpoint in an eval_policy.py file")
+    p.set_defaults(fn=cmd_import)
+
+    args = ap.parse_args()
+    return args.fn(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
