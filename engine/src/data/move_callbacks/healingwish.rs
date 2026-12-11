@@ -132,7 +132,7 @@ pub mod condition {
                 "-heal",
                 &[
                     crate::battle::Arg::from(slot),
-                    crate::battle::Arg::from(health),
+                    { let _ = &health; battle.health_arg(target) },
                     crate::battle::Arg::from("[from] move: Healing Wish"),
                 ],
             );

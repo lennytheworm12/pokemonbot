@@ -291,13 +291,13 @@ impl Battle {
             // JS: this.add('-damage', target, target.getHealth, '[from] recoil/confusion')
             match effect_id {
                 "strugglerecoil" => {
-                    self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), "[from] recoil".into()]);
+                    self.add("-damage", &[target_str.as_str().into(), self.health_arg(target_pos), "[from] recoil".into()]);
                 }
                 "confusion" => {
-                    self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), "[from] confusion".into()]);
+                    self.add("-damage", &[target_str.as_str().into(), self.health_arg(target_pos), "[from] confusion".into()]);
                 }
                 _ => {
-                    self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into()]);
+                    self.add("-damage", &[target_str.as_str().into(), self.health_arg(target_pos)]);
                 }
             }
         }

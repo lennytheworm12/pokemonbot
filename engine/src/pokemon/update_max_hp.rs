@@ -67,7 +67,7 @@ impl Pokemon {
         if pokemon.hp > 0 {
             let health = pokemon.get_health();
             let ident = pokemon.to_string();
-            battle.add("-heal", &[ident.into(), health.into(), "[silent]".into()]);
+            let _ = health; let hp_pos = pokemon_pos; battle.add("-heal", &[ident.into(), battle.health_arg(hp_pos), "[silent]".into()]);
         }
     }
 }

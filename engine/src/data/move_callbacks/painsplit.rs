@@ -81,7 +81,7 @@ pub fn on_hit(
             "-sethp",
             &[
                 target_arg.into(),
-                target_health.into(),
+                { let _ = &target_health; battle.health_arg(target) },
                 "[from] move: Pain Split".into(),
                 "[silent]".into(),
             ],
@@ -105,7 +105,7 @@ pub fn on_hit(
             "-sethp",
             &[
                 pokemon_arg.into(),
-                pokemon_health.into(),
+                { let _ = &pokemon_health; battle.health_arg(pokemon) },
                 "[from] move: Pain Split".into(),
             ],
         );

@@ -167,7 +167,7 @@ pub mod condition {
                 "-heal",
                 &[
                     target_arg.into(),
-                    health.into(),
+                    { let _ = &health; battle.health_arg(target) },
                     "[from] move: Lunar Dance".into(),
                 ],
             );

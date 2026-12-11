@@ -572,8 +572,9 @@ impl Battle {
                     } else {
                         None
                     };
-                    if let Some((name, health)) = heal_msg {
-                        self.add("-heal", &[name.as_str().into(), health.as_str().into(), "[from] move: Revival Blessing".into()]);
+                    if let Some((name, _health)) = heal_msg {
+                        let h = self.health_arg((side_idx, target_idx));
+                        self.add("-heal", &[name.as_str().into(), h, "[from] move: Revival Blessing".into()]);
                     }
 
                     // JS: action.pokemon.side.removeSlotCondition(action.pokemon, 'revivalblessing');

@@ -155,7 +155,7 @@ pub fn on_start(
     };
 
     // this.add('-heal', pokemon, pokemon.getHealth, '[silent]');
-    battle.add("-heal", &[Arg::String(pokemon_ident), Arg::String(health_str), Arg::Str("[silent]")]);
+    let _ = health_str; let h = battle.health_arg(pokemon_pos); battle.add("-heal", &[Arg::String(pokemon_ident), h, Arg::Str("[silent]")]);
 
     EventResult::Continue
 }
@@ -342,7 +342,7 @@ pub fn on_end(
     };
 
     // this.add('-heal', pokemon, pokemon.getHealth, '[silent]');
-    battle.add("-heal", &[Arg::String(pokemon_ident), Arg::String(health_str), Arg::Str("[silent]")]);
+    let _ = health_str; let h = battle.health_arg(pokemon_pos); battle.add("-heal", &[Arg::String(pokemon_ident), h, Arg::Str("[silent]")]);
 
     EventResult::Continue
 }

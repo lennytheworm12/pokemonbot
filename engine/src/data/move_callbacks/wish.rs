@@ -192,7 +192,7 @@ pub mod condition {
                             "-heal",
                             &[
                                 crate::battle::Arg::from(target_slot),
-                                crate::battle::Arg::from(target_health),
+                                { let _ = &target_health; battle.health_arg(target) },
                                 crate::battle::Arg::from("[from] move: Wish"),
                                 crate::battle::Arg::from(format!("[wisher] {}", source_name)),
                             ],

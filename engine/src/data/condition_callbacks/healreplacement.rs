@@ -144,7 +144,7 @@ pub fn on_switch_in(
         "-heal",
         &[
             Arg::String(pokemon_ident),
-            Arg::String(hp_display),
+            { let _ = &hp_display; battle.health_arg(pokemon_pos) },
             Arg::String(format!("[from] move: {}", source_effect)),
             Arg::Str("[zeffect]"),
         ],
