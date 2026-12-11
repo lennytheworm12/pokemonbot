@@ -6,6 +6,7 @@ and sends it straight back, so no worker idles while another is still simulating
 """
 from __future__ import annotations
 
+import itertools
 import random
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,8 @@ from ..agents.base import Agent
 from ..decision import Decision
 from .worker import WorkerPool
 
-MAX_TURNS = 1000  # Showdown ends battles at turn 1000; this bounds our own loop.
+MAX_TURNS = 1000
+_RUNS = itertools.count()  # Showdown ends battles at turn 1000; this bounds our own loop.
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,7 @@ def play_battles(
     live: list[dict[int, _Live]] = [{} for _ in range(len(pool))]
     results: list[BattleResult] = []
     stats = stats if stats is not None else RunStats()
+    run_key = next(_RUNS)  # battle ids can repeat across calls; agents' memory keys can't
     t0 = time.perf_counter()
 
     def next_msg(w: int) -> dict | None:
@@ -95,13 +98,22 @@ def play_battles(
                           "features": features, "keepLog": keep_logs,
                           "belief": {"p1": agents[spec.p1_agent].needs_belief,
                                      "p2": agents[spec.p2_agent].needs_belief}})
+        # Group this message's decisions by agent, so learned agents can batch them.
+        by_agent: dict[str, list[tuple[_Live, Decision]]] = {}
+        for b in live[w].values():
+            for d in b.pending:
+                who = b.spec.p1_agent if d.side == "p1" else b.spec.p2_agent
+                by_agent.setdefault(who, []).append((b, d))
+        choices: dict[int, dict[str, str]] = {}
+        for who, items in by_agent.items():
+            picked = agents[who].act_many([(d, b.rngs[d.side]) for b, d in items])
+            for (b, d), c in zip(items, picked):
+                choices.setdefault(b.spec.id, {})[d.side] = c
         step = []
         for b in live[w].values():
             if not b.pending:
                 continue
-            who = {"p1": b.spec.p1_agent, "p2": b.spec.p2_agent}
-            step.append({"id": b.spec.id,
-                         "choices": {d.side: agents[who[d.side]].act(d, b.rngs[d.side]) for d in b.pending}})
+            step.append({"id": b.spec.id, "choices": choices[b.spec.id]})
             b.decisions += len(b.pending)
             b.pending = []
         return {"op": "advance", "start": start, "step": step} if start or step else None
@@ -112,9 +124,11 @@ def play_battles(
             b = live[w][r["id"]]
             if r["ended"]:
                 del live[w][r["id"]]
+                for who in {b.spec.p1_agent, b.spec.p2_agent}:
+                    agents[who].end_battle((run_key, b.spec.id))
                 results.append(BattleResult(b.spec, r["winner"], r["turns"], b.decisions, r.get("log")))
             else:
-                b.pending = [Decision.from_wire(d) for d in r["decisions"]]
+                b.pending = [Decision.from_wire(d, battle=(run_key, b.spec.id)) for d in r["decisions"]]
                 assert b.pending, f"battle {b.spec.id} is stuck: not ended and nobody to move"
 
     in_flight = 0

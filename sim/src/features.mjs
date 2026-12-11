@@ -122,7 +122,14 @@ function ownSpec(reqMon, set, {tera = false, boosts = {}} = {}) {
 }
 
 export function makeMon(spec) {
-  const mon = new Pokemon(GEN, spec.species, spec.opts);
+  // The client can report boosts past +-6 (e.g. a boost line it applies twice); the calc
+  // indexes a table with them and crashes, so clamp.
+  const boosts = spec.opts.boosts;
+  let opts = spec.opts;
+  if (boosts && Object.values(boosts).some(b => !(b >= -6 && b <= 6))) {
+    opts = {...opts, boosts: Object.fromEntries(Object.entries(boosts).map(([k, b]) => [k, Math.max(-6, Math.min(6, b || 0))]))};
+  }
+  const mon = new Pokemon(GEN, spec.species, opts);
   mon.originalCurHP = Math.max(1, Math.round(mon.maxHP() * spec.hpFrac));
   return mon;
 }

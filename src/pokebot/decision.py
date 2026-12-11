@@ -14,14 +14,16 @@ class Decision:
     obs: dict[str, Any]  # schema: sim/src/observation.mjs
     features: dict[str, Any] | None  # schema: sim/src/features.mjs; None when not requested
     legal: list[Action] = field(default_factory=list)
+    battle: Any = None  # which battle this is, for agents that remember earlier turns
 
     @staticmethod
-    def from_wire(d: dict[str, Any]) -> "Decision":
+    def from_wire(d: dict[str, Any], battle: Any = None) -> "Decision":
         return Decision(
             side=d["side"],
             obs=d["obs"],
             features=d.get("features"),
             legal=legal_actions(d["obs"]["request"]),
+            battle=battle,
         )
 
     @property

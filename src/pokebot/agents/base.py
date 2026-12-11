@@ -9,7 +9,9 @@ from ..decision import Decision
 class Agent:
     """A policy: maps one decision to one Showdown choice string.
 
-    Agents keep no per-battle state, so one instance can play thousands of battles at once.
+    Rule-based agents keep no per-battle state, so one instance can play thousands of battles
+    at once. Agents that remember the battle so far (the learned policy) key their memory on
+    `Decision.battle` and drop it in `end_battle`.
     Randomness comes in as `rng` (owned by the runner, seeded per battle and side) so every
     battle can be replayed exactly from its seed.
     """
@@ -27,6 +29,13 @@ class Agent:
         action = self.choose(d, rng)
         assert action in d.legal, f"{type(self).__name__} chose illegal {action}"
         return action.to_choice()
+
+    def act_many(self, items: list[tuple[Decision, random.Random]]) -> list[str]:
+        """Several decisions at once (from different battles); learned agents batch them."""
+        return [self.act(d, rng) for d, rng in items]
+
+    def end_battle(self, battle: object) -> None:
+        """The battle is over; forget anything kept about it."""
 
     def team_order(self, d: Decision, rng: random.Random) -> list[int]:
         """Lead with the team as written."""
