@@ -1,0 +1,856 @@
+{
+  "standardag": {
+    "effectType": "ValidatorRule",
+    "name": "Standard AG",
+    "desc": "The minimal ruleset for Anything Goes",
+    "ruleset": [
+      "Obtainable",
+      "Team Preview",
+      "HP Percentage Mod",
+      "Cancel Mod",
+      "Endless Battle Clause"
+    ]
+  },
+  "standard": {
+    "effectType": "ValidatorRule",
+    "name": "Standard",
+    "desc": "The standard ruleset for all official Smogon singles tiers (Ubers, OU, etc.)",
+    "ruleset": [
+      "Standard AG",
+      "Sleep Clause Mod",
+      "Species Clause",
+      "Nickname Clause",
+      "OHKO Clause",
+      "Evasion Items Clause",
+      "Evasion Moves Clause"
+    ]
+  },
+  "flatrules": {
+    "effectType": "ValidatorRule",
+    "name": "Flat Rules",
+    "desc": "Enforces in-game Flat Rules: Adjust Level Down 50, Species Clause, Item Clause = 1, -Mythical, -Restricted Legendary, Bring 6 Pick 3-6 depending on game type",
+    "ruleset": [
+      "Obtainable",
+      "Team Preview",
+      "Species Clause",
+      "Nickname Clause",
+      "Item Clause = 1",
+      "Adjust Level Down = 50",
+      "Picked Team Size = Auto",
+      "Cancel Mod"
+    ],
+    "banlist": [
+      "Mythical",
+      "Restricted Legendary",
+      "Greninja-Bond"
+    ]
+  },
+  "limittworestricted": {
+    "effectType": "ValidatorRule",
+    "name": "Limit Two Restricted",
+    "desc": "Allows a team to have up to two Restricted Legendary Pokemon",
+    "onValidateTeam": true
+  },
+  "limitonerestricted": {
+    "effectType": "ValidatorRule",
+    "name": "Limit One Restricted",
+    "desc": "Allows a team to have one Restricted Legendary Pokemon",
+    "onValidateTeam": true
+  },
+  "standarddoubles": {
+    "effectType": "ValidatorRule",
+    "name": "Standard Doubles",
+    "desc": "The standard ruleset for all official Smogon doubles tiers",
+    "ruleset": [
+      "Standard AG",
+      "Species Clause",
+      "Nickname Clause",
+      "OHKO Clause",
+      "Evasion Moves Clause",
+      "Gravity Sleep Clause"
+    ]
+  },
+  "standardnatdex": {
+    "effectType": "ValidatorRule",
+    "name": "Standard NatDex",
+    "desc": "The standard ruleset for all National Dex tiers",
+    "ruleset": [
+      "Standard AG",
+      "NatDex Mod",
+      "Species Clause",
+      "Nickname Clause",
+      "OHKO Clause",
+      "Evasion Clause",
+      "Sleep Clause Mod"
+    ]
+  },
+  "natdexmod": {
+    "effectType": "ValidatorRule",
+    "name": "NatDex Mod",
+    "desc": "Mechanics for National Dex formats",
+    "ruleset": [
+      "+Unobtainable",
+      "+Past",
+      "Sketch Post-Gen 7 Moves"
+    ],
+    "onValidateSet": true,
+    "onBegin": true
+  },
+  "obtainable": {
+    "effectType": "ValidatorRule",
+    "name": "Obtainable",
+    "desc": "Makes sure the team is possible to obtain in-game",
+    "ruleset": [
+      "Obtainable Moves",
+      "Obtainable Abilities",
+      "Obtainable Formes",
+      "EV Limit = Auto",
+      "Obtainable Misc"
+    ],
+    "banlist": [
+      "Unreleased",
+      "Unobtainable",
+      "Nonexistent"
+    ],
+    "onValidateTeam": true
+  },
+  "obtainablemoves": {
+    "effectType": "ValidatorRule",
+    "name": "Obtainable Moves",
+    "desc": "Makes sure moves are learnable by the species"
+  },
+  "obtainableabilities": {
+    "effectType": "ValidatorRule",
+    "name": "Obtainable Abilities",
+    "desc": "Makes sure abilities match the species"
+  },
+  "obtainableformes": {
+    "effectType": "ValidatorRule",
+    "name": "Obtainable Formes",
+    "desc": "Makes sure in-battle formes only appear in-battle"
+  },
+  "obtainablemisc": {
+    "effectType": "ValidatorRule",
+    "name": "Obtainable Misc",
+    "desc": "Validate all obtainability things that aren't moves/abilities (Hidden Power type, gender, IVs, events, duplicate moves)",
+    "onChangeSet": true
+  },
+  "hoennpokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Hoenn Pokedex",
+    "desc": "Only allows Pokemon native to the Hoenn region (Omega Ruby/Alpha Sapphire)",
+    "onValidateSet": true
+  },
+  "sinnohpokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Sinnoh Pokedex",
+    "desc": "Only allows Pokemon native to the Sinnoh region (Platinum)",
+    "onValidateSet": true
+  },
+  "oldunovapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Old Unova Pokedex",
+    "desc": "Only allows Pokemon native to the Unova region (Black/White)",
+    "onValidateSet": true
+  },
+  "newunovapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "New Unova Pokedex",
+    "desc": "Only allows Pokemon native to the Unova region (Black 2/White 2)",
+    "onValidateSet": true
+  },
+  "kalospokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Kalos Pokedex",
+    "desc": "Only allows Pokemon native to the Kalos region (X/Y)",
+    "onValidateSet": true
+  },
+  "oldalolapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Old Alola Pokedex",
+    "desc": "Only allows Pokemon native to the Alola region (Sun/Moon)",
+    "banlist": [
+      "Pikachu-Partner",
+      "Marowak-Alola-Totem",
+      "Ribombee-Totem",
+      "Araquanid-Totem",
+      "Togedemaru-Totem",
+      "Rockruff-Dusk",
+      "Lycanroc-Dusk",
+      "Necrozma-Dusk-Mane",
+      "Necrozma-Dawn-Wings"
+    ],
+    "onValidateSet": true
+  },
+  "newalolapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "New Alola Pokedex",
+    "desc": "Only allows Pokemon native to the Alola region (Ultra Sun/Ultra Moon)",
+    "onValidateSet": true
+  },
+  "galarpokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Galar Pokedex",
+    "desc": "Only allows Pokemon native to the Galar region (Sword/Shield)",
+    "banlist": [
+      "Raichu-Alola",
+      "Weezing-Base"
+    ],
+    "onValidateSet": true
+  },
+  "isleofarmorpokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Isle of Armor Pokedex",
+    "desc": "Only allows Pokemon native to the Galar region's Isle of Armor (Sword/Shield DLC1)",
+    "onValidateSet": true
+  },
+  "crowntundrapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Crown Tundra Pokedex",
+    "desc": "Only allows Pokemon native to the Galar region's Crown Tundra (Sword/Shield DLC2)",
+    "onValidateSet": true
+  },
+  "galarexpansionpokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Galar Expansion Pokedex",
+    "desc": "Only allows Pokemon native to the Galar region, Isle of Armor, or Crown Tundra (Sword/Shield + Expansion Pass)",
+    "onValidateSet": true
+  },
+  "paldeapokedex": {
+    "effectType": "ValidatorRule",
+    "name": "Paldea Pokedex",
+    "desc": "Only allows Pokemon native to the Paldea region (Scarlet/Violet)",
+    "banlist": [
+      "Arcanine-Hisui",
+      "Avalugg-Hisui",
+      "Basculin-White-Striped",
+      "Braviary-Hisui",
+      "Diglett-Alola",
+      "Dugtrio-Alola",
+      "Electrode-Hisui",
+      "Gimmighoul-Roaming",
+      "Goodra-Hisui",
+      "Grimer-Alola",
+      "Growlithe-Hisui",
+      "Lilligant-Hisui",
+      "Meowth-Alola",
+      "Meowth-Galar",
+      "Muk-Alola",
+      "Persian-Alola",
+      "Qwilfish-Hisui",
+      "Raichu-Alola",
+      "Sliggoo-Hisui",
+      "Slowbro-Galar",
+      "Slowking-Galar",
+      "Slowpoke-Galar",
+      "Sneasel-Hisui",
+      "Voltorb-Hisui",
+      "Tauros-Base",
+      "Wooper-Base",
+      "Zorua-Hisui",
+      "Zoroark-Hisui"
+    ],
+    "onValidateSet": true
+  },
+  "potd": {
+    "effectType": "Rule",
+    "name": "PotD",
+    "desc": "Forces the Pokemon of the Day onto every random team",
+    "onBegin": true
+  },
+  "teampreview": {
+    "effectType": "Rule",
+    "name": "Team Preview",
+    "desc": "Allows players to see the Pokemon on their opponent's team before selecting their lead Pokemon",
+    "onBegin": true,
+    "onTeamPreview": true
+  },
+  "littlecup": {
+    "effectType": "ValidatorRule",
+    "name": "Little Cup",
+    "desc": "Only allows Pokemon that can evolve and don't have any prior evolutions",
+    "ruleset": [
+      "Max Level = 5"
+    ],
+    "onValidateSet": true
+  },
+  "timerstarting": {
+    "effectType": "Rule",
+    "name": "Timer Starting",
+    "desc": "Amount of time given at the start of the battle in seconds",
+    "hasValue": "positive-integer"
+  },
+  "dctimer": {
+    "effectType": "Rule",
+    "name": "DC Timer",
+    "desc": "Enables or disables the disconnection timer"
+  },
+  "dctimerbank": {
+    "effectType": "Rule",
+    "name": "DC Timer Bank",
+    "desc": "Enables or disables the disconnection timer bank"
+  },
+  "timergrace": {
+    "effectType": "Rule",
+    "name": "Timer Grace",
+    "desc": "Grace period between timer activation and when total time starts ticking down",
+    "hasValue": "positive-integer"
+  },
+  "timeraddperturn": {
+    "effectType": "Rule",
+    "name": "Timer Add Per Turn",
+    "desc": "Amount of additional time given per turn in seconds",
+    "hasValue": "integer"
+  },
+  "timermaxperturn": {
+    "effectType": "Rule",
+    "name": "Timer Max Per Turn",
+    "desc": "Maximum amount of time allowed per turn in seconds",
+    "hasValue": "positive-integer"
+  },
+  "timermaxfirstturn": {
+    "effectType": "Rule",
+    "name": "Timer Max First Turn",
+    "desc": "Maximum amount of time allowed for the first turn in seconds",
+    "hasValue": "positive-integer"
+  },
+  "timeoutautochoose": {
+    "effectType": "Rule",
+    "name": "Timeout Auto Choose",
+    "desc": "Enables or disables automatic selection of moves when a player times out"
+  },
+  "timeraccelerate": {
+    "effectType": "Rule",
+    "name": "Timer Accelerate",
+    "desc": "Enables or disables timer acceleration"
+  },
+  "blitz": {
+    "effectType": "Rule",
+    "name": "Blitz",
+    "desc": "Super-fast 'Blitz' timer giving 30 second Team Preview and 10 seconds per turn",
+    "onBegin": true,
+    "ruleset": [
+      "Timer Starting = 15",
+      "Timer Grace = 30",
+      "Timer Add Per Turn = 5",
+      "Timer Max Per Turn = 15",
+      "Timer Max First Turn = 40"
+    ]
+  },
+  "vgctimer": {
+    "effectType": "Rule",
+    "name": "VGC Timer",
+    "desc": "VGC's timer: 90 second Team Preview, 7 minutes Your Time, 1 minute per turn",
+    "ruleset": [
+      "Timer Starting = 420",
+      "Timer Grace = 90",
+      "Timer Add Per Turn = 0",
+      "Timer Max Per Turn = 55",
+      "Timer Max First Turn = 90",
+      "Timeout Auto Choose",
+      "DC Timer Bank"
+    ]
+  },
+  "speciesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Species Clause",
+    "desc": "Prevents teams from having more than one Pokemon from the same species",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "nicknameclause": {
+    "effectType": "ValidatorRule",
+    "name": "Nickname Clause",
+    "desc": "Prevents teams from having more than one Pokemon with the same nickname",
+    "onValidateTeam": true
+  },
+  "beatupnicknamesmod": {
+    "effectType": "Rule",
+    "name": "Beat Up Nicknames Mod",
+    "desc": "Prevents Beat Up from revealing the names of party members",
+    "onBegin": true
+  },
+  "itemclause": {
+    "effectType": "ValidatorRule",
+    "name": "Item Clause",
+    "desc": "Prevents teams from having more than one Pokemon with the same item",
+    "hasValue": "positive-integer",
+    "onBegin": true,
+    "onValidateRule": true,
+    "onValidateTeam": true
+  },
+  "ohkoclause": {
+    "effectType": "ValidatorRule",
+    "name": "OHKO Clause",
+    "desc": "Bans all OHKO moves",
+    "banlist": [
+      "Fissure",
+      "Guillotine",
+      "Horn Drill",
+      "Sheer Cold"
+    ],
+    "onBegin": true
+  },
+  "evasionclause": {
+    "effectType": "ValidatorRule",
+    "name": "Evasion Clause",
+    "desc": "Bans Abilities, items, and moves that boost evasiveness",
+    "ruleset": [
+      "Evasion Abilities Clause",
+      "Evasion Items Clause",
+      "Evasion Moves Clause"
+    ],
+    "onBegin": true
+  },
+  "evasionabilitiesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Evasion Abilities Clause",
+    "desc": "Bans Abilities that boost evasiveness under certain weather conditions",
+    "banlist": [
+      "Sand Veil",
+      "Snow Cloak"
+    ],
+    "onBegin": true
+  },
+  "evasionitemsclause": {
+    "effectType": "ValidatorRule",
+    "name": "Evasion Items Clause",
+    "desc": "Bans items that lower the accuracy of moves used against the holder",
+    "banlist": [
+      "Bright Powder",
+      "Lax Incense"
+    ],
+    "onBegin": true
+  },
+  "evasionmovesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Evasion Moves Clause",
+    "desc": "Bans moves that can raise the user's evasiveness",
+    "banlist": [
+      "Acupressure",
+      "Minimize",
+      "Double Team"
+    ],
+    "onBegin": true
+  },
+  "accuracymovesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Accuracy Moves Clause",
+    "desc": "Bans moves that have a chance to lower the target's accuracy when used",
+    "banlist": [
+      "Flash",
+      "Kinesis",
+      "Leaf Tornado",
+      "Mirror Shot",
+      "Mud Bomb",
+      "Mud-Slap",
+      "Muddy Water",
+      "Night Daze",
+      "Octazooka",
+      "Sand Attack",
+      "Smokescreen"
+    ],
+    "onBegin": true
+  },
+  "accuracytrapclause": {
+    "effectType": "ValidatorRule",
+    "name": "Accuracy Trap Clause",
+    "desc": "Bans guaranteed accuracy-dropping moves on Pokemon that also have a trapping move or Ability",
+    "onValidateSet": true
+  },
+  "sleepmovesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Sleep Moves Clause",
+    "desc": "Bans Status moves that induce drowsiness or sleep",
+    "banlist": [
+      "Dark Void",
+      "Grass Whistle",
+      "Hypnosis",
+      "Lovely Kiss",
+      "Sing",
+      "Sleep Powder",
+      "Spore",
+      "Yawn"
+    ],
+    "onBegin": true
+  },
+  "gravitysleepclause": {
+    "effectType": "ValidatorRule",
+    "name": "Gravity Sleep Clause",
+    "desc": "Bans teams with any sleep move below 100% accuracy along with Gravity or Gigantamax Orbeetle",
+    "banlist": [
+      "Gravity ++ Dark Void",
+      "Gravity ++ Grass Whistle",
+      "Gravity ++ Hypnosis",
+      "Gravity ++ Lovely Kiss",
+      "Gravity ++ Sing",
+      "Gravity ++ Sleep Powder"
+    ],
+    "onValidateTeam": true,
+    "onBegin": true
+  },
+  "endlessbattleclause": {
+    "effectType": "Rule",
+    "name": "Endless Battle Clause",
+    "desc": "Prevents players from forcing a battle which their opponent cannot end except by forfeit",
+    "onBegin": true
+  },
+  "batonpassclause": {
+    "effectType": "ValidatorRule",
+    "name": "Baton Pass Clause",
+    "desc": "Stops teams from having more than one Pokemon with Baton Pass, and no Pokemon may be capable of passing boosts to both Speed and another stat",
+    "banlist": [
+      "Baton Pass > 1"
+    ],
+    "onBegin": true,
+    "onValidateSet": true
+  },
+  "onebatonpassclause": {
+    "effectType": "ValidatorRule",
+    "name": "One Baton Pass Clause",
+    "desc": "Stops teams from having more than one Pokemon with Baton Pass",
+    "banlist": [
+      "Baton Pass > 1"
+    ],
+    "onBegin": true
+  },
+  "oneboostpasserclause": {
+    "effectType": "ValidatorRule",
+    "name": "One Boost Passer Clause",
+    "desc": "Stops teams from having a Pokemon with Baton Pass that has multiple ways to boost its stats, and no more than one Baton Passer may be able to boost its stats",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "batonpassstatclause": {
+    "effectType": "ValidatorRule",
+    "name": "Baton Pass Stat Clause",
+    "desc": "Stops teams from having a Pokemon with Baton Pass that has any way to boost its stats",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "speedpassclause": {
+    "effectType": "ValidatorRule",
+    "name": "Speed Pass Clause",
+    "desc": "Stops teams from having a Pokemon with Baton Pass that can boost its Speed",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "batonpassstattrapclause": {
+    "effectType": "ValidatorRule",
+    "name": "Baton Pass Stat Trap Clause",
+    "desc": "Stops teams from having a Pokemon with Baton Pass that has any way to boost its stats or trap Pokemon",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "zmoveclause": {
+    "effectType": "ValidatorRule",
+    "name": "Z-Move Clause",
+    "desc": "Bans Pokemon from holding Z-Crystals",
+    "onValidateSet": true,
+    "onBegin": true
+  },
+  "hppercentagemod": {
+    "effectType": "Rule",
+    "name": "HP Percentage Mod",
+    "desc": "Shows the HP of Pokemon in percentages",
+    "onBegin": true
+  },
+  "exacthpmod": {
+    "effectType": "Rule",
+    "name": "Exact HP Mod",
+    "desc": "Shows the exact HP of all Pokemon",
+    "onBegin": true
+  },
+  "cancelmod": {
+    "effectType": "Rule",
+    "name": "Cancel Mod",
+    "desc": "Allows players to change their own choices before their opponents make one",
+    "onBegin": true
+  },
+  "sleepclausemod": {
+    "effectType": "Rule",
+    "name": "Sleep Clause Mod",
+    "desc": "Prevents players from putting more than one of their opponent's Pokemon to sleep at a time",
+    "onBegin": true,
+    "onSetStatus": true
+  },
+  "stadiumsleepclause": {
+    "effectType": "Rule",
+    "name": "Stadium Sleep Clause",
+    "desc": "Prevents players from putting two of their opponent's Pokemon to sleep at a time, even if the first is asleep from Rest",
+    "onBegin": true,
+    "onSetStatus": true
+  },
+  "switchpriorityclausemod": {
+    "effectType": "Rule",
+    "name": "Switch Priority Clause Mod",
+    "desc": "Makes a faster Pokemon switch first when double-switching",
+    "onBegin": true
+  },
+  "desyncclausemod": {
+    "effectType": "Rule",
+    "name": "Desync Clause Mod",
+    "desc": "Causes moves to resolve to link battle behavior from the acting player's perspective if a desync would happen. This rule covers online desyncs related to move selection, and offline disparities related to Bide and Psywave",
+    "onBegin": true
+  },
+  "deoxyscamouflageclausemod": {
+    "effectType": "Rule",
+    "name": "Deoxys Camouflage Clause Mod",
+    "desc": "Reveals the Deoxys forme when it is sent in battle",
+    "onBegin": true
+  },
+  "freezeclausemod": {
+    "effectType": "Rule",
+    "name": "Freeze Clause Mod",
+    "desc": "Prevents players from freezing more than one of their opponent's Pokemon at a time",
+    "onBegin": true,
+    "onSetStatus": true
+  },
+  "sametypeclause": {
+    "effectType": "ValidatorRule",
+    "name": "Same Type Clause",
+    "desc": "Forces all Pokemon on a team to share a type with each other",
+    "onBegin": true,
+    "onValidateTeam": true
+  },
+  "megarayquazaclause": {
+    "effectType": "Rule",
+    "name": "Mega Rayquaza Clause",
+    "desc": "Prevents Rayquaza from Mega Evolving",
+    "onBegin": true
+  },
+  "terapagosterastallizationclause": {
+    "effectType": "Rule",
+    "name": "Terapagos Terastallization Clause",
+    "desc": "Prevents Terapagos from Terastallizing.",
+    "onBegin": true
+  },
+  "dynamaxclause": {
+    "effectType": "Rule",
+    "name": "Dynamax Clause",
+    "desc": "Prevents Pokemon from Dynamaxing",
+    "onValidateSet": true,
+    "onBegin": true
+  },
+  "terastalclause": {
+    "effectType": "Rule",
+    "name": "Terastal Clause",
+    "desc": "Prevents Pokemon from Terastallizing",
+    "onBegin": true
+  },
+  "fullarceusclause": {
+    "effectType": "ValidatorRule",
+    "name": "Full Arceus Clause",
+    "desc": "Allows Level 80 Arceus from Hall of Origin"
+  },
+  "minsourcegen": {
+    "effectType": "ValidatorRule",
+    "name": "Min Source Gen",
+    "desc": "Pokemon must be obtained from this generation or later",
+    "hasValue": "positive-integer",
+    "onValidateRule": true
+  },
+  "allowtradeback": {
+    "effectType": "ValidatorRule",
+    "name": "Allow Tradeback",
+    "desc": "Allows Gen 1 Pokemon to have moves from their Gen 2 learnsets"
+  },
+  "lgpenormalrules": {
+    "effectType": "ValidatorRule",
+    "name": "LGPE Normal Rules",
+    "desc": "Tells formats with the 'gen7letsgo' mod to set the level to 50 and all Awakening Values to 0",
+    "ruleset": [
+      "Adjust Level = 50"
+    ]
+  },
+  "gemsclause": {
+    "effectType": "ValidatorRule",
+    "name": "Gems Clause",
+    "desc": "Bans all Gems",
+    "onValidateSet": true
+  },
+  "sketchpostgen7moves": {
+    "effectType": "ValidatorRule",
+    "name": "Sketch Post-Gen 7 Moves",
+    "desc": "Allows Pokemon who learn Sketch to learn any Gen 8+ move (normally, Sketch is not usable in Gen 8 or Gen 9 Pre-DLC2)"
+  },
+  "pomegglitchclause": {
+    "effectType": "ValidatorRule",
+    "name": "Pomeg Glitch Clause",
+    "desc": "Allows any Pokemon from Generation 3 at level 5 or higher to have any of its level-up moves. This implementation is allowed only to enable an otherwise legal Pokemon to obtain moves it would not normally have access to at an earlier level",
+    "onBegin": true
+  },
+  "overflowstatmod": {
+    "effectType": "Rule",
+    "name": "Overflow Stat Mod",
+    "desc": "Caps stats at 654 after a positive nature, or 655 after a negative nature"
+  },
+  "openteamsheets": {
+    "effectType": "Rule",
+    "name": "Open Team Sheets",
+    "desc": "Allows players to see each other's Pokemon and all non-stat information about them, before selecting their lead Pokemon",
+    "mutuallyExclusiveWith": "forceopenteamsheets",
+    "onValidateRule": true,
+    "onTeamPreview": true,
+    "onBattleStart": true
+  },
+  "forceopenteamsheets": {
+    "effectType": "Rule",
+    "name": "Force Open Team Sheets",
+    "desc": "Allows players to see each other's Pokemon and all non-stat information about them, before selecting their lead Pokemon",
+    "mutuallyExclusiveWith": "openteamsheets",
+    "onValidateRule": true,
+    "onTeamPreview": true
+  },
+  "eventmovesclause": {
+    "effectType": "ValidatorRule",
+    "name": "Event Moves Clause",
+    "desc": "Bans moves only obtainable through events",
+    "onBegin": true,
+    "onValidateSet": true
+  },
+  "pickedteamsize": {
+    "effectType": "Rule",
+    "name": "Picked Team Size",
+    "desc": "Team size (number of Pokemon) that can be brought out of Team Preview",
+    "hasValue": "positive-integer"
+  },
+  "minteamsize": {
+    "effectType": "ValidatorRule",
+    "name": "Min Team Size",
+    "desc": "Minimum team size (number of Pokemon) that can be brought into Team Preview (or into the battle, in formats without Team Preview)",
+    "hasValue": "positive-integer"
+  },
+  "maxteamsize": {
+    "effectType": "ValidatorRule",
+    "name": "Max Team Size",
+    "desc": "Maximum team size (number of Pokemon) that can be brought into Team Preview (or into the battle, in formats without Team Preview)",
+    "hasValue": "positive-integer"
+  },
+  "evlimit": {
+    "effectType": "ValidatorRule",
+    "name": "EV Limit",
+    "desc": "Maximum total EVs on each Pokemon",
+    "hasValue": "integer"
+  },
+  "maxmovecount": {
+    "effectType": "ValidatorRule",
+    "name": "Max Move Count",
+    "desc": "Max number of moves allowed on a single Pokemon (defaults to 4 in a normal game)",
+    "hasValue": "positive-integer"
+  },
+  "maxtotallevel": {
+    "effectType": "Rule",
+    "name": "Max Total Level",
+    "desc": "Teams are restricted to a total maximum Level limit and Pokemon are restricted to a set range of Levels",
+    "hasValue": "positive-integer",
+    "onValidateTeam": true,
+    "onValidateRule": true,
+    "onChooseTeam": true
+  },
+  "minlevel": {
+    "effectType": "ValidatorRule",
+    "name": "Min Level",
+    "desc": "Minimum level of brought Pokemon",
+    "hasValue": "positive-integer"
+  },
+  "maxlevel": {
+    "effectType": "ValidatorRule",
+    "name": "Max Level",
+    "desc": "Maximum level of brought Pokemon (if you're using both this and Adjust Level, this will control what level moves you have access to)",
+    "hasValue": "positive-integer"
+  },
+  "defaultlevel": {
+    "effectType": "ValidatorRule",
+    "name": "Default Level",
+    "desc": "Default level of brought Pokemon (normally should be equal to Max Level, except Custom Games have a very high max level but still default to 100)",
+    "hasValue": "positive-integer"
+  },
+  "adjustlevel": {
+    "effectType": "ValidatorRule",
+    "name": "Adjust Level",
+    "desc": "All Pokemon will be set to exactly this level (but unlike Max Level and Min Level, it will still be able to learn moves from above this level) (when using this, Max Level is the level of the Pokemon before it's level-adjusted down)",
+    "hasValue": "positive-integer",
+    "mutuallyExclusiveWith": "adjustleveldown"
+  },
+  "adjustleveldown": {
+    "effectType": "ValidatorRule",
+    "name": "Adjust Level Down",
+    "desc": "Any Pokemon above this level will be set to this level (but unlike Max Level, it will still be able to learn moves from above this level)",
+    "hasValue": "positive-integer",
+    "mutuallyExclusiveWith": "adjustlevel"
+  },
+  "stadiumitemsclause": {
+    "effectType": "ValidatorRule",
+    "name": "Stadium Items Clause",
+    "desc": "Bans items that are not usable in Pok&eacute;mon Stadium 2",
+    "banlist": [
+      "Fast Ball",
+      "Friend Ball",
+      "Great Ball",
+      "Heavy Ball",
+      "Level Ball",
+      "Love Ball",
+      "Lure Ball",
+      "Master Ball",
+      "Moon Ball",
+      "Park Ball",
+      "Poke Ball",
+      "Safari Ball",
+      "Ultra Ball",
+      "Fire Stone",
+      "Leaf Stone",
+      "Moon Stone",
+      "Sun Stone",
+      "Thunder Stone",
+      "Upgrade",
+      "Water Stone",
+      "Mail"
+    ]
+  },
+  "nc2000movelegality": {
+    "effectType": "ValidatorRule",
+    "name": "NC 2000 Move Legality",
+    "desc": "Prevents Pokemon from having moves that would only be obtainable in Pok&eacute;mon Crystal"
+  },
+  "nc1997movelegality": {
+    "effectType": "ValidatorRule",
+    "name": "NC 1997 Move Legality",
+    "desc": "Bans move combinations on Pokemon that weren't legal in NC 1997"
+  },
+  "guaranteedsecondarymod": {
+    "effectType": "Rule",
+    "name": "Guaranteed Secondary Mod",
+    "desc": "Sets the secondary effect chances of moves to 100% (Tri Attack and Dire Claw set a random status; Poison Touch is not a real secondary and remains at 30%).",
+    "onModifyMove": true
+  },
+  "hackmonsformelegality": {
+    "effectType": "ValidatorRule",
+    "name": "Hackmons Forme Legality",
+    "desc": "Enforces proper forme legality for hackmons-based metagames.",
+    "banlist": [
+      "CAP",
+      "Future"
+    ],
+    "onChangeSet": true
+  },
+  "speciesrevealclause": {
+    "effectType": "Rule",
+    "name": "Species Reveal Clause",
+    "desc": "Reveals a Pokemon's true species in hackmons-based metagames",
+    "onBegin": true
+  },
+  "bestof": {
+    "effectType": "ValidatorRule",
+    "name": "Best Of",
+    "desc": "Allows players to define a best-of series where the winner of the series is the winner of the majority of games",
+    "hasValue": "positive-integer",
+    "onValidateRule": true
+  },
+  "illusionlevelmod": {
+    "effectType": "Rule",
+    "name": "Illusion Level Mod",
+    "desc": "Changes the Illusion Ability to disguise the Pokemon's level instead of leaking it.",
+    "onBegin": true
+  }
+}
