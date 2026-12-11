@@ -68,6 +68,20 @@ class _Live:
     rngs: dict[str, random.Random]
     pending: list[Decision] = field(default_factory=list)
     decisions: int = 0
+    belief_seen: dict[str, dict[str, dict]] = field(default_factory=dict)  # side -> ident -> entry
+
+    def resolve_belief(self, wire: dict) -> dict:
+        """Puts back belief entries the worker sent as {"same": ident} (unchanged since this
+        side's last decision), so the observation is exactly what it would be without dedup."""
+        bel = wire["obs"].get("belief")
+        if bel is not None:
+            seen = self.belief_seen.setdefault(wire["side"], {})
+            for i, m in enumerate(bel):
+                if "same" in m:
+                    bel[i] = seen[m["same"]]
+                else:
+                    seen[m["ident"]] = m
+        return wire
 
 
 def play_battles(
@@ -78,6 +92,7 @@ def play_battles(
     keep_logs: bool = False,
     stats: RunStats | None = None,
     batch_workers: bool = True,
+    dedup_belief: bool = True,
 ) -> list[BattleResult]:
     queue = list(specs)
     queue.reverse()  # pop() from the end keeps spec order
@@ -96,7 +111,7 @@ def play_battles(
             live[w][spec.id] = _Live(spec, {s: random.Random(f"{spec.seed}:{s}") for s in ("p1", "p2")})
             start.append({"id": spec.id, "format": spec.format, "seed": spec.sim_seed(),
                           "p1": spec.p1_team, "p2": spec.p2_team,
-                          "features": features, "keepLog": keep_logs,
+                          "features": features, "keepLog": keep_logs, "dedupBelief": dedup_belief,
                           "belief": {"p1": agents[spec.p1_agent].needs_belief,
                                      "p2": agents[spec.p2_agent].needs_belief},
                           "protocol": {"p1": agents[spec.p1_agent].needs_protocol,
@@ -146,7 +161,7 @@ def play_battles(
                     agents[who].end_battle((run_key, b.spec.id))
                 results.append(BattleResult(b.spec, r["winner"], r["turns"], b.decisions, r.get("log")))
             else:
-                b.pending = [Decision.from_wire(d, battle=(run_key, b.spec.id)) for d in r["decisions"]]
+                b.pending = [Decision.from_wire(b.resolve_belief(d), battle=(run_key, b.spec.id)) for d in r["decisions"]]
                 assert b.pending, f"battle {b.spec.id} is stuck: not ended and nobody to move"
 
     in_flight = 0
