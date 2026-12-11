@@ -32,7 +32,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     // Clear boosts for each ally
@@ -42,7 +42,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 Some(p) => p,
                 None => continue,
             };
-            ally.get_slot()
+            ally.to_string()
         };
 
         // ally.clearBoosts();

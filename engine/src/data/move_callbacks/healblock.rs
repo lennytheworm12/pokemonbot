@@ -62,7 +62,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Number(5),
                     };
-                    source_pokemon.get_slot()
+                    source_pokemon.to_string()
                 };
 
                 battle.add(
@@ -101,7 +101,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         battle.add(
@@ -216,7 +216,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon_ref.get_slot()
+                pokemon_ref.to_string()
             };
 
             // Get move name for display
@@ -292,7 +292,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon_ref.get_slot()
+                pokemon_ref.to_string()
             };
 
             // Get move name for display
@@ -332,7 +332,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         battle.add(
@@ -410,7 +410,7 @@ pub mod condition {
                                         Some(p) => p,
                                         None => return EventResult::Boolean(false),
                                     };
-                                    source_pokemon.get_slot()
+                                    source_pokemon.to_string()
                                 };
 
                                 let effect_name = move_data.name.clone();
@@ -469,7 +469,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             battle.add(

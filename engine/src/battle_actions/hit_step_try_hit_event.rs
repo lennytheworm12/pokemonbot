@@ -47,7 +47,7 @@ pub fn hit_step_try_hit_event(
 
     if !has_true && has_false {
         if let Some(attacker_pokemon) = battle.pokemon_at(attacker_pos.0, attacker_pos.1) {
-            let attacker_ident = format!("p{}a: {}", attacker_pos.0 + 1, attacker_pokemon.set.species);
+            let attacker_ident = attacker_pokemon.to_string();
             battle.add("-fail", &[
                 crate::battle::Arg::String(attacker_ident),
             ]);

@@ -107,7 +107,7 @@ pub fn on_try_move(
             .map(|m| m.name.clone())
             .unwrap_or_else(|| move_id.to_string());
 
-        (attacker_pokemon.get_slot(), move_name)
+        (attacker_pokemon.to_string(), move_name)
     };
 
     battle.add(

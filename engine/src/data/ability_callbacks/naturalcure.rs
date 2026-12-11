@@ -277,7 +277,7 @@ pub fn on_switch_out(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventR
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-curestatus", &[

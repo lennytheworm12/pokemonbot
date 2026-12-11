@@ -41,7 +41,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Number(4),
                     };
-                    source_pokemon.get_slot()
+                    source_pokemon.to_string()
                 };
 
                 battle.add(

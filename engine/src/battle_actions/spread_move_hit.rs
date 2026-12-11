@@ -227,7 +227,7 @@ pub fn spread_move_hit<'a>(
                     Some(p) => p,
                     None => return (vec![DamageResult::Failed], targets_mut),
                 };
-                format!("p{}a: {}", source_pos.0 + 1, pokemon.set.species)
+                pokemon.to_string()
             };
             battle.add("|-fail|", &[crate::battle::Arg::String(pokemon_ident)]);
             battle.attr_last_move(&["[still]"]);

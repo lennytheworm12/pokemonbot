@@ -75,7 +75,7 @@ pub fn on_prepare_hit(battle: &mut Battle, source_pos: Option<(usize, usize)>, _
     // Get source slot for message
     let source_slot = if let Some(side) = battle.sides.get(source_pos.0) {
         if let Some(pokemon) = side.pokemon.get(source_pos.1) {
-            pokemon.get_slot()
+            pokemon.to_string()
         } else {
             return EventResult::Continue;
         }

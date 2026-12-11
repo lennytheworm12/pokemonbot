@@ -162,14 +162,14 @@ pub fn on_hit(
             None => return EventResult::Continue,
         };
 
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     let source_ident = {
         let source_pokemon = match battle.pokemon_at(source.0, source.1) {
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
     battle.add(
         "-singleturn",

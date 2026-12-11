@@ -48,7 +48,7 @@ pub fn on_damage(battle: &mut Battle, _damage: i32, _target_pos: (usize, usize),
                         let pos_letter = (b'a' + source.position as u8) as char;
                         format!("{}{}: {}", side_id, pos_letter, source.name)
                     } else {
-                        format!("{}: {}", side_id, source.name)
+                        source.to_string()
                     };
                     (source_id, ability_name)
                 };

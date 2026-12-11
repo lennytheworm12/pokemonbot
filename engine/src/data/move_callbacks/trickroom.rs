@@ -41,7 +41,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Number(5),
                     };
-                    source_pokemon.get_slot()
+                    source_pokemon.to_string()
                 };
 
                 battle.add(
@@ -85,7 +85,7 @@ pub mod condition {
                         return EventResult::Continue;
                     },
                 };
-                (source_pokemon.has_ability(battle, &["persistent"]), source_pokemon.get_slot())
+                (source_pokemon.has_ability(battle, &["persistent"]), source_pokemon.to_string())
             };
 
             if has_persistent {

@@ -40,7 +40,7 @@ pub fn on_try_move(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon_pokemon.get_slot()
+        pokemon_pokemon.to_string()
     };
 
     battle.add(
@@ -107,7 +107,7 @@ pub mod self_callbacks {
                 None => return EventResult::Continue,
             };
             let types = pokemon.get_types(battle, false);
-            (pokemon.get_slot(), types.join("/"))
+            (pokemon.to_string(), types.join("/"))
         };
 
         battle.add(

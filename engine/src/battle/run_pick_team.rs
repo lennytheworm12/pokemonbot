@@ -37,6 +37,10 @@ impl Battle {
     // 	}
     //
     pub fn run_pick_team(&mut self) {
+        // JS: format.onTeamPreview / subFormat.onTeamPreview: only the Team Preview rule has one in Gen 9.
+        if self.rule_table.as_ref().map_or(false, |rt| rt.has("teampreview")) {
+            self.team_preview_rule();
+        }
         // JS: this.format.onTeamPreview?.call(this);
         // TODO: Implement format.onTeamPreview callback
 
@@ -133,5 +137,69 @@ impl Battle {
         //
         // For formats without team preview (like gen9randombattle in our test),
         // requestState remains None, turnLoop runs, and Pokemon are switched in during battle.start().
+    }
+
+    /// rulesets.ts teampreview.onTeamPreview
+    fn team_preview_rule(&mut self) {
+        use once_cell::sync::Lazy;
+        static FORMES: Lazy<regex::Regex> = Lazy::new(|| regex::Regex::new(r"(Greninja|Gourgeist|Pumpkaboo|Xerneas|Silvally|Urshifu|Dudunsparce)(-[a-zA-Z?-]+)?").unwrap());
+        self.add("clearpoke", &[]);
+        let reveal = self.rule_table.as_ref().map_or(false, |rt| rt.has("speciesrevealclause"));
+        let mut lines = Vec::new();
+        for side in &self.sides {
+            let mut order: Vec<usize> = (0..side.pokemon.len()).collect();
+            order.sort_by_key(|&i| side.pokemon[i].position);
+            for i in order {
+                let mut details = side.pokemon[i].details.replace(", shiny", "");
+                for name in ["Zacian", "Zamazenta"] {
+                    if let Some(at) = details.find(name) {
+                        if !details[at + name.len()..].starts_with("-Crowned") {
+                            details.insert_str(at + name.len(), "-*");
+                        }
+                    }
+                }
+                if !reveal {
+                    details = FORMES.replace_all(&details, "$1-*").into_owned();
+                }
+                lines.push((side.id.to_str(), details));
+            }
+        }
+        for (sid, details) in lines {
+            self.add("poke", &[sid.into(), details.into(), "".into()]);
+        }
+        if self.rule_table.as_ref().map_or(false, |rt| rt.has("teratypepreview")) {
+            let mut bufs = Vec::new();
+            for side in &self.sides {
+                let mut buf = String::new();
+                for p in &side.pokemon {
+                    buf.push_str(if buf.is_empty() { "" } else { " / " });
+                    if buf.is_empty() { buf = format!("raw|{}'s Tera Types:<br />", side.name); }
+                    buf.push_str(&format!("<psicon pokemon=\"{}\" /><psicon type=\"{}\" />", p.species_id.as_str(), p.tera_type.clone().unwrap_or_default()));
+                }
+                bufs.push(buf);
+            }
+            for b in bufs {
+                self.log.push(format!("|{}", b));
+            }
+        }
+        self.make_request(Some(BattleRequestState::TeamPreview));
+    }
+
+    /// Rebuilds each side's Pokemon list in Team Preview order (dropping unpicked Pokemon when
+    /// the format picks fewer than the whole team), like Showdown's 'team' actions do.
+    pub fn apply_team_picks(&mut self) {
+        for side in &mut self.sides {
+            if side.team_pick.is_empty() {
+                continue;
+            }
+            let picks = std::mem::take(&mut side.team_pick);
+            let mut old: Vec<Option<crate::pokemon::Pokemon>> = std::mem::take(&mut side.pokemon).into_iter().map(Some).collect();
+            for (i, idx) in picks.iter().enumerate() {
+                if let Some(mut p) = old[*idx].take() {
+                    p.position = i;
+                    side.pokemon.push(p);
+                }
+            }
+        }
     }
 }

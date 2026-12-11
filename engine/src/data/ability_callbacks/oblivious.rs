@@ -40,7 +40,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-activate", &[
@@ -75,7 +75,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-activate", &[
@@ -114,7 +114,7 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), _source_pos: 
                 Some(p) => p,
                 None => return EventResult::Null,
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add(
@@ -164,7 +164,7 @@ pub fn on_try_boost(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add(

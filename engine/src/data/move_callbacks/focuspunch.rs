@@ -60,7 +60,7 @@ pub fn before_move_callback(battle: &mut Battle, pokemon_pos: (usize, usize)) ->
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         battle.add(
@@ -99,7 +99,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         battle.add(

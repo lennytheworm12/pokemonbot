@@ -111,7 +111,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (source.get_slot(), target.get_slot())
+        (source.to_string(), target.to_string())
     };
 
     battle.add(

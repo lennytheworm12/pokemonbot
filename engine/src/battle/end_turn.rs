@@ -259,7 +259,7 @@ impl Battle {
                 .get_mut(side_idx)
                 .and_then(|s| s.pokemon.get_mut(poke_idx))
             {
-                pokemon.volatiles.remove(&dynamax_id);
+                pokemon.volatiles.shift_remove(&dynamax_id);
             }
         }
 
@@ -379,7 +379,7 @@ impl Battle {
                     .get_mut(side_idx)
                     .and_then(|s| s.pokemon.get_mut(poke_idx))
                 {
-                    pokemon.volatiles.remove(&volatile_id);
+                    pokemon.volatiles.shift_remove(&volatile_id);
                 }
             }
         }
@@ -500,7 +500,7 @@ impl Battle {
 
                         if apparent_type_changed && !real_type_string.is_empty() {
                             // Collect for later to avoid borrow checker issues with self.add()
-                            let target_arg = pokemon.get_slot();
+                            let target_arg = pokemon.to_string();
                             let added_type_opt = pokemon.added_type.clone();
                             type_change_messages.push((target_arg, real_type_string, added_type_opt, seen_pokemon_pos));
                         }
@@ -508,7 +508,7 @@ impl Battle {
                         // Different pokemon (illusion) - need to collect for later processing
                         // We can't access the illusion target here without conflicting borrows
                         // So we'll collect the data and process it after the loop
-                        let target_arg = pokemon.get_slot();
+                        let target_arg = pokemon.to_string();
                         let added_type_opt = pokemon.added_type.clone();
                         // Mark with empty string to indicate we need to fetch real_type later
                         type_change_messages.push((target_arg, String::new(), added_type_opt, seen_pokemon_pos));

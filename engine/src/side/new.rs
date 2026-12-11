@@ -19,7 +19,7 @@ impl Side {
             .collect();
 
         let pokemon_left = pokemon.len();
-        let slot_conditions = (0..active_count).map(|_| HashMap::new()).collect();
+        let slot_conditions = (0..active_count).map(|_| indexmap::IndexMap::new()).collect();
 
         Self {
             id,
@@ -37,10 +37,12 @@ impl Side {
             total_fainted: 0,
             last_selected_move: ID::empty(),
             last_move: None,
-            side_conditions: HashMap::new(),
+            side_conditions: indexmap::IndexMap::new(),
             slot_conditions,
             request_state: RequestState::None,
             active_request: None,
+            active_request_json: None,
+            team_pick: Vec::new(),
             choice: Choice::new(),
             foe_index: None,
             ally_index: None,

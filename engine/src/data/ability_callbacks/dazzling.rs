@@ -58,7 +58,7 @@ pub fn on_foe_try_move(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
                 Some(p) => p,
                 None => return EventResult::Boolean(false),
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         let target_slot = if let Some(tgt_pos) = target_pos {
@@ -66,7 +66,7 @@ pub fn on_foe_try_move(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
                 Some(p) => p,
                 None => return EventResult::Boolean(false),
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         } else {
             String::new()
         };

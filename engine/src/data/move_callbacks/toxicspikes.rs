@@ -113,7 +113,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
                 let side_id = if pokemon.0 == 0 { "p1" } else { "p2" };
-                (side_id, pokemon_ref.get_slot())
+                (side_id, pokemon_ref.to_string())
             };
 
             battle.add(

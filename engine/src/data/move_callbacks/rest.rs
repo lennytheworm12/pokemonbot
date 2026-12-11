@@ -70,7 +70,7 @@ pub fn on_try(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add("-fail", &[source_arg.into(), "heal".into()]);
@@ -97,7 +97,7 @@ pub fn on_try(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let arg = source_pokemon.get_slot();
+            let arg = source_pokemon.to_string();
             let str_repr = arg.to_string();
             (arg, str_repr)
         };
@@ -132,7 +132,7 @@ pub fn on_try(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let arg = source_pokemon.get_slot();
+            let arg = source_pokemon.to_string();
             let str_repr = arg.to_string();
             (arg, str_repr)
         };

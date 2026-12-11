@@ -134,7 +134,7 @@ pub fn on_move_fail(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             battle.add(
@@ -278,7 +278,7 @@ pub fn on_try_hit(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             battle.add("-immune", &[target_arg.into()]);
@@ -338,7 +338,7 @@ pub fn on_try_hit(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             battle.add(
@@ -363,9 +363,9 @@ pub fn on_try_hit(
                 None => return EventResult::Continue,
             };
             (
-                source_pokemon.get_slot(),
+                source_pokemon.to_string(),
                 active_move.borrow().name.clone(),
-                target_pokemon.get_slot(),
+                target_pokemon.to_string(),
             )
         };
 
@@ -415,7 +415,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add("-end", &[target_arg.into(), "Sky Drop".into()]);
@@ -756,7 +756,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                source_pokemon.get_slot()
+                source_pokemon.to_string()
             };
 
             battle.add(

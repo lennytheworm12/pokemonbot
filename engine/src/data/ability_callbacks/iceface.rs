@@ -39,7 +39,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-activate", &[
@@ -109,7 +109,7 @@ pub fn on_damage(battle: &mut Battle, _damage: i32, target_pos: (usize, usize), 
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-activate", &[
@@ -326,7 +326,7 @@ pub fn on_weather_change(battle: &mut Battle, pokemon_pos: (usize, usize), _sour
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-activate", &[

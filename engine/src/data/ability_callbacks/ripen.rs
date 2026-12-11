@@ -34,7 +34,7 @@ pub fn on_try_heal(battle: &mut Battle, _damage: i32, target_pos: Option<(usize,
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target.get_slot()
+                target.to_string()
             };
 
             battle.add("-activate", &[
@@ -137,7 +137,7 @@ pub fn on_try_eat_item(battle: &mut Battle, _item_id: Option<&str>, pokemon_pos:
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-activate", &[

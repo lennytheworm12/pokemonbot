@@ -50,7 +50,7 @@ pub fn on_residual(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos
                     let pos_letter = (b'a' + pokemon.position as u8) as char;
                     format!("{}{}: {}", side_id, pos_letter, pokemon.name)
                 } else {
-                    format!("{}: {}", side_id, pokemon.name)
+                    pokemon.to_string()
                 }
             };
 

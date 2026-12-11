@@ -86,7 +86,7 @@ pub fn on_ally_try_boost(battle: &mut Battle, target_pos: Option<(usize, usize)>
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                let target_slot = target.get_slot();
+                let target_slot = target.to_string();
 
                 let effect_holder_slot = match battle.effect_state.borrow().target {
                     Some(pos) => {
@@ -94,7 +94,7 @@ pub fn on_ally_try_boost(battle: &mut Battle, target_pos: Option<(usize, usize)>
                             Some(p) => p,
                             None => return EventResult::Continue,
                         };
-                        holder.get_slot()
+                        holder.to_string()
                     }
                     None => return EventResult::Continue,
                 };
@@ -178,7 +178,7 @@ pub fn on_ally_set_status(battle: &mut Battle, _status_id: &str, target_pos: (us
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let target_slot = target.get_slot();
+            let target_slot = target.to_string();
 
             let effect_holder_slot = match battle.effect_state.borrow().target {
                 Some(pos) => {
@@ -186,7 +186,7 @@ pub fn on_ally_set_status(battle: &mut Battle, _status_id: &str, target_pos: (us
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    holder.get_slot()
+                    holder.to_string()
                 }
                 None => return EventResult::Continue,
             };
@@ -251,7 +251,7 @@ pub fn on_ally_try_add_volatile(battle: &mut Battle, status: Option<&str>, targe
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let target_slot = target.get_slot();
+        let target_slot = target.to_string();
 
         let effect_holder_slot = match battle.effect_state.borrow().target {
             Some(pos) => {
@@ -259,7 +259,7 @@ pub fn on_ally_try_add_volatile(battle: &mut Battle, status: Option<&str>, targe
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                holder.get_slot()
+                holder.to_string()
             }
             None => return EventResult::Continue,
         };

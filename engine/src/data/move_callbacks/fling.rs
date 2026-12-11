@@ -64,7 +64,7 @@ fn dispatch_fling_effect(battle: &mut Battle, item_id: &ID, target: (usize, usiz
                         Some(p) => p,
                         None => return,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
 
                 battle.add(
@@ -423,7 +423,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         // pokemon.setItem('');

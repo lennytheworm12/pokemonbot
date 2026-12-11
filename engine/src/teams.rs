@@ -389,6 +389,7 @@ impl Teams {
             };
             if i != j {
                 set.gender = Gender::parse(&buf[i..j]);
+                set.gender_raw = buf[i..j].to_string();
             }
             i = j + 1;
 

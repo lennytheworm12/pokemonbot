@@ -316,7 +316,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.volatiles.remove(&ID::from("iceball"));
+            target_pokemon.volatiles.shift_remove(&ID::from("iceball"));
         }
 
         EventResult::Continue

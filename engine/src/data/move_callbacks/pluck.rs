@@ -84,7 +84,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let target_arg = target_pokemon.get_slot();
+        let target_arg = target_pokemon.to_string();
 
         let item_data = match battle.dex.items().get_by_id(&item_id) {
             Some(item) => item,
@@ -96,7 +96,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let source_arg = source_pokemon.get_slot();
+        let source_arg = source_pokemon.to_string();
 
         (target_arg, item_name, source_arg)
     };

@@ -50,7 +50,7 @@ pub fn on_after_hit(
                 None => return EventResult::Continue,
             };
             let hp = pokemon.hp > 0;
-            let ident = pokemon.get_slot();
+            let ident = pokemon.to_string();
             (hp, ident)
         };
 
@@ -112,7 +112,7 @@ pub fn on_after_hit(
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
 
                 let side_id = if side_idx == 0 { "p1" } else { "p2" };

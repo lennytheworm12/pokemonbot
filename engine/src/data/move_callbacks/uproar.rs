@@ -49,7 +49,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => continue,
             };
-            (pokemon.status.as_str() == "slp", pokemon.get_slot(), pokemon.name.clone())
+            (pokemon.status.as_str() == "slp", pokemon.to_string(), pokemon.name.clone())
         };
 
         if has_sleep {
@@ -59,7 +59,7 @@ pub fn on_try_hit(
             };
 
             if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, (target_side_index, slot_index), false) {
-                let full_name = format!("{}: {}", pokemon_ident, pokemon_name);
+                let full_name = pokemon_ident.clone();
                 battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
                 if removed_nightmare {
                     battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);
@@ -76,7 +76,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => continue,
             };
-            (pokemon.status.as_str() == "slp", pokemon.get_slot(), pokemon.name.clone())
+            (pokemon.status.as_str() == "slp", pokemon.to_string(), pokemon.name.clone())
         };
 
         if has_sleep {
@@ -86,7 +86,7 @@ pub fn on_try_hit(
             };
 
             if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, (foe_side_index, slot_index), false) {
-                let full_name = format!("{}: {}", pokemon_ident, pokemon_name);
+                let full_name = pokemon_ident.clone();
                 battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
                 if removed_nightmare {
                     battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);
@@ -118,7 +118,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(
@@ -186,7 +186,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(
@@ -216,7 +216,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(
@@ -259,7 +259,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon_ref.get_slot()
+                pokemon_ref.to_string()
             };
 
             // if (pokemon === this.effectState.target)

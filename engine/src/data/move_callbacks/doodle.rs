@@ -124,7 +124,7 @@ pub fn on_hit(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                source_pokemon.get_slot()
+                source_pokemon.to_string()
             };
             battle.add("-fail", &[source_ident.as_str().into()]);
         }

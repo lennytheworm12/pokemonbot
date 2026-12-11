@@ -56,14 +56,14 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let pokemon_arg = pokemon_pokemon.get_slot();
+            let pokemon_arg = pokemon_pokemon.to_string();
 
             let source_arg = if let Some(source) = source_pos {
                 let source_pokemon = match battle.pokemon_at(source.0, source.1) {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                format!("[of] {}", source_pokemon.get_slot())
+                format!("[of] {}", source_pokemon.to_string())
             } else {
                 "".to_string()
             };
@@ -126,7 +126,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon_pokemon.get_slot()
+                    pokemon_pokemon.to_string()
                 };
 
                 battle.add(

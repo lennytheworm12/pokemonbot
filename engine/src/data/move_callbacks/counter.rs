@@ -203,7 +203,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let _slot = source_pokemon.get_slot();
+            let _slot = source_pokemon.to_string();
 
             // this.effectState.damage = 2 * damage;
             let _update_result = battle.with_effect_state(|state| {

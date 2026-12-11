@@ -68,7 +68,7 @@ pub fn on_try(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-fail",
@@ -92,7 +92,7 @@ pub fn on_try(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add(
         "-fail",

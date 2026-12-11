@@ -178,7 +178,7 @@ pub mod condition {
                 .map(|m| m.name.clone())
                 .unwrap_or_else(|| last_move_id.to_string());
 
-            (pokemon_pokemon.get_slot(), move_name)
+            (pokemon_pokemon.to_string(), move_name)
         };
 
         // Check if effect is an Ability
@@ -201,7 +201,7 @@ pub mod condition {
                             Some(p) => p,
                             None => return EventResult::Continue,
                         };
-                        source_pokemon.get_slot()
+                        source_pokemon.to_string()
                     };
 
                     battle.add(
@@ -266,7 +266,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_pokemon.get_slot()
+            pokemon_pokemon.to_string()
         };
 
         battle.add("-end", &[pokemon_ident.as_str().into(), "Disable".into()]);

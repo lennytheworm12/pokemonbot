@@ -132,7 +132,7 @@ pub fn on_hit_field(
                     .collect();
 
                 for id in keys_to_remove {
-                    if let Some(condition) = side.side_conditions.remove(&id) {
+                    if let Some(condition) = side.side_conditions.shift_remove(&id) {
                         temp.get_mut(&side_idx).unwrap().insert(id, condition);
                         success = true;
                     }
@@ -194,7 +194,7 @@ pub fn on_hit_field(
                 .collect();
 
             for id in keys_to_remove {
-                if let Some(condition) = source_side.side_conditions.remove(&id) {
+                if let Some(condition) = source_side.side_conditions.shift_remove(&id) {
                     source_temp.insert(id, condition);
                     success = true;
                 }
@@ -216,7 +216,7 @@ pub fn on_hit_field(
                 .collect();
 
             for id in keys_to_remove {
-                if let Some(condition) = target_side.side_conditions.remove(&id) {
+                if let Some(condition) = target_side.side_conditions.shift_remove(&id) {
                     target_temp.insert(id, condition);
                     success = true;
                 }
@@ -274,7 +274,7 @@ pub fn on_hit_field(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
 
     battle.add(

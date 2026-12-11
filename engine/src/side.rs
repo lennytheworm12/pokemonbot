@@ -277,10 +277,10 @@ pub struct Side {
 
     /// Side conditions (Stealth Rock, Spikes, etc.)
     /// JavaScript: sideConditions: {[id: string]: EffectState}
-    pub side_conditions: HashMap<ID, SharedEffectState>,
+    pub side_conditions: indexmap::IndexMap<ID, SharedEffectState>,
     /// Slot conditions (per-slot effects)
     /// JavaScript: slotConditions: {[id: string]: EffectState}[]
-    pub slot_conditions: Vec<HashMap<ID, SharedEffectState>>,
+    pub slot_conditions: Vec<indexmap::IndexMap<ID, SharedEffectState>>,
 
     /// Current request state
     /// JavaScript: requestState: 'teamPreview' | 'move' | 'switch' | ''
@@ -290,6 +290,10 @@ pub struct Side {
     /// JavaScript: activeRequest: AnyObject | null
     #[serde(skip)]
     pub active_request: Option<crate::choice::BattleRequest>,
+    /// The request exactly as Showdown would send it (JSON key order preserved).
+    pub active_request_json: Option<serde_json::Value>,
+    /// Team Preview picks (indices into `pokemon`), applied at battle start.
+    pub team_pick: Vec<usize>,
     /// Current choice
     /// JavaScript: choice: Choice
     pub choice: Choice,

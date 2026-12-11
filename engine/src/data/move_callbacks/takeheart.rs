@@ -28,7 +28,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (pokemon_pokemon.get_slot(), pokemon_pokemon.name.clone())
+        (pokemon_pokemon.to_string(), pokemon_pokemon.name.clone())
     };
 
     let _pokemon_mut = match battle.pokemon_at_mut(pokemon.0, pokemon.1) {
@@ -40,7 +40,7 @@ pub fn on_hit(
     let cure_success = cure_status_result.is_some();
 
     if let Some((status, removed_nightmare, _silent)) = cure_status_result {
-        let full_name = format!("{}: {}", pokemon_ident, pokemon_name);
+        let full_name = pokemon_ident.clone();
         battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
         if removed_nightmare {
             battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);

@@ -102,7 +102,7 @@ pub fn on_any_redirect_target(battle: &mut Battle, target_pos: Option<(usize, us
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add("-activate", &[holder_slot.into(), "ability: Storm Drain".into()]);
         }

@@ -197,7 +197,7 @@ pub fn hit_step_move_hit_loop(
                                     continue;
                                 }
                             };
-                            pokemon.get_slot()
+                            pokemon.to_string()
                         };
                         let target_str = {
                             let target_pokemon = match battle.pokemon_at(target.0, target.1) {
@@ -207,7 +207,7 @@ pub fn hit_step_move_hit_loop(
                                     continue;
                                 }
                             };
-                            target_pokemon.get_slot()
+                            target_pokemon.to_string()
                         };
                         battle.add_move(&["-anim", &pokemon_str, &active_move.name, &target_str]);
                     } else {
@@ -593,7 +593,7 @@ pub fn hit_step_move_hit_loop(
     if active_move.multi_hit.is_some() && active_move.smart_target.is_none() {
         if let Some(SpreadMoveTarget::Target(target_pos)) = targets.get(0) {
             if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                let target_ident = target_pokemon.to_string();
                 battle.add("-hitcount", &[
                     crate::battle::Arg::String(target_ident),
                     crate::battle::Arg::from((hit - 1).to_string()),

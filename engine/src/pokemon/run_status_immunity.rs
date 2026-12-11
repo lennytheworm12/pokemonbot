@@ -89,7 +89,7 @@ impl Pokemon {
                         Some(p) => p,
                         None => return false,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add("-immune", &[pokemon_ident.as_str().into()]);
             }
@@ -128,7 +128,7 @@ impl Pokemon {
                         Some(p) => p,
                         None => return false,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add("-immune", &[pokemon_ident.as_str().into()]);
             }

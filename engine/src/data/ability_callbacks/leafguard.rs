@@ -47,7 +47,7 @@ pub fn on_set_status(battle: &mut Battle, _status_id: &str, target_pos: (usize, 
                             let pos_letter = (b'a' + target.position as u8) as char;
                             format!("{}{}: {}", side_id, pos_letter, target.name)
                         } else {
-                            format!("{}: {}", side_id, target.name)
+                            target.to_string()
                         }
                     };
 
@@ -98,7 +98,7 @@ pub fn on_try_add_volatile(battle: &mut Battle, status_id: &str, target_pos: (us
                     let pos_letter = (b'a' + target.position as u8) as char;
                     format!("{}{}: {}", side_id, pos_letter, target.name)
                 } else {
-                    format!("{}: {}", side_id, target.name)
+                    target.to_string()
                 }
             };
 

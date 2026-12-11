@@ -247,7 +247,7 @@ impl Pokemon {
                                 Some(p) => p,
                                 None => return Some(false),
                             };
-                            pokemon.get_slot()
+                            pokemon.to_string()
                         };
                         battle.add("-immune", &[target_arg.into()]);
                     }
@@ -400,7 +400,7 @@ impl Pokemon {
                     Some(p) => p,
                     None => return Some(false),
                 };
-                pokemon_mut.volatiles.remove(&volatile_id);
+                pokemon_mut.volatiles.shift_remove(&volatile_id);
                 return Some(false);
             }
             _ => {

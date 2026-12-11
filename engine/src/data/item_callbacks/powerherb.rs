@@ -51,7 +51,7 @@ pub fn on_charge_move(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         if let Some(target) = target_pos {
@@ -60,7 +60,7 @@ pub fn on_charge_move(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
             battle.add_move(&["-anim", &pokemon_slot, &move_name, &target_slot]);
         } else {

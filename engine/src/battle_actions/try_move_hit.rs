@@ -125,7 +125,7 @@ pub fn try_move_hit(
                     Some(p) => p,
                     None => return DamageResult::Failed,
                 };
-                format!("p{}a: {}", pokemon_pos.0 + 1, pokemon.set.species)
+                pokemon.to_string()
             };
             battle.add("-fail", &[crate::battle::Arg::String(pokemon_ident)]);
             battle.attr_last_move(&["[still]"]);
@@ -209,7 +209,7 @@ pub fn try_move_hit(
                     Some(p) => p,
                     None => return DamageResult::Failed,
                 };
-                format!("p{}a: {}", pokemon_pos.0 + 1, pokemon.set.species)
+                pokemon.to_string()
             };
             battle.add("-fail", &[crate::battle::Arg::String(pokemon_ident)]);
             battle.attr_last_move(&["[still]"]);

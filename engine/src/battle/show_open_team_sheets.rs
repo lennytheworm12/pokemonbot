@@ -103,6 +103,7 @@ impl Battle {
                         dynamax_level: 0,
                         gigantamax: false, // Will be set below for Gen 8
                         tera_type: None, // Will be set below for Gen 9
+                        gender_raw: String::new(),
                     };
 
                     // JS: if (this.gen === 8) newSet.gigantamax = set.gigantamax;

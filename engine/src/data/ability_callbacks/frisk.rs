@@ -24,7 +24,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     // Get side index of the pokemon
@@ -60,7 +60,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 Some(p) => p,
                 None => continue,
             };
-            foe.get_slot()
+            foe.to_string()
         };
 
         // this.add('-item', target, target.getItem().name, '[from] ability: Frisk', `[of] ${pokemon}`);

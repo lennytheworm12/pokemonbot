@@ -65,7 +65,7 @@ pub fn on_emergency_exit(battle: &mut Battle, target_pos: Option<(usize, usize)>
     target_mut.switch_flag = Some(String::new()); // Generic switch (ability-triggered)
 
     // this.add('-activate', target, 'ability: Emergency Exit');
-    let target_slot = target_mut.get_slot();
+    let target_slot = target_mut.to_string();
     battle.add("-activate", &[
         Arg::String(target_slot),
         Arg::Str("ability: Emergency Exit"),

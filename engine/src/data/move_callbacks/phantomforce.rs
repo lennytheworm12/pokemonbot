@@ -52,7 +52,7 @@ pub fn on_try_move(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let attacker_arg = attacker_pokemon.get_slot();
+        let attacker_arg = attacker_pokemon.to_string();
 
         let move_data = battle.dex.moves().get_by_id(&move_id);
         let move_name = move_data

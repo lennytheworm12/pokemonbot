@@ -4,6 +4,7 @@ use crate::dex_data::SideID;
 
 /// JavaScript equivalent: { side: SideID, secret: string, shared: string }
 /// 3 fields in JavaScript
+#[derive(Clone, Debug)]
 pub struct SplitMessage {
     /// Side ID for side-specific content
     /// JavaScript: side: SideID

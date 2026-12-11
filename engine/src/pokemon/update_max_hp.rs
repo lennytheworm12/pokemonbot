@@ -66,7 +66,7 @@ impl Pokemon {
         // ✅ NOW IMPLEMENTED: battle.add('-heal') message
         if pokemon.hp > 0 {
             let health = pokemon.get_health();
-            let ident = pokemon.get_slot();
+            let ident = pokemon.to_string();
             battle.add("-heal", &[ident.into(), health.into(), "[silent]".into()]);
         }
     }

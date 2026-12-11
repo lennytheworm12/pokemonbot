@@ -727,6 +727,7 @@ impl Battle {
                         self.each_event("BeforeTurn", None, None);
                     }
                     FieldActionType::Start => {
+                        self.apply_team_picks();
                         // JS: for (const side of this.sides) { if (side.pokemonLeft) side.pokemonLeft = side.pokemon.length; this.add('teamsize', side.id, side.pokemon.length); }
                         for side_idx in 0..self.sides.len() {
                             let team_size = self.sides[side_idx].pokemon.len();
@@ -948,8 +949,17 @@ impl Battle {
                     }
                 }
             }
-            Action::Team(_) => {
-                // Team preview action handled elsewhere
+            Action::Team(team_action) => {
+                // JS: if (action.index === 0) side.pokemon = []; side.pokemon.push(action.pokemon);
+                //     action.pokemon.position = action.index;
+                // The reorder itself is applied in apply_team_picks (before 'start'), since our
+                // Pokemon are addressed by index into side.pokemon.
+                let side = &mut self.sides[team_action.side_index];
+                if team_action.priority == 0 {
+                    side.team_pick.clear();
+                }
+                side.team_pick.push(team_action.pokemon_index);
+                return;
             }
             Action::Pokemon(poke_action) => {
                 use crate::battle_queue::PokemonActionType;

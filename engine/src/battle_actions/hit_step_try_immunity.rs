@@ -64,7 +64,7 @@ pub fn hit_step_try_immunity(
                 if !has_powder_immunity {
                     battle.debug("natural powder immunity");
                     if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                        let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                        let target_ident = target_pokemon.to_string();
                         battle.add("-immune", &[
                             crate::battle::Arg::String(target_ident),
                         ]);
@@ -111,7 +111,7 @@ fn self_check_try_immunity(
     if matches!(try_immunity_result, EventResult::Boolean(false)) {
         // Event returned false
         if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-            let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+            let target_ident = target_pokemon.to_string();
             battle.add("-immune", &[
                 crate::battle::Arg::String(target_ident),
             ]);
@@ -176,7 +176,7 @@ fn self_check_try_immunity(
                     //     this.battle.add('-immune', target);
                     //     hitResults[i] = false;
                     if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                        let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                        let target_ident = target_pokemon.to_string();
                         battle.add("-immune", &[
                             crate::battle::Arg::String(target_ident),
                         ]);

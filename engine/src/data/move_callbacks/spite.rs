@@ -100,7 +100,7 @@ pub fn on_hit(
         let move_data = battle.dex.moves().get_by_id(&move_id);
         let move_name = move_data.map(|m| m.name.clone()).unwrap_or_default();
 
-        (target_pokemon.get_slot(), move_name)
+        (target_pokemon.to_string(), move_name)
     };
 
     battle.add(

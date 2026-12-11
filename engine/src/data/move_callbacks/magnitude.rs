@@ -90,7 +90,7 @@ pub fn on_use_move_message(
             None => return EventResult::Continue,
         };
 
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add(
         "-activate",

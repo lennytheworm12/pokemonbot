@@ -53,7 +53,7 @@ impl Battle {
                             let (def_side_idx, def_poke_idx) = defender;
                             if let Some(def_side) = self.sides.get(def_side_idx) {
                                 if let Some(def_pokemon) = def_side.pokemon.get(def_poke_idx) {
-                                    def_pokemon.get_slot()
+                                    def_pokemon.to_string()
                                 } else {
                                     String::from("")
                                 }
@@ -62,7 +62,7 @@ impl Battle {
                             }
                         };
 
-                        let attacker_ident = attacker_pokemon.get_slot();
+                        let attacker_ident = attacker_pokemon.to_string();
 
                         // JS: this.add('-activate', defender, this.effect.fullname);
                         self.add("-activate", &[defender_ident.as_str().into(), effect_name.as_str().into()]);
@@ -126,7 +126,7 @@ impl Battle {
                                 let (def_side_idx, def_poke_idx) = defender;
                                 if let Some(def_side) = self.sides.get(def_side_idx) {
                                     if let Some(def_pokemon) = def_side.pokemon.get(def_poke_idx) {
-                                        def_pokemon.get_slot()
+                                        def_pokemon.to_string()
                                     } else {
                                         String::from("")
                                     }
@@ -135,7 +135,7 @@ impl Battle {
                                 }
                             };
 
-                            let attacker_ident = attacker_pokemon.get_slot();
+                            let attacker_ident = attacker_pokemon.to_string();
 
                             // JS: this.add('-activate', defender, this.effect.fullname);
                             self.add("-activate", &[defender_ident.as_str().into(), effect_name.as_str().into()]);

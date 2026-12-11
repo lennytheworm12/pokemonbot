@@ -26,7 +26,7 @@ impl Battle {
         // Get the new target's string representation
         let new_target_str = if let Some(side) = self.sides.get(new_target.0) {
             if let Some(pokemon) = side.pokemon.get(new_target.1) {
-                format!("{}: {}", side.id_str(), pokemon.name)
+                pokemon.to_string()
             } else {
                 return;
             }

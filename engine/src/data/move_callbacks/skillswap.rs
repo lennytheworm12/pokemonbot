@@ -192,7 +192,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
 
     let target_arg = {
@@ -200,7 +200,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target_pokemon.get_slot()
+        target_pokemon.to_string()
     };
 
     if is_ally {

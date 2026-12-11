@@ -93,7 +93,7 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
                     .map(|a| a.name.clone())
                     .unwrap_or_else(|| old_ability.to_string());
 
-                (target.get_slot(), source.get_slot(), old_ability_name)
+                (target.to_string(), source.to_string(), old_ability_name)
             };
 
             battle.add("-activate", &[

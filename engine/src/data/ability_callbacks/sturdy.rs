@@ -37,7 +37,7 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), _source_pos: 
                 let pos_letter = (b'a' + target.position as u8) as char;
                 format!("{}{}: {}", side_id, pos_letter, target.name)
             } else {
-                format!("{}: {}", side_id, target.name)
+                target.to_string()
             }
         };
 
@@ -95,7 +95,7 @@ pub fn on_damage(battle: &mut Battle, damage: i32, target_pos: (usize, usize), _
                 let pos_letter = (b'a' + target.position as u8) as char;
                 format!("{}{}: {}", side_id, pos_letter, target.name)
             } else {
-                format!("{}: {}", side_id, target.name)
+                target.to_string()
             }
         };
 

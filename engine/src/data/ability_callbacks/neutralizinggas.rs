@@ -42,7 +42,7 @@ pub fn on_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventRe
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add("-ability", &[pokemon_slot.into(), "Neutralizing Gas".into()]);
 
@@ -77,7 +77,7 @@ pub fn on_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventRe
                     Some(p) => p,
                     None => continue,
                 };
-                target.get_slot()
+                target.to_string()
             };
             battle.add("-block", &[target_slot.into(), "item: Ability Shield".into()]);
             continue;
@@ -131,7 +131,7 @@ pub fn on_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventRe
                     Some(p) => p,
                     None => continue,
                 };
-                target.get_slot()
+                target.to_string()
             };
             battle.add("-end", &[target_slot.into(), "Slow Start".into(), "[silent]".into()]);
         }
@@ -233,7 +233,7 @@ pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add("-end", &[pokemon_slot.into(), "ability: Neutralizing Gas".into()]);
 

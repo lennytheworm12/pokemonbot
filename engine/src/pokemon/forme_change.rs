@@ -148,7 +148,7 @@ impl Pokemon {
                     None
                 };
 
-                let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].get_slot();
+                let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].to_string();
 
                 use crate::battle::Arg;
                 if let Some(ability_name) = source_name {
@@ -177,7 +177,7 @@ impl Pokemon {
                 }
             } else {
                 // No source, just add formechange
-                let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].get_slot();
+                let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].to_string();
 
                 use crate::battle::Arg;
                 let mut args = vec![
@@ -220,7 +220,7 @@ impl Pokemon {
             };
 
             // Add detailschange message
-            let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].get_slot();
+            let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].to_string();
             battle.add(
                 "-detailschange",
                 &[

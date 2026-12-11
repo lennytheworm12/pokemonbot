@@ -446,14 +446,14 @@ impl Pokemon {
                     Some(p) => p,
                     None => return false,
                 };
-                self_pokemon.get_slot()
+                self_pokemon.to_string()
             };
             let target_ident = {
                 let target_pokemon = match battle.pokemon_at(target_pos.0, target_pos.1) {
                     Some(p) => p,
                     None => return false,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             if let Some(effect) = effect_id {

@@ -69,8 +69,8 @@ pub fn on_start(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.volatiles.remove(&ID::from("torment"));
-            pokemon.get_slot()
+            pokemon.volatiles.shift_remove(&ID::from("torment"));
+            pokemon.to_string()
         };
 
         // this.add('-end', pokemon, 'Torment', '[silent]');
@@ -106,7 +106,7 @@ pub fn on_start(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (pokemon.get_slot(), pokemon.gigantamax)
+        (pokemon.to_string(), pokemon.gigantamax)
     };
 
     if gigantamax {
@@ -249,7 +249,7 @@ pub fn on_drag_out(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-block", &[Arg::String(pokemon_ident), Arg::Str("Dynamax")]);
@@ -303,7 +303,7 @@ pub fn on_end(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-end", &[Arg::String(pokemon_ident.clone()), Arg::Str("Dynamax")]);

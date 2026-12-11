@@ -23,7 +23,7 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
                 Some(p) => p,
                 None => return EventResult::Null,
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add(

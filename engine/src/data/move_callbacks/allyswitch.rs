@@ -118,7 +118,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-fail",
@@ -219,7 +219,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.volatiles.remove(&allyswitch_id);
+            pokemon.volatiles.shift_remove(&allyswitch_id);
             return EventResult::Boolean(false);
         }
 

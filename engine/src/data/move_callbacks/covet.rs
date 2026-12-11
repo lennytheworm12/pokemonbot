@@ -118,8 +118,8 @@ pub fn on_after_hit(
             .unwrap_or_else(|| your_item_id.to_string());
 
         (
-            source_pokemon.get_slot(),
-            target_pokemon.get_slot(),
+            source_pokemon.to_string(),
+            target_pokemon.to_string(),
             item_name,
         )
     };

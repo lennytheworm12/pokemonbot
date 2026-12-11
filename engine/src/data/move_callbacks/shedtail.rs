@@ -51,7 +51,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add("-fail", &[source_arg.into()]);
@@ -78,7 +78,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add("-fail", &[source_arg.into(), "move: Shed Tail".into()]);
@@ -104,7 +104,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add(

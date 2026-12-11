@@ -190,7 +190,7 @@ pub struct Pokemon {
     pub show_cure: Option<bool>,
     /// Volatile status conditions
     /// JavaScript: volatiles: { [id: string]: EffectState }
-    pub volatiles: HashMap<ID, SharedEffectState>,
+    pub volatiles: indexmap::IndexMap<ID, SharedEffectState>,
 
     // Battle state
     /// Has this Pokemon fainted?

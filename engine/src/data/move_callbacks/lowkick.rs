@@ -132,7 +132,7 @@ pub fn on_try_hit(
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-fail", &[pokemon_arg.into(), "Dynamax".into()]);
 

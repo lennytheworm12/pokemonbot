@@ -46,7 +46,7 @@ pub fn on_try(
                 None => return EventResult::Continue,
             };
 
-            (source_pokemon.get_slot(), active_move)
+            (source_pokemon.to_string(), active_move)
         };
 
         battle.add(

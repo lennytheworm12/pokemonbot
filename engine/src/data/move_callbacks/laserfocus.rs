@@ -48,7 +48,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         if is_silent_effect {
             battle.add(
@@ -84,7 +84,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-start", &[pokemon_arg.into(), "move: Laser Focus".into()]);
 
@@ -111,7 +111,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-end",

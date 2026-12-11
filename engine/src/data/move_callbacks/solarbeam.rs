@@ -78,7 +78,7 @@ pub fn on_try_move(
             Some(active_move) => active_move,
             None => return EventResult::Continue,
         };
-        (attacker_pokemon.get_slot(), active_move.borrow().name.clone())
+        (attacker_pokemon.to_string(), active_move.borrow().name.clone())
     };
 
     battle.add(
@@ -112,7 +112,7 @@ pub fn on_try_move(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                defender_pokemon.get_slot()
+                defender_pokemon.to_string()
             };
 
             battle.add(

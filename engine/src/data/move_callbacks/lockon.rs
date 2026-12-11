@@ -62,7 +62,7 @@ pub fn on_hit(
             None => return EventResult::Continue,
         };
 
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     let target_arg = {
         let pokemon = match battle.pokemon_at(target.0, target.1) {
@@ -71,7 +71,7 @@ pub fn on_hit(
             None => return EventResult::Continue,
         };
 
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add(
         "-activate",

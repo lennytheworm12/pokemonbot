@@ -42,7 +42,7 @@ pub fn on_start(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     // Check if sourceEffect is an ability or move
@@ -64,7 +64,7 @@ pub fn on_start(
         // Get source Pokemon ident
         let source_ident = battle.active_pokemon
             .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-            .map(|p| p.get_slot())
+            .map(|p| p.to_string())
             .unwrap_or_else(|| String::new());
 
         battle.add(
@@ -206,7 +206,7 @@ pub fn on_before_move(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("cant", &[Arg::String(pokemon_ident), Arg::Str("slp")]);

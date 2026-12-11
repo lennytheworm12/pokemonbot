@@ -72,7 +72,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         // this.add('-singleturn', target, 'move: Protect');
@@ -156,7 +156,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         // if (move.smartTarget) {

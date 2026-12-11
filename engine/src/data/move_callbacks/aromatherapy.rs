@@ -40,7 +40,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
     battle.add(
         "-activate",
@@ -90,7 +90,7 @@ pub fn on_hit(
                         Some(p) => p,
                         None => continue,
                     };
-                    ally.get_slot()
+                    ally.to_string()
                 };
                 battle.add(
                     "-immune",
@@ -111,7 +111,7 @@ pub fn on_hit(
                         Some(p) => p,
                         None => continue,
                     };
-                    ally.get_slot()
+                    ally.to_string()
                 };
                 battle.add(
                     "-immune",
@@ -149,7 +149,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => continue,
             };
-            (ally.get_slot(), ally.name.clone())
+            (ally.to_string(), ally.name.clone())
         };
 
         let _ally_mut = match battle.pokemon_at_mut(ally_pos.0, ally_pos.1) {
@@ -158,7 +158,7 @@ pub fn on_hit(
         };
 
         if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, ally_pos, false) {
-            let full_name = format!("{}: {}", ally_ident, ally_name);
+            let full_name = ally_ident.clone();
             battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
             if removed_nightmare {
                 battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);

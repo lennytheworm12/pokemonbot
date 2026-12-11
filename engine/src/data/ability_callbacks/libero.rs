@@ -89,7 +89,7 @@ pub fn on_prepare_hit(battle: &mut Battle, source_pos: Option<(usize, usize)>, _
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source.get_slot()
+        source.to_string()
     };
 
     // this.add('-start', source, 'typechange', type, '[from] ability: Libero');

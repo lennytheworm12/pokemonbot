@@ -137,7 +137,7 @@ impl Battle {
                     // Get source pokemon identifier for message
                     let source_ident = if let Some(pos) = source_pos {
                         if let Some(pokemon) = self.pokemon_at(pos.0, pos.1) {
-                            pokemon.get_slot()
+                            pokemon.to_string()
                         } else {
                             String::new()
                         }

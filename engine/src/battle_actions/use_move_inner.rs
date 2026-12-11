@@ -522,14 +522,18 @@ pub fn use_move_inner(
 
     // if (sourceEffect) attrs += `|[from] ${sourceEffect.fullname}`;
     if let Some(ref se) = source_effect {
-        // Get the fullname of the source effect
-        if let Some(effect_move) = battle.dex.moves().get(se.as_str()) {
-            attrs.push_str(&format!("|[from] {}", effect_move.name));
-        } else if let Some(effect_item) = battle.dex.items().get(se.as_str()) {
-            attrs.push_str(&format!("|[from] item: {}", effect_item.name));
-        } else if let Some(effect_ability) = battle.dex.abilities().get(se.as_str()) {
-            attrs.push_str(&format!("|[from] ability: {}", effect_ability.name));
-        }
+        let full = if se.as_str() == "pursuit" {
+            "Pursuit".to_string()
+        } else if let Some(m) = battle.dex.moves().get(se.as_str()) {
+            format!("move: {}", m.name)
+        } else if let Some(i) = battle.dex.items().get(se.as_str()) {
+            format!("item: {}", i.name)
+        } else if let Some(a) = battle.dex.abilities().get(se.as_str()) {
+            format!("ability: {}", a.name)
+        } else {
+            battle.condition_name(se.as_str())
+        };
+        attrs.push_str(&format!("|[from] {}", full));
     }
 
     // if (zMove && move.isZ === true) {
@@ -542,12 +546,9 @@ pub fn use_move_inner(
     }
 
     // this.battle.addMove('move', pokemon, movename, `${target}${attrs}`);
-    let target_str = if let Some(tp) = target_pos {
-        format!("{}a", tp.0 + 1) // Simple target format, might need adjustment
-    } else {
-        String::new()
-    };
-    battle.add_move(&["move", &format!("{}a", pokemon_pos.0 + 1), &movename, &format!("{}{}", target_str, attrs)]);
+    let target_str = if let Some(tp) = target_pos { battle.ident(tp) } else { "undefined".to_string() };
+    let user_str = battle.ident(pokemon_pos);
+    battle.add_move(&["move", &user_str, &movename, &format!("{}{}", target_str, attrs)]);
 
     // if (zMove) this.runZPower(move, pokemon);
     if z_move.is_some() {
@@ -612,7 +613,7 @@ pub fn use_move_inner(
                                 if !boosts_array.is_empty() {
                                     battle.boost(&boosts_array, pokemon_pos, Some(pokemon_pos), Some(zpower_id.as_str()), false, false);
                                 }
-                                let pokemon_id = format!("p{}a", pokemon_pos.0 + 1);
+                                let pokemon_id = battle.ident(pokemon_pos);
                                 battle.add("-clearnegativeboost", &[Arg::String(pokemon_id), Arg::Str("[zeffect]")]);
                             }
                             "redirect" => {
@@ -656,7 +657,7 @@ pub fn use_move_inner(
     if target_pos.is_none() {
         battle.attr_last_move(&["[notarget]"]);
         let fail_msg = if battle.gen >= 5 { "-fail" } else { "-notarget" };
-        let pokemon_id = format!("p{}a", pokemon_pos.0 + 1);
+        let pokemon_id = battle.ident(pokemon_pos);
         battle.add(fail_msg, &[Arg::String(pokemon_id)]);
         return false;
     }
@@ -900,7 +901,7 @@ pub fn use_move_inner(
         if targets.is_empty() {
             battle.attr_last_move(&["[notarget]"]);
             let fail_msg = if battle.gen >= 5 { "-fail" } else { "-notarget" };
-            let pokemon_id = format!("p{}a", pokemon_pos.0 + 1);
+            let pokemon_id = battle.ident(pokemon_pos);
             battle.add(fail_msg, &[Arg::String(pokemon_id)]);
             return false;
         }

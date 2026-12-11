@@ -49,8 +49,8 @@ pub fn on_hit(
                 .unwrap_or_else(|| item_id.to_string());
 
             (
-                target_pokemon.get_slot(),
-                source_pokemon.get_slot(),
+                target_pokemon.to_string(),
+                source_pokemon.to_string(),
                 item_name,
             )
         };
@@ -71,7 +71,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(

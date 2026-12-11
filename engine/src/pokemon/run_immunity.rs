@@ -157,7 +157,7 @@ impl Pokemon {
                     Some(p) => p,
                     None => return false,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add("-immune", &[pokemon_ident.as_str().into(), "[from] ability: Levitate".into()]);
         } else {
@@ -166,7 +166,7 @@ impl Pokemon {
                     Some(p) => p,
                     None => return false,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add("-immune", &[pokemon_ident.as_str().into()]);
         }

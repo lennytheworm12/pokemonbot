@@ -59,7 +59,7 @@ pub fn on_try_move(
             .map(|m| m.name.clone())
             .unwrap_or_else(|| move_id.to_string());
 
-        (attacker.get_slot(), move_name)
+        (attacker.to_string(), move_name)
     };
 
     battle.add(

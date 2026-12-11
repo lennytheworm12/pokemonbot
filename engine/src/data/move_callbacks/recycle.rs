@@ -57,7 +57,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let pokemon_arg = pokemon_pokemon.get_slot();
+        let pokemon_arg = pokemon_pokemon.to_string();
 
         let item_data = match battle.dex.items().get_by_id(&item) {
             Some(i) => i,

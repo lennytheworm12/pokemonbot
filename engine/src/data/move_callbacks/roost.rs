@@ -77,7 +77,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add(

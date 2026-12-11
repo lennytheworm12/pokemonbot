@@ -28,7 +28,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            poke.get_slot()
+            poke.to_string()
         };
         battle.add(
             "-start",
@@ -85,7 +85,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            poke.get_slot()
+            poke.to_string()
         };
         battle.add(
             "-activate",

@@ -57,7 +57,7 @@ pub fn on_damage(battle: &mut Battle, _damage: i32, target_pos: (usize, usize), 
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     battle.add("-activate", &[

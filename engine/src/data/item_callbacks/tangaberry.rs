@@ -76,7 +76,7 @@ pub fn on_source_modify_damage(battle: &mut Battle, _damage: i32, _source_pos: (
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
         battle.add("-enditem", &[target_ident.as_str().into(), "Tanga Berry".into(), "[weaken]".into()]);
 

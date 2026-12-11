@@ -99,7 +99,7 @@ pub fn on_hit(
 
                 (
                     crate::battle::Arg::Str(foe_side_id),
-                    source_pokemon.get_slot(),
+                    source_pokemon.to_string(),
                     condition_name,
                 )
             };
@@ -146,7 +146,7 @@ pub fn on_hit(
 
                 (
                     crate::battle::Arg::Str(source_side_id),
-                    source_pokemon.get_slot(),
+                    source_pokemon.to_string(),
                     condition_name,
                 )
             };
@@ -259,7 +259,7 @@ pub mod self_callbacks {
 
                     (
                         crate::battle::Arg::Str(foe_side_id),
-                        source_pokemon.get_slot(),
+                        source_pokemon.to_string(),
                         condition_name,
                     )
                 };
@@ -298,7 +298,7 @@ pub mod self_callbacks {
 
                     (
                         crate::battle::Arg::Str(source_side_id),
-                        source_pokemon.get_slot(),
+                        source_pokemon.to_string(),
                         condition_name,
                     )
                 };

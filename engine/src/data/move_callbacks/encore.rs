@@ -125,7 +125,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add("-start", &[target_ident.as_str().into(), "Encore".into()]);
@@ -232,7 +232,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add("-end", &[target_ident.as_str().into(), "Encore".into()]);

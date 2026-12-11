@@ -178,7 +178,7 @@ pub fn hit_step_accuracy(
                     // hitResults[i] = false;
                     // continue;
                     if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                        let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                        let target_ident = target_pokemon.to_string();
                         battle.add("-immune", &[
                             crate::battle::Arg::String(target_ident),
                             crate::battle::Arg::Str("[ohko]"),
@@ -354,9 +354,9 @@ pub fn hit_step_accuracy(
                 }
 
                 if let Some(attacker_pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                    let attacker_ident = format!("p{}a: {}", pokemon_pos.0 + 1, attacker_pokemon.set.species);
+                    let attacker_ident = attacker_pokemon.to_string();
                     if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                        let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                        let target_ident = target_pokemon.to_string();
                         battle.add("-miss", &[
                             crate::battle::Arg::String(attacker_ident),
                             crate::battle::Arg::String(target_ident),

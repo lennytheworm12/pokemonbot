@@ -54,7 +54,7 @@ pub fn on_stall_move(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon_mut.volatiles.remove(&ID::from("stall"));
+        pokemon_mut.volatiles.shift_remove(&ID::from("stall"));
     }
 
     EventResult::Boolean(success)

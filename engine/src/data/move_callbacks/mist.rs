@@ -93,7 +93,7 @@ pub mod condition {
                             Some(p) => p,
                             None => return EventResult::Continue,
                         };
-                        target_pokemon.get_slot()
+                        target_pokemon.to_string()
                     };
 
                     battle.add("-activate", &[target_arg.into(), "move: Mist".into()]);

@@ -79,3 +79,45 @@ write('compoundwordnames', D('aliases').CompoundWordNames);
 write('formats', require(path.join(SIM, 'config/formats')).Formats.map(f => clean(f, true, null, '')));
 // gen8-past.json (species ids that are Past in gen 8) is kept from the original port: Gen 9 never reads it.
 console.log('wrote', OUT);
+
+// Resolved rule tables for every Gen 9 format, in Showdown's own order, plus what each format's
+// onBegin handlers print and switch on. Captured by starting a real battle in that format.
+{
+  const sim = require(path.join(SIM, 'sim'));
+  const {Battle, Dex, Teams} = sim;
+  const {TeamGenerators} = require('@pkmn/randoms');
+  Teams.setGeneratorFactory(TeamGenerators);
+  const team = Teams.pack(Teams.import(`Pikachu\nAbility: Static\n- Thunderbolt\n\nEevee\nAbility: Run Away\n- Tackle\n`));
+  const out = {};
+  for (const f of Dex.formats.all()) {
+    if (f.mod !== 'gen9' || f.effectType !== 'Format') continue;
+    let rt;
+    try { rt = Dex.formats.getRuleTable(f); } catch { continue; }
+    const entry = {
+      id: f.id, name: f.name, gameType: f.gameType || 'singles', team: f.team || null,
+      rules: [...rt.entries()],
+      minTeamSize: rt.minTeamSize, maxTeamSize: rt.maxTeamSize, pickedTeamSize: rt.pickedTeamSize ?? null,
+      maxMoveCount: rt.maxMoveCount, minLevel: rt.minLevel, maxLevel: rt.maxLevel, defaultLevel: rt.defaultLevel,
+      adjustLevel: rt.adjustLevel ?? null, adjustLevelDown: rt.adjustLevelDown ?? null, evLimit: rt.evLimit ?? null,
+      begin: null,
+    };
+    if (entry.gameType === 'singles') {
+      try {
+        const b = new Battle({formatid: f.id, seed: 'sodium,' + '0'.repeat(32)});
+        const t = f.team ? undefined : team;
+        b.setPlayer('p1', {name: 'p1', team: t});
+        b.setPlayer('p2', {name: 'p2', team: t});
+        const log = b.log.filter(l => !l.startsWith('|t:|'));
+        const i = log.findIndex(l => l.startsWith('|tier|'));
+        const begin = [];
+        for (let j = i + 1; j < log.length && /^\|(rule|raw|rated)\|/.test(log[j]); j++) begin.push(log[j]);
+        entry.begin = begin;
+        entry.reportPercentages = !!b.reportPercentages;
+        entry.reportExactHP = !!b.reportExactHP;
+        entry.supportCancel = !!b.supportCancel;
+      } catch (e) { entry.beginError = String(e.message); }
+    }
+    out[f.id] = entry;
+  }
+  write('format_rules', out);
+}

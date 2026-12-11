@@ -71,7 +71,7 @@ pub fn damage_callback(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-zbroken", &[target_ident.as_str().into()]);
 

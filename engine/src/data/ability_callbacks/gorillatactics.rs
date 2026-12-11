@@ -72,7 +72,7 @@ pub fn on_before_move(battle: &mut Battle, pokemon_pos: (usize, usize), _target_
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
 
             battle.add_move(&["move", &pokemon_id, &move_name]);

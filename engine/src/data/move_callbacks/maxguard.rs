@@ -75,7 +75,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-singleturn", &[target_arg.into(), "Max Guard".into()]);
 
@@ -174,7 +174,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
 
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add("-activate", &[target_arg.into(), "move: Max Guard".into()]);
         }

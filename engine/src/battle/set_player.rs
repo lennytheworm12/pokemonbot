@@ -85,6 +85,25 @@ impl Battle {
             }
             self.sides[slot_num] = side;
 
+            // JS (Pokemon constructor): this.gender = genders[set.gender] || this.species.gender ||
+            // this.battle.sample(['M', 'F']); if (this.gender === 'N') this.gender = '';
+            for poke_idx in 0..self.sides[slot_num].pokemon.len() {
+                let (raw, species_gender) = {
+                    let p = &self.sides[slot_num].pokemon[poke_idx];
+                    let sg = self.dex.species().get_by_id(&p.species_id).and_then(|s| s.gender.clone()).unwrap_or_default();
+                    (p.set.gender_raw.clone(), sg)
+                };
+                let g = if matches!(raw.as_str(), "M" | "F" | "N") {
+                    raw
+                } else if !species_gender.is_empty() {
+                    species_gender
+                } else if self.random(2) == 0 { "M".to_string() } else { "F".to_string() };
+                let p = &mut self.sides[slot_num].pokemon[poke_idx];
+                p.gender = crate::dex_data::Gender::parse(&g);
+                p.set.gender = p.gender;
+                p.details = p.get_updated_details();
+            }
+
             // Update PP values using Dex
             // These updates need Pokemon objects to exist, so they happen after Side::new()
             let pokemon_count = self.sides[slot_num].pokemon.len();

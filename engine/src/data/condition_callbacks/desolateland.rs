@@ -42,7 +42,7 @@ pub fn on_try_move(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         let move_name = active_move_ref.name.clone();
@@ -142,7 +142,7 @@ pub fn on_field_start(
     // Get source Pokemon ident
     let source_ident = battle.field.weather_state.borrow().source
         .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-        .map(|p| p.get_slot())
+        .map(|p| p.to_string())
         .unwrap_or_else(|| String::new());
 
     battle.add(

@@ -68,7 +68,7 @@ pub fn on_after_set_status(battle: &mut Battle, _status: Option<&str>, target_po
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     battle.add("-activate", &[

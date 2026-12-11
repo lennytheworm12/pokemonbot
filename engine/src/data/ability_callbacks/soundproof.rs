@@ -22,7 +22,7 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
                         Some(p) => p,
                         None => return EventResult::Null,
                     };
-                    target.get_slot()
+                    target.to_string()
                 };
 
                 battle.add(
@@ -55,7 +55,7 @@ pub fn on_ally_try_hit_side(battle: &mut Battle, holder_pos: Option<(usize, usiz
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    holder.get_slot()
+                    holder.to_string()
                 };
 
                 battle.add(

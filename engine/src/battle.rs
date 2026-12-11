@@ -189,6 +189,7 @@ mod run_custom_event_handlers;
 mod use_move;
 mod hp_fraction;
 mod make_effect;
+mod log_helpers;
 
 // Re-export types from submodules
 pub use split_message::SplitMessage;

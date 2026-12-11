@@ -16,7 +16,7 @@ impl Side {
     pub fn remove_slot_condition(&mut self, slot: usize, id: &ID) -> bool {
         self.slot_conditions
             .get_mut(slot)
-            .map(|conds| conds.remove(id).is_some())
+            .map(|conds| conds.shift_remove(id).is_some())
             .unwrap_or(false)
     }
 }

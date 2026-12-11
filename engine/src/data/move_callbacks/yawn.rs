@@ -72,7 +72,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            (target_pokemon.get_slot(), source_pokemon.get_slot())
+            (target_pokemon.to_string(), source_pokemon.to_string())
         };
 
         battle.add(
@@ -107,14 +107,14 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            debug_elog!("[YAWN_END] Target {} current status={:?}", target_pokemon.get_slot(), target_pokemon.status.as_str());
+            debug_elog!("[YAWN_END] Target {} current status={:?}", target_pokemon.to_string(), target_pokemon.status.as_str());
 
             // Get the source from the yawn volatile's effectState (this.effectState.source)
             let source = target_pokemon.volatiles.get(&ID::from("yawn"))
                 .and_then(|effect_state| effect_state.borrow().source);
             debug_elog!("[YAWN_END] effectState.source={:?}", source);
 
-            (target_pokemon.get_slot(), source)
+            (target_pokemon.to_string(), source)
         };
 
         // this.add('-end', target, 'move: Yawn', '[silent]');

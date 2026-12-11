@@ -176,7 +176,7 @@ pub fn on_set_status(battle: &mut Battle, _status_id: &str, target_pos: (usize, 
                 Some(p) => p,
                 None => return EventResult::Boolean(false),
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add("-immune", &[
@@ -222,7 +222,7 @@ pub fn on_try_add_volatile(battle: &mut Battle, status_id: &str, target_pos: (us
             Some(p) => p,
             None => return EventResult::Null,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     battle.add("-immune", &[

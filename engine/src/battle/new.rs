@@ -18,7 +18,15 @@ impl Battle {
         let format_id_str = options.format_id.as_str().to_string();
 
         // Determine game settings from format
-        let game_type = options.game_type.unwrap_or(GameType::Singles);
+        let game_type = options.game_type.unwrap_or_else(|| {
+            match crate::data::format_rules::get(&format_id_str).map(|f| f.game_type.as_str()) {
+                Some("doubles") => GameType::Doubles,
+                Some("triples") => GameType::Triples,
+                Some("multi") => GameType::Multi,
+                Some("freeforall") => GameType::FreeForAll,
+                _ => GameType::Singles,
+            }
+        });
         let gen = 9; // Default to latest gen
         let active_per_half = match game_type {
             GameType::Triples => 3,
@@ -37,7 +45,10 @@ impl Battle {
 
         // Load rule_table from format
         // JavaScript: this.ruleTable = this.dex.formats.getRuleTable(this.format);
-        let rule_table = if let Some(format_def) = get_format(&ID::new(&format_id_str)) {
+        let exported = crate::data::format_rules::get(&format_id_str);
+        let rule_table = if let Some(fr) = exported {
+            Some(fr.rule_table())
+        } else if let Some(format_def) = get_format(&ID::new(&format_id_str)) {
             // Create a Format from the FormatDef
             let format = Format::from_def(format_def);
             // Create DexFormats and get the rule table
@@ -50,7 +61,7 @@ impl Battle {
         let mut battle = Self {
             id: ID::new("battle-sim"),
             format_id: options.format_id,
-            format_name: options.format_name.unwrap_or_else(|| format_id_str.clone()),
+            format_name: options.format_name.unwrap_or_else(|| exported.map(|f| f.name.clone()).unwrap_or_else(|| format_id_str.clone())),
             format: None, // Will be set later if needed
             format_data: crate::event_system::SharedEffectState::with_id(crate::dex_data::ID::default()),
             game_type,
@@ -67,8 +78,8 @@ impl Battle {
             log: Vec::new(),
             input_log: Vec::new(),
             message_log: Vec::new(),
-            report_exact_hp: false,
-            report_percentages: false,
+            report_exact_hp: exported.map_or(false, |f| f.report_exact_hp),
+            report_percentages: exported.map_or(false, |f| f.report_percentages),
             request_state: BattleRequestState::None,
             sent_requests: false, // JavaScript: sentRequests defaults to false
             turn: 0,
@@ -98,7 +109,7 @@ impl Battle {
             debug_mode: options.debug,
             rated: options.rated,
             strict_choices: options.strict_choices,
-            support_cancel: false, // JavaScript default: supportCancel defaults to false
+            support_cancel: exported.map_or(false, |f| f.support_cancel),
             force_random_chance: if options.debug {
                 options.force_random_chance
             } else {

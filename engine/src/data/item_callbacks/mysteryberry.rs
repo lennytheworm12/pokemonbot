@@ -140,7 +140,7 @@ pub fn on_eat(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
         match move_slot_idx {
             Some(idx) if idx < pokemon.move_slots.len() => {
                 let move_name = pokemon.move_slots[idx].move_name.clone();
-                let ident = pokemon.get_slot();
+                let ident = pokemon.to_string();
                 debug_elog!("[MYSTERYBERRY] Will restore PP for move {} at index {}", move_name, idx);
                 (idx, move_name, ident)
             },

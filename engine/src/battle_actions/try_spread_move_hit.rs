@@ -241,7 +241,7 @@ pub fn try_spread_move_hit(
         if is_explicit_false {
             // JS: this.battle.add('-fail', pokemon);
             let pokemon_ident = if let Some(p) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                format!("p{}a: {}", pokemon_pos.0 + 1, p.set.species)
+                p.to_string()
             } else {
                 "p1a: Unknown".to_string()
             };

@@ -36,7 +36,7 @@ pub fn on_try(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         let move_id = match &battle.active_move {
@@ -104,7 +104,7 @@ pub mod condition {
 
             let is_immune = is_ground_immune || is_gengar_mega;
 
-            (is_immune, target_pokemon.get_slot())
+            (is_immune, target_pokemon.to_string())
         };
 
         if is_immune {
@@ -205,7 +205,7 @@ pub mod condition {
                 .map(|s| s.name.clone());
             let is_gengar_mega = species_name.as_deref() == Some("Gengar-Mega");
 
-            (is_gengar_mega, pokemon_ref.get_slot())
+            (is_gengar_mega, pokemon_ref.to_string())
         };
 
         if is_gengar_mega {
@@ -241,7 +241,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(

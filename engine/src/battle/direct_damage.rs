@@ -211,7 +211,7 @@ impl Battle {
                                 .get_mut(foe_side_idx)
                                 .and_then(|s| s.pokemon.get_mut(foe_poke_idx))
                             {
-                                foe_pokemon.volatiles.remove(&substitute_id);
+                                foe_pokemon.volatiles.shift_remove(&substitute_id);
                                 // JavaScript: pokemon.subFainted = true (boolean | null type)
                                 foe_pokemon.sub_fainted = Some(true);
                             }
@@ -222,7 +222,7 @@ impl Battle {
                                 .get(foe_side_idx)
                                 .and_then(|s| s.pokemon.get(foe_poke_idx))
                             {
-                                foe_pokemon.get_slot()
+                                foe_pokemon.to_string()
                             } else {
                                 String::new()
                             };
@@ -277,7 +277,7 @@ impl Battle {
             // Get target identifier and health string
             let (target_str, health_str) = if let Some(side) = self.sides.get(side_idx) {
                 if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                    (pokemon.get_slot(), format!("{}/{}", pokemon.hp, pokemon.maxhp))
+                    (pokemon.to_string(), format!("{}/{}", pokemon.hp, pokemon.maxhp))
                 } else {
                     return actual_damage;
                 }

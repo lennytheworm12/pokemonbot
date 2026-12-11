@@ -45,7 +45,7 @@ pub fn on_hit(
             None => return EventResult::Continue,
         };
 
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add(
         "-start",

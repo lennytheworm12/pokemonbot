@@ -233,7 +233,7 @@ pub fn on_end_with_data(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-end", &[

@@ -27,7 +27,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-start",
@@ -153,7 +153,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
 
             let move_arg = crate::battle::Arg::Str(move_id_obj.as_str());

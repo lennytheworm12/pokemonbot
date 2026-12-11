@@ -111,7 +111,7 @@ pub fn on_ally_after_use_item(battle: &mut Battle, _item_id: Option<&str>, pokem
             .map(|item| item.name.clone())
             .unwrap_or_else(|| my_item.to_string());
 
-        (source.get_slot(), pokemon.get_slot(), item_name)
+        (source.to_string(), pokemon.to_string(), item_name)
     };
 
     // this.add('-activate', source, 'ability: Symbiosis', myItem, `[of] ${pokemon}`);

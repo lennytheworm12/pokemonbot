@@ -49,7 +49,7 @@ pub fn on_after_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (pokemon_ref.hp, pokemon_ref.get_slot(), pokemon_ref.side_index)
+        (pokemon_ref.hp, pokemon_ref.to_string(), pokemon_ref.side_index)
     };
 
     if pokemon_hp > 0 {
@@ -114,7 +114,7 @@ pub fn on_after_hit(
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon_ref.get_slot()
+                    pokemon_ref.to_string()
                 };
 
                 battle.add(
@@ -202,7 +202,7 @@ pub fn on_after_sub_damage(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (pokemon_ref.hp, pokemon_ref.get_slot(), pokemon_ref.side_index)
+        (pokemon_ref.hp, pokemon_ref.to_string(), pokemon_ref.side_index)
     };
 
     if pokemon_hp > 0 {
@@ -267,7 +267,7 @@ pub fn on_after_sub_damage(
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon_ref.get_slot()
+                    pokemon_ref.to_string()
                 };
 
                 battle.add(

@@ -66,7 +66,7 @@ pub fn on_hit_field(
                         Some(p) => p,
                         None => continue,
                     };
-                    src_pokemon.get_slot()
+                    src_pokemon.to_string()
                 } else {
                     continue;
                 };
@@ -75,7 +75,7 @@ pub fn on_hit_field(
                     Some(p) => p,
                     None => continue,
                 };
-                let pokemon_arg = pokemon_pokemon.get_slot();
+                let pokemon_arg = pokemon_pokemon.to_string();
                 (source_arg, pokemon_arg)
             };
 
@@ -121,7 +121,7 @@ pub fn on_hit_field(
                             Some(p) => p,
                             None => continue,
                         };
-                        pokemon_pokemon.get_slot()
+                        pokemon_pokemon.to_string()
                     };
 
                     battle.add(
@@ -170,7 +170,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add("-start", &[target_arg.into(), "perish0".into()]);
@@ -209,7 +209,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_pokemon.get_slot()
+            pokemon_pokemon.to_string()
         };
 
         battle.add(

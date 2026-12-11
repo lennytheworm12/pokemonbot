@@ -79,7 +79,7 @@ pub fn on_residual(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos
             .map(|item| item.name.clone())
             .unwrap_or_else(|| last_item_id.to_string());
 
-        (pokemon.get_slot(), item_name)
+        (pokemon.to_string(), item_name)
     };
 
     // this.add('-item', pokemon, pokemon.getItem(), '[from] ability: Harvest');

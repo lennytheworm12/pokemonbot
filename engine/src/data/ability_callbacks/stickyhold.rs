@@ -56,7 +56,7 @@ pub fn on_take_item(battle: &mut Battle, _item_id: Option<&str>, pokemon_pos: (u
                 let pos_letter = (b'a' + pokemon.position as u8) as char;
                 format!("{}{}: {}", side_id, pos_letter, pokemon.name)
             } else {
-                format!("{}: {}", side_id, pokemon.name)
+                pokemon.to_string()
             }
         };
 

@@ -43,7 +43,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add("-fail", &[source_arg.into()]);
@@ -107,7 +107,7 @@ pub mod condition {
                 target_pokemon.maxhp,
                 !target_pokemon.status.is_empty(),
                 target_pokemon.side_index,
-                target_pokemon.get_slot(),
+                target_pokemon.to_string(),
                 target_pokemon.position,  // Slot position (0 for singles), not party index
             )
         };

@@ -42,7 +42,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add(
@@ -73,7 +73,7 @@ pub fn on_try_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            source_pokemon.get_slot()
+            source_pokemon.to_string()
         };
 
         battle.add(
@@ -151,7 +151,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         if is_shedtail {
@@ -312,7 +312,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    source_pokemon.get_slot()
+                    source_pokemon.to_string()
                 };
 
                 battle.add("-fail", &[crate::battle::Arg::from(source_slot)]);
@@ -372,7 +372,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
 
             battle.add(
@@ -437,7 +437,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(

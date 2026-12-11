@@ -27,7 +27,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add("-singleturn", &[target_arg.into(), "Powder".into()]);
@@ -67,7 +67,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon_pokemon.get_slot()
+                pokemon_pokemon.to_string()
             };
 
             battle.add("-activate", &[pokemon_arg.into(), "move: Powder".into()]);

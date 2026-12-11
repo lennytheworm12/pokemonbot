@@ -199,7 +199,7 @@ impl Pokemon {
                         Some(p) => p,
                         None => return old_ability_id,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
 
                 if let Some(src_pos) = source_pos {
@@ -208,7 +208,7 @@ impl Pokemon {
                             Some(p) => p,
                             None => return old_ability_id,
                         };
-                        source.get_slot()
+                        source.to_string()
                     };
 
                     battle.add("-ability", &[

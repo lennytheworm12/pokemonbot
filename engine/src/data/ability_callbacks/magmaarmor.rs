@@ -20,7 +20,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (pokemon.status == "frz".into(), pokemon.get_slot(), pokemon.name.clone())
+        (pokemon.status == "frz".into(), pokemon.to_string(), pokemon.name.clone())
     };
 
     if is_frozen {
@@ -34,7 +34,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
 
         // pokemon.cureStatus()
         if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, pokemon_pos, false) {
-            let full_name = format!("{}: {}", pokemon_ident, pokemon_name);
+            let full_name = pokemon_ident.clone();
             battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
             if removed_nightmare {
                 battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);

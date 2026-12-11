@@ -45,7 +45,7 @@ pub fn on_start(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-activate", &[Arg::String(target_ident), Arg::Str("trapped")]);

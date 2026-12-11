@@ -146,7 +146,7 @@ impl Battle {
 
             if !success {
                 // Remove the condition we just added
-                self.sides[side_idx].side_conditions.remove(&condition_id);
+                self.sides[side_idx].side_conditions.shift_remove(&condition_id);
                 return false;
             }
         }

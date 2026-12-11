@@ -45,7 +45,7 @@ pub fn on_fractional_priority(
     if !is_status && battle.random_chance(3.0, 10) {
         // this.add("-activate", pokemon, "ability: Quick Draw");
         if let Some(pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            let pokemon_ident = pokemon.get_slot();
+            let pokemon_ident = pokemon.to_string();
             battle.add("-activate", &[pokemon_ident.as_str().into(), "ability: Quick Draw".into()]);
         }
         // return 0.1;

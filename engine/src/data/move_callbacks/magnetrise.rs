@@ -63,7 +63,7 @@ pub fn on_try(
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         let move_id = match &battle.active_move {
             Some(active_move) => active_move.borrow().id.clone(),
@@ -106,7 +106,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-start", &[target_arg.into(), "Magnet Rise".into()]);
 
@@ -154,7 +154,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-end", &[target_arg.into(), "Magnet Rise".into()]);
 

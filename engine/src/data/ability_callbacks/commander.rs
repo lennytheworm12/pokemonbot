@@ -197,7 +197,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            (pokemon.get_slot(), ally.get_slot())
+            (pokemon.to_string(), ally.to_string())
         };
 
         battle.add("-activate", &[

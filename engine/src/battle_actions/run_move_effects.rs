@@ -238,7 +238,7 @@ pub fn run_move_effects<'a>(
                         //     this.battle.attrLastMove('[still]');
                         let target_ident = {
                             let pokemon = battle.pokemon_at(target_pos.0, target_pos.1).unwrap();
-                            format!("p{}a: {}", target_pos.0 + 1, pokemon.set.species)
+                            pokemon.to_string()
                         };
                         battle.add("|-fail|", &[
                             crate::battle::Arg::String(target_ident),
@@ -277,7 +277,7 @@ pub fn run_move_effects<'a>(
                                 //         this.battle.add('-fail', source);
                                 let source_ident = {
                                     let pokemon = battle.pokemon_at(source_pos.0, source_pos.1).unwrap();
-                                    format!("p{}a: {}", source_pos.0 + 1, pokemon.set.species)
+                                    pokemon.to_string()
                                 };
                                 battle.add("|-fail|", &[crate::battle::Arg::String(source_ident)]);
                                 //         this.battle.attrLastMove('[still]');
@@ -710,7 +710,7 @@ pub fn run_move_effects<'a>(
                         Some(p) => p,
                         None => return damages,
                     };
-                    format!("p{}a: {}", source_pos.0 + 1, pokemon.set.species)
+                    pokemon.to_string()
                 };
                 battle.add("|-fail|", &[crate::battle::Arg::String(source_ident)]);
                 //     this.battle.attrLastMove('[still]');

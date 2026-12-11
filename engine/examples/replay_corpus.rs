@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let verbose = std::env::args().nth(2).is_some();
+    let dump = std::env::var("DUMP").ok();
+    let mut dumpf = dump.map(|d| std::fs::File::create(d).unwrap());
     let f = std::io::BufReader::new(std::fs::File::open(path).unwrap());
     let (mut n, mut pass, mut logpass, mut panics) = (0, 0, 0, 0);
     let t0 = std::time::Instant::now();
@@ -22,6 +24,7 @@ fn main() {
             Ok((log, reqs)) => {
                 let jl: Vec<String> = r["log"].as_array().unwrap().iter().map(|x| x.as_str().unwrap().to_string()).filter(|l| !l.starts_with("|t:|")).collect();
                 let jr: Vec<(String,String)> = r["requests"].as_array().unwrap().iter().map(|x| (x[0].as_str().unwrap().to_string(), x[1].as_str().unwrap().to_string())).collect();
+                if let Some(f) = dumpf.as_mut() { use std::io::Write; writeln!(f, "{}", serde_json::json!({"id": id, "log": log, "reqs": reqs})).unwrap(); }
                 let log_ok = log == jl;
                 let req_ok = reqs == jr;
                 if log_ok { logpass += 1; }

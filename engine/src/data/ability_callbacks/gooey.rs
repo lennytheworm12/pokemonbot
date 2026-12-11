@@ -34,7 +34,7 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add(

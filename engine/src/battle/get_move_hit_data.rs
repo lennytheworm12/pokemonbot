@@ -29,7 +29,7 @@ impl Battle {
     {
         // Get the slot for the Pokemon
         let slot = match self.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            Some(pokemon) => pokemon.get_slot(),
+            Some(pokemon) => pokemon.to_string(),
             None => return false,
         };
 
@@ -54,7 +54,7 @@ impl Battle {
     /// Note: This creates a temporary copy that needs to be set back with set_move_hit_data
     pub fn get_move_hit_data_mut(&mut self, pokemon_pos: (usize, usize)) -> Option<pokemon::MoveHitData> {
         let slot = match self.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            Some(pokemon) => pokemon.get_slot(),
+            Some(pokemon) => pokemon.to_string(),
             None => return None,
         };
 
@@ -76,7 +76,7 @@ impl Battle {
     /// Set move hit data for a Pokemon slot
     pub fn set_move_hit_data(&mut self, pokemon_pos: (usize, usize), data: pokemon::MoveHitData) {
         let slot = match self.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            Some(pokemon) => pokemon.get_slot(),
+            Some(pokemon) => pokemon.to_string(),
             None => return,
         };
 
@@ -89,7 +89,7 @@ impl Battle {
     pub fn get_move_hit_data(&self, pokemon_pos: (usize, usize)) -> Option<pokemon::MoveHitData> {
         let slot = {
             let pokemon = self.pokemon_at(pokemon_pos.0, pokemon_pos.1)?;
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         if let Some(ref active_move) = self.active_move {

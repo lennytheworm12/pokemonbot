@@ -73,7 +73,7 @@ pub fn on_eat(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
         match move_slot_idx {
             Some(idx) => {
                 let move_name = pokemon.move_slots[idx].move_name.clone();
-                let ident = pokemon.get_slot();
+                let ident = pokemon.to_string();
                 (idx, move_name, ident)
             },
             None => return EventResult::Continue,

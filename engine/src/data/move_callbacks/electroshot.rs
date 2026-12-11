@@ -63,7 +63,7 @@ pub fn on_try_move(
             .map(|m| m.name.clone())
             .unwrap_or_else(|| move_id.to_string());
 
-        (attacker_pokemon.get_slot(), move_name)
+        (attacker_pokemon.to_string(), move_name)
     };
 
     battle.add(
@@ -101,7 +101,7 @@ pub fn on_try_move(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                defender_pokemon.get_slot()
+                defender_pokemon.to_string()
             };
 
             // Need to recreate attacker_ident since it was moved
@@ -110,7 +110,7 @@ pub fn on_try_move(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                attacker_pokemon.get_slot()
+                attacker_pokemon.to_string()
             };
 
             battle.add(
@@ -128,7 +128,7 @@ pub fn on_try_move(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                attacker_pokemon.get_slot()
+                attacker_pokemon.to_string()
             };
 
             battle.add(

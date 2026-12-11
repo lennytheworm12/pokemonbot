@@ -178,7 +178,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_data.get_slot()
+            pokemon_data.to_string()
         };
 
         battle.add("-start", &[pokemon_arg.into(), "Smack Down".into()]);
@@ -228,7 +228,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                pokemon_data.get_slot()
+                pokemon_data.to_string()
             };
 
             battle.add("-start", &[pokemon_arg.into(), "Smack Down".into()]);

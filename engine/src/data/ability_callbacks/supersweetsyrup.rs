@@ -52,7 +52,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-ability", &[Arg::String(pokemon_slot), Arg::Str("Supersweet Syrup")]);
@@ -83,7 +83,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                     Some(p) => p,
                     None => continue,
                 };
-                target.get_slot()
+                target.to_string()
             };
             battle.add("-immune", &[Arg::String(target_slot)]);
         } else {

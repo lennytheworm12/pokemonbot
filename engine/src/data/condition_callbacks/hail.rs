@@ -86,7 +86,7 @@ pub fn on_field_start(
         // The source is typically stored in the weather state
         let source_ident = battle.field.weather_state.borrow().source
             .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-            .map(|p| p.get_slot())
+            .map(|p| p.to_string())
             .unwrap_or_else(|| String::new());
 
         battle.add(

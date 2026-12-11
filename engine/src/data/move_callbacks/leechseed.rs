@@ -50,7 +50,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-start", &[target_arg.into(), "move: Leech Seed".into()]);
 

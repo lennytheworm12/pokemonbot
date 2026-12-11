@@ -220,7 +220,7 @@ pub fn modify_damage(
         };
 
         let target_slot = if let Some(pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-            pokemon.get_slot()
+            pokemon.to_string()
         } else {
             String::new()
         };

@@ -201,7 +201,7 @@ impl Pokemon {
                     Some(p) => p,
                     None => return total_type_mod,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
 
             battle.add("-activate", &[

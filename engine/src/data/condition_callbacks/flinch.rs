@@ -32,7 +32,7 @@ pub fn on_before_move(
             Some(p) => p,
             None => return EventResult::Boolean(false),
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add(

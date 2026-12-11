@@ -56,7 +56,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_ref.get_slot()
+            pokemon_ref.to_string()
         };
 
         battle.add(

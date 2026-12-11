@@ -483,32 +483,16 @@ pub fn switch_in(
         false,
     );
 
-    // Log the switch
-    let (details, hp_display) = {
-        let pokemon = &battle.sides[side_index].pokemon[pokemon_index];
-        let details = pokemon.details();
-        let hp = format!("{}/{}", pokemon.hp, pokemon.maxhp);
-        (details, hp)
-    };
-    let side_id = battle.sides[side_index].id_str().to_string();
-    let pokemon_name = battle.sides[side_index].pokemon[pokemon_index].name.clone();
-
-    let event_type = if is_drag { "drag" } else { "switch" };
-    if let Some(effect) = source_effect {
-        battle.log.push(format!(
-            "|{}|{}: {}|{}|{}|[from] {}",
-            event_type,
-            side_id,
-            pokemon_name,
-            details,
-            hp_display,
-            effect.as_str()
-        ));
-    } else {
-        battle.log.push(format!(
-            "|{}|{}: {}|{}|{}",
-            event_type, side_id, pokemon_name, details, hp_display
-        ));
+    // JS: this.battle.add(isDrag ? 'drag' : 'switch', pokemon, pokemon.getFullDetails, `[from] ${sourceEffect}`?);
+    {
+        let pos = (side_index, pokemon_index);
+        let event_type = if is_drag { "drag" } else { "switch" };
+        let ident = battle.ident(pos);
+        let mut args: Vec<crate::battle::Arg> = vec![ident.into(), battle.full_details_arg(pos)];
+        if let Some(effect) = source_effect {
+            args.push(format!("[from] {}", battle.effect_name(effect)).into());
+        }
+        battle.add(event_type, &args);
     }
 
     // Gen 2 drag tracking

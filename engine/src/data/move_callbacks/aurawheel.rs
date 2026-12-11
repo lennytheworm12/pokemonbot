@@ -54,7 +54,7 @@ pub fn on_try(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source.get_slot()
+        source.to_string()
     };
 
     // this.add('-fail', source, 'move: Aura Wheel');

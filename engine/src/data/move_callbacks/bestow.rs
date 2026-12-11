@@ -98,8 +98,8 @@ pub fn on_hit(
 
         (
             item_name,
-            target_pokemon.get_slot(),
-            source_pokemon.get_slot(),
+            target_pokemon.to_string(),
+            source_pokemon.to_string(),
         )
     };
 

@@ -741,7 +741,7 @@ pub struct RuleTable {
     /// Map of rule ID to source format name
     /// JavaScript: has(ruleID: string): boolean
     /// TODO: JavaScript uses Map methods, Rust uses HashMap
-    rules: HashMap<String, String>,
+    rules: indexmap::IndexMap<String, String>,
     /// Complex bans (rule, source, limit, bans)
     /// JavaScript: complexBans: [string, string, number, string[]][]
     pub complex_bans: Vec<ComplexBan>,
@@ -801,7 +801,7 @@ impl RuleTable {
     /// Create a new empty RuleTable
     pub fn new() -> Self {
         Self {
-            rules: HashMap::new(),
+            rules: indexmap::IndexMap::new(),
             complex_bans: Vec::new(),
             complex_team_bans: Vec::new(),
             tag_rules: Vec::new(),
@@ -839,7 +839,7 @@ impl RuleTable {
 
     /// Delete a rule
     pub fn delete(&mut self, key: &str) {
-        self.rules.remove(key);
+        self.rules.shift_remove(key);
     }
 
     /// Get all rule keys

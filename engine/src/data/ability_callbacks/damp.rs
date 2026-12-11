@@ -58,7 +58,7 @@ pub fn on_any_try_move(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
             Some(p) => p,
             None => return EventResult::Boolean(false),
         };
-        (damp_holder.get_slot(), target.get_slot())
+        (damp_holder.to_string(), target.to_string())
     };
 
     // Get the move name for the message

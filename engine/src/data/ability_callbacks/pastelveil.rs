@@ -48,7 +48,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
 
                 battle.add("-activate", &[
@@ -92,7 +92,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-activate", &[
@@ -156,7 +156,7 @@ pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, u
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
 
         battle.add("-immune", &[
@@ -214,7 +214,7 @@ pub fn on_ally_set_status(battle: &mut Battle, status_id: &str, target_pos: (usi
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            (target.get_slot(), effect_holder.get_slot())
+            (target.to_string(), effect_holder.to_string())
         };
 
         // this.add('-block', target, 'ability: Pastel Veil', `[of] ${effectHolder}`);

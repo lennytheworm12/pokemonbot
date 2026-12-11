@@ -136,7 +136,7 @@ impl Battle {
         if matches!(start_result, EventResult::Boolean(false)) {
             if let Some(side) = self.sides.get_mut(side_idx) {
                 if let Some(conds) = side.slot_conditions.get_mut(slot) {
-                    conds.remove(&status_id);
+                    conds.shift_remove(&status_id);
                 }
             }
             return false;

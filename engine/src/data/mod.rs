@@ -8,6 +8,7 @@ pub mod ability_callbacks;
 pub mod condition_callbacks;
 pub mod conditions;
 pub mod formats;
+pub mod format_rules;
 pub mod item_callbacks;
 pub mod items;
 pub mod move_callbacks;

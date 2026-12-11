@@ -174,34 +174,14 @@ impl Battle {
         // These cannot be deserialized from JSON - they must be registered separately
         // Similar to event system: Battle::on_event("FormatBegin", callback)
 
-        // For now, emit an event that format-specific code can hook into
-        self.run_event("FormatBegin", None, None, None, EventResult::Continue, false, false);
-
-        // JS: for (const rule of this.ruleTable.keys()) { subFormat.onBegin?.call(this); }
-        if let Some(ref rule_table) = self.rule_table {
-            // Collect rule keys to avoid borrow checker issues
-            let rule_keys: Vec<String> = rule_table.keys().cloned().collect();
-
-            for rule in rule_keys {
-                // JS: if ('+*-!'.includes(rule.charAt(0))) continue;
-                if let Some(first_char) = rule.chars().next() {
-                    if first_char == '+'
-                        || first_char == '*'
-                        || first_char == '-'
-                        || first_char == '!'
-                    {
-                        continue;
-                    }
+        // JS: format.onBegin?.call(this); for (rule of ruleTable.keys()) subFormat.onBegin?.call(this);
+        // The lines those handlers print (and the modes they set, applied in Battle::new) are
+        // exported per format from Showdown; see data/format_rules.rs.
+        if let Some(fr) = crate::data::format_rules::get(self.format_id.as_str()) {
+            if let Some(lines) = &fr.begin {
+                for l in lines {
+                    self.log.push(l.clone());
                 }
-
-                // JS: const subFormat = this.dex.formats.get(rule);
-                // JS: subFormat.onBegin?.call(this);
-                // TODO: Look up subFormat from Dex and invoke its onBegin callback
-                // This requires:
-                // 1. Dex::get_format() method to look up formats by ID
-                // 2. Format callback registration system
-                // For now, emit an event that rule-specific code can hook into
-                self.run_event(&format!("RuleBegin:{}", rule), None, None, None, EventResult::Continue, false, false);
             }
         }
 

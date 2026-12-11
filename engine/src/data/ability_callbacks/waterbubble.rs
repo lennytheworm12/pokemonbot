@@ -94,7 +94,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
                 let pos_letter = (b'a' + pokemon.position as u8) as char;
                 format!("{}{}: {}", side_id, pos_letter, pokemon.name)
             } else {
-                format!("{}: {}", side_id, pokemon.name)
+                pokemon.to_string()
             }
         };
 
@@ -144,7 +144,7 @@ pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, u
                         let pos_letter = (b'a' + pokemon.position as u8) as char;
                         format!("{}{}: {}", side_id, pos_letter, pokemon.name)
                     } else {
-                        format!("{}: {}", side_id, pokemon.name)
+                        pokemon.to_string()
                     }
                 };
 

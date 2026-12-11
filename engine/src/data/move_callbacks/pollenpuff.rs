@@ -84,7 +84,7 @@ pub fn on_try_move(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            let source_arg = source_pokemon.get_slot();
+            let source_arg = source_pokemon.to_string();
 
             let move_id = match &battle.active_move {
                 Some(active_move) => active_move.borrow().id.clone(),

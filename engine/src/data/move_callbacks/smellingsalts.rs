@@ -92,7 +92,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        (target_pokemon.status == ID::from("par"), target_pokemon.get_slot(), target_pokemon.name.clone())
+        (target_pokemon.status == ID::from("par"), target_pokemon.to_string(), target_pokemon.name.clone())
     };
 
     if has_paralysis {
@@ -102,7 +102,7 @@ pub fn on_hit(
         };
 
         if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, target_pos, false) {
-            let full_name = format!("{}: {}", target_ident, target_name);
+            let full_name = target_ident.clone();
             battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
             if removed_nightmare {
                 battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);

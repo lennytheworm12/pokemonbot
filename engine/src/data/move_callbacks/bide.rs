@@ -51,7 +51,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add(
@@ -166,7 +166,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add(
                     "-end",
@@ -187,7 +187,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add("-fail", &[pokemon_ident.as_str().into()]);
 
@@ -216,7 +216,7 @@ pub mod condition {
                             Some(p) => p,
                             None => return EventResult::Continue,
                         };
-                        pokemon.get_slot()
+                        pokemon.to_string()
                     };
                     battle.add("-miss", &[pokemon_ident.as_str().into()]);
 
@@ -278,7 +278,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-activate",
@@ -308,7 +308,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add(

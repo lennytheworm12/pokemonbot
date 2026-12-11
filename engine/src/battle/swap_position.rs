@@ -84,7 +84,7 @@ impl Battle {
         // Log the swap
         let pokemon_str = if let Some(side) = self.sides.get(side_idx) {
             if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                format!("{}: {}", side.id_str(), pokemon.name)
+                pokemon.to_string()
             } else {
                 return false;
             }

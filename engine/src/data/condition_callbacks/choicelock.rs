@@ -148,7 +148,7 @@ pub fn on_before_move(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add_move(&["move", &pokemon_ident, &move_name]);

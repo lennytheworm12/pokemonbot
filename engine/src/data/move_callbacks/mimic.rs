@@ -148,7 +148,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Boolean(false),
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
 
     battle.add(

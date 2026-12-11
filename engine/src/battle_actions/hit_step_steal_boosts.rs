@@ -116,8 +116,8 @@ pub fn hit_step_steal_boosts(
             battle.pokemon_at(target_pos.0, target_pos.1),
             battle.pokemon_at(attacker_pos.0, attacker_pos.1),
         ) {
-            let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
-            let attacker_ident = format!("p{}a: {}", attacker_pos.0 + 1, attacker_pokemon.set.species);
+            let target_ident = target_pokemon.to_string();
+            let attacker_ident = attacker_pokemon.to_string();
             let move_name_msg = format!("move: {}", active_move.name);
 
             battle.add("-clearpositiveboost", &[
@@ -199,14 +199,14 @@ pub fn hit_step_steal_boosts(
                     Some(p) => p,
                     None => return,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             let target_str = {
                 let target_pokemon = match battle.pokemon_at(target_pos.0, target_pos.1) {
                     Some(p) => p,
                     None => return,
                 };
-                target_pokemon.get_slot()
+                target_pokemon.to_string()
             };
             battle.add_move(&["-anim", &pokemon_str, "Spectral Thief", &target_str]);
         }

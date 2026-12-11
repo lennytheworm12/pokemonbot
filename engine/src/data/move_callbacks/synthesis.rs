@@ -89,7 +89,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_pokemon.get_slot()
+            pokemon_pokemon.to_string()
         };
 
         battle.add("-fail", &[pokemon_arg.into(), "heal".into()]);

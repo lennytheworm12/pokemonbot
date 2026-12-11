@@ -105,13 +105,12 @@ impl Battle {
                         .and_then(|rt| rt.picked_team_size);
 
                     // JS: requests[i] = { teamPreview: true, maxChosenTeamSize, side: side.getRequestData() };
-                    let mut request = serde_json::json!({
-                        "teamPreview": true,
-                        "side": side.get_request_data(false),
-                    });
+                    // JS: { teamPreview: true, maxChosenTeamSize, side } (undefined is dropped)
+                    let mut request = serde_json::json!({ "teamPreview": true });
                     if let Some(size) = max_chosen_team_size {
                         request["maxChosenTeamSize"] = serde_json::json!(size);
                     }
+                    request["side"] = side.get_request_data(false);
                     requests[i] = Some(request);
                 }
             }

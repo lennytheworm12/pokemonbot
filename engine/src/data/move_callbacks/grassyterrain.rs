@@ -170,7 +170,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add(
                     "-fieldstart",

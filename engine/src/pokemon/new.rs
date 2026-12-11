@@ -306,7 +306,7 @@ impl Pokemon {
             None
         };
 
-        Self {
+        let mut p = Self {
             set: set.clone(),
             name,
             fullname: String::new(), // Will be set by fullname() method
@@ -394,7 +394,7 @@ impl Pokemon {
             status: ID::empty(),
             status_state: SharedEffectState::with_id(ID::empty()),
             show_cure: None,
-            volatiles: HashMap::new(),
+            volatiles: indexmap::IndexMap::new(),
 
             fainted: false,
             faint_queued: false,
@@ -464,6 +464,8 @@ impl Pokemon {
             volatile_staleness: None,
 
             modified_stats: None,
-        }
+        };
+        p.details = p.get_updated_details();
+        p
     }
 }

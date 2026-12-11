@@ -129,7 +129,7 @@ pub fn on_after_move_secondary_self(battle: &mut Battle, source_pos: (usize, usi
                 .map(|item| item.name.clone())
                 .unwrap_or_else(|| your_item.to_string());
 
-            (source.get_slot(), target.get_slot(), item_name)
+            (source.to_string(), target.to_string(), item_name)
         };
 
         battle.add("-item", &[

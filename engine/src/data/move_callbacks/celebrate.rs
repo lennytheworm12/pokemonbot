@@ -22,7 +22,7 @@ pub fn on_try_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     battle.add(

@@ -182,7 +182,7 @@ pub mod condition {
                                 }).unwrap_or_else(|| "".to_string());
 
                             (
-                                target_pokemon.get_slot(),
+                                target_pokemon.to_string(),
                                 target_pokemon.get_health(),
                                 source_name,
                             )

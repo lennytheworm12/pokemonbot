@@ -122,7 +122,7 @@ pub fn on_hit(
                 let side_id = if target_side_index == 0 { "p1" } else { "p2" };
                 (
                     crate::battle::Arg::Str(side_id),
-                    source_pokemon.get_slot(),
+                    source_pokemon.to_string(),
                     condition_name,
                 )
             };
@@ -176,7 +176,7 @@ pub fn on_hit(
                 let side_id = if source_side_index == 0 { "p1" } else { "p2" };
                 (
                     crate::battle::Arg::Str(side_id),
-                    source_pokemon.get_slot(),
+                    source_pokemon.to_string(),
                     condition_name,
                 )
             };

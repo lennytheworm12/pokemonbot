@@ -23,7 +23,7 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
         None => return EventResult::Continue,
     };
 
-    if pokemon_mut.volatiles.contains_key(&"confusion".into()) {
+    if pokemon_mut.volatiles.contains_key(&crate::ID::from("confusion")) {
         Pokemon::eat_item(battle, pokemon_pos, false, None, None);
     }
 

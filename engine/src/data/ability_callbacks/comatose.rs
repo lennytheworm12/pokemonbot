@@ -17,7 +17,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add(
@@ -47,7 +47,7 @@ pub fn on_set_status(battle: &mut Battle, _status_id: &str, target_pos: (usize, 
                         Some(p) => p,
                         None => return EventResult::Boolean(false),
                     };
-                    target.get_slot()
+                    target.to_string()
                 };
 
                 battle.add(

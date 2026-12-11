@@ -94,7 +94,7 @@ pub fn on_try_boost(
                             Some(p) => p,
                             None => return,
                         };
-                        target.get_slot()
+                        target.to_string()
                     };
 
                     battle.add(

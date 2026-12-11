@@ -47,7 +47,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
         battle.add("-fail", &[target_ident.into()]);
         // return null; - prevents further execution but shows animation
@@ -60,7 +60,7 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     battle.add(

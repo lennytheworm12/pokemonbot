@@ -74,7 +74,7 @@ impl Pokemon {
             Some(p) => p,
             None => return false,
         };
-        pokemon_mut.volatiles.remove(volatile_id);
+        pokemon_mut.volatiles.shift_remove(volatile_id);
 
         // JS: if (linkedPokemon) { this.removeLinkedVolatiles(linkedStatus, linkedPokemon); }
         // ✅ NOW IMPLEMENTED (Session 24 Part 84): Call removeLinkedVolatiles for bidirectional cleanup

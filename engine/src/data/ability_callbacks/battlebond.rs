@@ -100,7 +100,7 @@ pub fn on_source_after_faint(_battle: &mut Battle, _length: i32, _target_pos: Op
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        source_pokemon.get_slot()
+        source_pokemon.to_string()
     };
 
     _battle.add("-activate", &[

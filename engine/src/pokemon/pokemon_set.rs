@@ -60,6 +60,11 @@ pub struct PokemonSet {
     /// Tera type (Gen 9+)
     /// JavaScript: teraType?: string
     pub tera_type: Option<String>,
+    /// The gender exactly as given in the set ("M", "F", "N" or anything else / empty). Showdown
+    /// randomizes the gender (consuming the PRNG) only when this is not M/F/N and the species has
+    /// no fixed gender, so "unset" has to be told apart from "N".
+    #[serde(default, skip_serializing)]
+    pub gender_raw: String,
 }
 
 impl Default for PokemonSet {
@@ -82,6 +87,7 @@ impl Default for PokemonSet {
             dynamax_level: 10,
             gigantamax: false,
             tera_type: None,
+            gender_raw: String::new(),
         }
     }
 }

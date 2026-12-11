@@ -45,7 +45,7 @@ pub mod condition {
                         None => return EventResult::Continue,
                     };
 
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add(
                     "-activate",
@@ -104,7 +104,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
 
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             if has_persistent {
                 battle.add(
@@ -180,7 +180,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
 
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add(
                 "-fieldend",

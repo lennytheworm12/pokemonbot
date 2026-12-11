@@ -273,7 +273,7 @@ pub fn run_move(
                         Some(p) => p,
                         None => return,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 let move_name = battle.dex.moves().get_by_id(&effective_move_id)
                     .map(|m| m.name.clone())
@@ -333,7 +333,7 @@ pub fn run_move(
                 Some(p) => p,
                 None => return,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-zpower", &[pokemon_ident.as_str().into()]);
 
@@ -552,7 +552,7 @@ pub fn run_move(
                     Some(p) => p,
                     None => continue,
                 };
-                dancer.get_slot()
+                dancer.to_string()
             };
             battle.add("-activate", &[
                 crate::battle::Arg::String(dancer_ident),

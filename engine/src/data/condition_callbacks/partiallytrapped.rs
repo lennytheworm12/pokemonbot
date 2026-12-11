@@ -81,11 +81,11 @@ pub fn on_start(
     if let Some(source) = source_pos {
         let pokemon_ident = {
             let p = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).unwrap();
-            p.get_slot()
+            p.to_string()
         };
         let source_ident = {
             let s = battle.pokemon_at(source.0, source.1);
-            s.map(|p| p.get_slot()).unwrap_or_default()
+            s.map(|p| p.to_string()).unwrap_or_default()
         };
 
         battle.add("-activate", &[
@@ -204,13 +204,13 @@ pub fn on_residual(
 
             // Remove the volatile
             if let Some(pokemon_mut) = battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) {
-                pokemon_mut.volatiles.remove(&ID::from("partiallytrapped"));
+                pokemon_mut.volatiles.shift_remove(&ID::from("partiallytrapped"));
             }
 
             // JavaScript: this.add('-end', pokemon, this.effectState.sourceEffect, '[partiallytrapped]', '[silent]');
             let pokemon_ident = {
                 let p = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).unwrap();
-                p.get_slot()
+                p.to_string()
             };
             battle.add("-end", &[
                 Arg::String(pokemon_ident),
@@ -264,7 +264,7 @@ pub fn on_end(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-end", &[

@@ -96,7 +96,7 @@ pub fn on_terrain_change(battle: &mut Battle, pokemon_pos: (usize, usize), _sour
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     // Check if terrain is active

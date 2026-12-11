@@ -91,7 +91,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-singleturn",
@@ -197,7 +197,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
 
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add(
                 "-activate",
@@ -230,7 +230,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::NotFail,
             };
-            source_pokemon.volatiles.remove(&ID::from("lockedmove"));
+            source_pokemon.volatiles.shift_remove(&ID::from("lockedmove"));
         }
 
         //     if (this.checkMoveMakesContact(move, source, target)) {

@@ -68,7 +68,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add("-singleturn", &[source_arg.into(), "Mat Block".into()]);
 
@@ -160,7 +160,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            pokemon.get_slot()
+            pokemon.to_string()
         };
         battle.add(
             "-activate",

@@ -74,7 +74,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            (target_pokemon.get_slot(), target_pokemon.get_health())
+            (target_pokemon.to_string(), target_pokemon.get_health())
         };
 
         battle.add(
@@ -98,7 +98,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            (pokemon_pokemon.get_slot(), pokemon_pokemon.get_health())
+            (pokemon_pokemon.to_string(), pokemon_pokemon.get_health())
         };
 
         battle.add(

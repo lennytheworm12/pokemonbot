@@ -126,7 +126,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target_pokemon.get_slot()
+            target_pokemon.to_string()
         };
 
         battle.add(
@@ -218,7 +218,7 @@ pub mod condition {
                             .abilities().get_by_id(&ID::from(effect))
                             .map(|a| a.name.clone())
                             .unwrap_or_else(|| effect.to_string());
-                        (source_pokemon.get_slot(), ability_name)
+                        (source_pokemon.to_string(), ability_name)
                     };
 
                     battle.add(

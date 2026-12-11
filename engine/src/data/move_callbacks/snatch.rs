@@ -31,7 +31,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon_data.get_slot()
+            pokemon_data.to_string()
         };
 
         battle.add("-singleturn", &[pokemon_arg.into(), "Snatch".into()]);
@@ -115,7 +115,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            snatch_user_pokemon.get_slot()
+            snatch_user_pokemon.to_string()
         };
 
         if let Some(src) = source {
@@ -124,7 +124,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                source_pokemon.get_slot()
+                source_pokemon.to_string()
             };
 
             battle.add(

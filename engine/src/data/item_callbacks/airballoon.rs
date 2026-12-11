@@ -44,7 +44,7 @@ pub fn on_start(battle: &mut Battle, target_pos: Option<(usize, usize)>) -> Even
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
         battle.add("-item", &[target_ident.as_str().into(), "Air Balloon".into()]);
     }
@@ -72,7 +72,7 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: (usize, us
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
     battle.add("-enditem", &[target_ident.as_str().into(), "Air Balloon".into()]);
 
@@ -142,7 +142,7 @@ pub fn on_after_sub_damage(battle: &mut Battle, _damage: i32, target_pos: Option
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            target.get_slot()
+            target.to_string()
         };
         battle.add("-enditem", &[target_ident.as_str().into(), "Air Balloon".into()]);
 

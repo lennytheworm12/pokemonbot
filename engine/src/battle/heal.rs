@@ -150,69 +150,32 @@ impl Battle {
             0
         };
 
-        // Add heal log message
-        // Inline logic from TypeScript battle.ts:2247-2270
+        // JS (battle.ts heal): heal log line
         {
-            let (side_idx, poke_idx) = target_pos;
-
-            // Get target health string
-            let health_str = if let Some(side) = self.sides.get(side_idx) {
-                if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                    format!("{}/{}", pokemon.hp, pokemon.maxhp)
-                } else {
-                    return None;
-                }
-            } else {
-                return None;
-            };
-
-            let target_str = format!("p{}a", side_idx + 1);
+            let ident = self.ident(target_pos);
+            let health = self.health_arg(target_pos);
             let effect_id = effect.map(|e| e.id.as_str()).unwrap_or("");
-
-            // Special case handling
             match effect_id {
-                "leechseed" | "rest" => {
-                    self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into(), "[silent]".into()]);
-                }
+                "leechseed" | "rest" => self.add("-heal", &[ident.into(), health, "[silent]".into()]),
                 "drain" => {
-                    if let Some(src) = source {
-                        let src_str = format!("p{}a", src.0 + 1);
-                        let of_str = format!("[of] {}", src_str);
-                        self.add(
-                            "-heal",
-                            &[target_str.as_str().into(), health_str.as_str().into(), "[from] drain".into(), of_str.into()],
-                        );
-                    } else {
-                        self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into(), "[from] drain".into()]);
-                    }
+                    let of = format!("[of] {}", source.map(|s| self.ident(s)).unwrap_or_else(|| "null".into()));
+                    self.add("-heal", &[ident.into(), health, "[from] drain".into(), of.into()]);
                 }
-                "wish" => {
-                    // Don't add any log for wish
-                }
-                "zpower" => {
-                    self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into(), "[zeffect]".into()]);
-                }
-                "" => {
-                    // No effect - no log
-                }
+                "wish" => {}
+                "zpower" => self.add("-heal", &[ident.into(), health, "[zeffect]".into()]),
                 _ => {
-                    // Default heal log
-                    // Check if effect type is Move
-                    let is_move = effect.is_some_and(|e| e.effect_type == EffectType::Move);
-
-                    if is_move {
-                        // Move effects: just show heal without [from] tag
-                        self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into()]);
-                    } else if let Some(src) = source {
-                        // Non-move effects with source: show [from] effect [of] source
-                        let src_str = format!("p{}a", src.0 + 1);
-                        let from_str = format!("[from] {}", effect_id);
-                        let of_str = format!("[of] {}", src_str);
-                        self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into(), from_str.into(), of_str.into()]);
-                    } else {
-                        // Non-move effects without source: show [from] effect
-                        let from_str = format!("[from] {}", effect_id);
-                        self.add("-heal", &[target_str.as_str().into(), health_str.as_str().into(), from_str.into()]);
+                    if let Some(e) = effect {
+                        if e.effect_type == EffectType::Move {
+                            self.add("-heal", &[ident.into(), health]);
+                        } else {
+                            let from = format!("[from] {}", self.effect_fullname(e));
+                            if let Some(src) = source.filter(|&s| s != target_pos) {
+                                let of = format!("[of] {}", self.ident(src));
+                                self.add("-heal", &[ident.into(), health, from.into(), of.into()]);
+                            } else {
+                                self.add("-heal", &[ident.into(), health, from.into()]);
+                            }
+                        }
                     }
                 }
             }

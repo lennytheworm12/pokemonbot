@@ -247,7 +247,7 @@ pub mod condition {
             // }
             if !already_added {
                 if let Some(target_pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                    let target_ident = format!("p{}a: {}", pokemon_pos.0 + 1, target_pokemon.set.species);
+                    let target_ident = target_pokemon.to_string();
                     battle.add("-activate", &[
                         crate::battle::Arg::String(target_ident),
                         crate::battle::Arg::Str("move: Pursuit"),

@@ -83,7 +83,7 @@ pub fn on_after_move_secondary(battle: &mut Battle, target_pos: (usize, usize), 
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target.get_slot()
+        target.to_string()
     };
 
     // this.add('-start', target, 'typechange', type, '[from] ability: Color Change');

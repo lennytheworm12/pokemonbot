@@ -25,7 +25,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-start", &[pokemon_arg.into(), "Salt Cure".into()]);
@@ -73,7 +73,7 @@ pub mod condition {
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add("-end", &[pokemon_arg.into(), "Salt Cure".into()]);

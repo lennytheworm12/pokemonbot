@@ -65,6 +65,7 @@ impl Battle {
         // JS: for (const side of this.sides) { side.activeRequest = null; }
         for side in &mut self.sides {
             side.active_request = None;
+            side.active_request_json = None;
         }
 
         // JS: if (type === 'teampreview') { ... this.add(`teampreview${pickedTeamSize ? `|${pickedTeamSize}` : ''}`); }
@@ -89,6 +90,7 @@ impl Battle {
         // JS: for (let i = 0; i < this.sides.length; i++) { this.sides[i].activeRequest = requests[i]; }
         let requests = self.get_requests();
         for i in 0..self.sides.len() {
+            self.sides[i].active_request_json = Some(requests[i].clone());
             // Check if this is a wait request first
             // Wait requests have a simpler structure: {"wait": true, "side": ...}
             // and don't match the full BattleRequest struct

@@ -50,7 +50,7 @@ pub fn on_hit(
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                poke.get_slot()
+                poke.to_string()
             };
             battle.add(
                 "-enditem",

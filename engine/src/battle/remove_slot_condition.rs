@@ -59,7 +59,7 @@ impl Battle {
         // delete this.slotConditions[target][status.id];
         if let Some(side) = self.sides.get_mut(side_idx) {
             if let Some(conds) = side.slot_conditions.get_mut(slot) {
-                conds.remove(id);
+                conds.shift_remove(id);
             }
         }
 

@@ -77,7 +77,7 @@ pub fn on_hit(
                 Some(p) => p,
                 None => return EventResult::Continue,
             };
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         // this.add('-start', pokemon, 'Autotomize');

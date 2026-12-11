@@ -50,7 +50,7 @@ pub fn on_try_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let target_arg = target_pokemon.get_slot();
+        let target_arg = target_pokemon.to_string();
 
         let item_id = target_pokemon.item.clone();
 

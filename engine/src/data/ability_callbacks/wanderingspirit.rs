@@ -103,7 +103,7 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
         } else {
             source_ability_id.to_string()
         };
-        (target.get_slot(), source.get_slot(), ability_name)
+        (target.to_string(), source.to_string(), ability_name)
     };
 
     if is_ally {

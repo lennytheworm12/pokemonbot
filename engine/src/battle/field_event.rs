@@ -670,7 +670,7 @@ impl Battle {
                         // Actually remove the volatile
                         if let Some(pokemon) = self.sides.get_mut(side_idx)
                             .and_then(|s| s.pokemon.get_mut(poke_idx)) {
-                            pokemon.volatiles.remove(&handler.effect_id);
+                            pokemon.volatiles.shift_remove(&handler.effect_id);
                             debug_elog!("[FIELD_EVENT RESIDUAL] turn={}, volatile='{}' REMOVED from pokemon ({}, {})",
                                 self.turn, handler.effect_id.as_str(), side_idx, poke_idx);
                         }
@@ -723,7 +723,7 @@ impl Battle {
 
                         // Actually remove the side condition
                         if let Some(side) = self.sides.get_mut(side_idx) {
-                            side.side_conditions.remove(&handler.effect_id);
+                            side.side_conditions.shift_remove(&handler.effect_id);
                             debug_elog!("[FIELD_EVENT RESIDUAL] turn={}, side_condition='{}' REMOVED from side {}",
                                 self.turn, handler.effect_id.as_str(), side_idx);
                         }

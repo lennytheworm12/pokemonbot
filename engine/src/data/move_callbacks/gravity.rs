@@ -42,7 +42,7 @@ pub mod condition {
                         Some(p) => p,
                         None => return EventResult::Continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add(
                     "-activate",
@@ -186,7 +186,7 @@ pub mod condition {
                             Some(p) => p,
                             None => continue,
                         };
-                        pokemon.get_slot()
+                        pokemon.to_string()
                     };
                     battle.add(
                         "-end",
@@ -222,7 +222,7 @@ pub mod condition {
                     Some(p) => p,
                     None => continue,
                 };
-                pokemon.volatiles.remove(&ID::from("magnetrise"));
+                pokemon.volatiles.shift_remove(&ID::from("magnetrise"));
             }
 
             // if (pokemon.volatiles['telekinesis']) {
@@ -243,7 +243,7 @@ pub mod condition {
                     Some(p) => p,
                     None => continue,
                 };
-                pokemon.volatiles.remove(&ID::from("telekinesis"));
+                pokemon.volatiles.shift_remove(&ID::from("telekinesis"));
             }
 
             // if (applies) this.add('-activate', pokemon, 'move: Gravity');
@@ -253,7 +253,7 @@ pub mod condition {
                         Some(p) => p,
                         None => continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
                 battle.add(
                     "-activate",
@@ -353,7 +353,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                poke.get_slot()
+                poke.to_string()
             };
             battle.add(
                 "cant",
@@ -410,7 +410,7 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                poke.get_slot()
+                poke.to_string()
             };
             battle.add(
                 "cant",

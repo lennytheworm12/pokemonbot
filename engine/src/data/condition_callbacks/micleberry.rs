@@ -45,7 +45,7 @@ pub fn on_source_accuracy(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
     battle.add("-enditem", &[source_slot.into(), "Micle Berry".into()]);
 

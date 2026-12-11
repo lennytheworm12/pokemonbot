@@ -33,7 +33,7 @@ pub fn on_before_move(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("cant", &[Arg::String(pokemon_ident), Arg::Str("recharge")]);
@@ -69,7 +69,7 @@ pub fn on_start(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add("-mustrecharge", &[Arg::String(pokemon_ident)]);

@@ -51,7 +51,7 @@ pub fn on_start(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add(
@@ -124,7 +124,7 @@ pub fn on_switch_in(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     let hp_display = {
@@ -153,7 +153,7 @@ pub fn on_switch_in(
     battle.sides[pokemon_pos.0]
         .slot_conditions
         .get_mut(pokemon_position)
-        .map(|slot_conds| slot_conds.remove(&healreplacement_id));
+        .map(|slot_conds| slot_conds.shift_remove(&healreplacement_id));
 
     EventResult::Continue
 }

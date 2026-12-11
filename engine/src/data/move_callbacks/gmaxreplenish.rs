@@ -107,7 +107,7 @@ pub fn on_hit(
                 None => continue,
             };
             pokemon.last_item = ID::empty();
-            pokemon.get_slot()
+            pokemon.to_string()
         };
 
         battle.add(
@@ -232,7 +232,7 @@ pub mod self_callbacks {
                     None => continue,
                 };
                 pokemon.last_item = ID::empty();
-                pokemon.get_slot()
+                pokemon.to_string()
             };
 
             battle.add(

@@ -55,7 +55,7 @@ pub fn on_hit_field(
                     Some(p) => p,
                     None => continue,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
             battle.add("-immune", &[crate::battle::Arg::from(pokemon_slot)]);
             any_airborne = true;

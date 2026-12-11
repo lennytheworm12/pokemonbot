@@ -114,7 +114,7 @@ pub fn on_hit(
                     Some(p) => p,
                     None => continue,
                 };
-                pokemon.get_slot()
+                pokemon.to_string()
             };
 
             battle.add(
@@ -246,7 +246,7 @@ pub mod self_callbacks {
                         Some(p) => p,
                         None => continue,
                     };
-                    pokemon.get_slot()
+                    pokemon.to_string()
                 };
 
                 battle.add(

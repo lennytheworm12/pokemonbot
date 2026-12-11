@@ -17,7 +17,7 @@ pub fn on_drag_out(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos
             Some(p) => p,
             None => return EventResult::Null,
         };
-        pokemon.get_slot()
+        pokemon.to_string()
     };
 
     battle.add(

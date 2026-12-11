@@ -1,45 +1,29 @@
 use crate::*;
 
 impl Pokemon {
-    /// Get updated details string for protocol
-    //
-    // 	getUpdatedDetails(level?: number) {
-    // 		let name = this.species.name;
-    // 		if (['Greninja-Bond', 'Rockruff-Dusk'].includes(name)) name = this.species.baseSpecies;
-    // 		if (!level) level = this.level;
-    // 		return name + (level === 100 ? '' : `, L${level}`) +
-    // 			(this.gender === '' ? '' : `, ${this.gender}`) + (this.set.shiny ? ', shiny' : '');
-    // 	}
-    //
+    /// Pokemon#getUpdatedDetails(level?): species display name (base species for
+    /// Greninja-Bond / Rockruff-Dusk), level, gender, shiny.
     pub fn get_updated_details(&self) -> String {
-        // JS: let name = this.species.name;
-        // JS: if (['Greninja-Bond', 'Rockruff-Dusk'].includes(name)) name = this.species.baseSpecies;
-        // ✅ NOW IMPLEMENTED: Greninja-Bond (Greninja-Ash) and Rockruff-Dusk use baseSpecies
-        // Note: JavaScript uses species.name ('Greninja-Bond'), Rust uses species_id ('greninjabond'/'greninjaash')
-        let species_str = self.species_id.as_str();
-        let name = if species_str == "greninjabond" || species_str == "greninjaash" || species_str == "rockruffdusk" {
-            self.base_species.as_str()
-        } else {
-            species_str
-        };
+        self.updated_details(self.level)
+    }
 
-        let mut details = name.to_string();
-
-        // JS: return name + (level === 100 ? '' : `, L${level}`)
-        if self.level != 100 {
-            details.push_str(&format!(", L{}", self.level));
+    pub fn updated_details(&self, level: u8) -> String {
+        let dex = &*crate::dex::global_dex::GLOBAL_DEX;
+        let sp = dex.species().get_by_id(&self.species_id);
+        let mut name = sp.map(|s| s.name.clone()).unwrap_or_else(|| self.species_id.as_str().to_string());
+        if name == "Greninja-Bond" || name == "Rockruff-Dusk" {
+            if let Some(b) = sp.and_then(|s| s.base_species.clone()) { name = b; }
         }
-
-        // JS: + (this.gender === '' ? '' : `, ${this.gender}`)
+        let mut details = name;
+        if level != 100 {
+            details.push_str(&format!(", L{}", level));
+        }
         if self.gender != Gender::None {
             details.push_str(&format!(", {}", self.gender.to_str()));
         }
-
-        // JS: + (this.set.shiny ? ', shiny' : '');
         if self.set.shiny {
             details.push_str(", shiny");
         }
-
         details
     }
 }

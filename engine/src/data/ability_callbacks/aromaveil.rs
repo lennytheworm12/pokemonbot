@@ -62,7 +62,7 @@ pub fn on_ally_try_add_volatile(battle: &mut Battle, status: Option<&str>, targe
                 Some(p) => p,
                 None => return EventResult::Null,
             };
-            (target.get_slot(), effect_holder.get_slot())
+            (target.to_string(), effect_holder.to_string())
         };
 
         battle.add("-block", &[

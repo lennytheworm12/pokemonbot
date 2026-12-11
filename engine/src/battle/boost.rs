@@ -233,7 +233,7 @@ impl Battle {
         // Get Pokemon name for logging
         let pokemon_name = if let Some(side) = self.sides.get(target_side) {
             if let Some(pokemon) = side.pokemon.get(target_idx) {
-                format!("{}: {}", side.id_str(), pokemon.name)
+                pokemon.to_string()
             } else {
                 return false;
             }

@@ -24,6 +24,6 @@ impl Side {
     // 	}
     //
     pub fn remove_side_condition(&mut self, id: &ID) -> bool {
-        self.side_conditions.remove(id).is_some()
+        self.side_conditions.shift_remove(id).is_some()
     }
 }

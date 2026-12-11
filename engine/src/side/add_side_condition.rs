@@ -157,7 +157,7 @@ impl Side {
         use crate::event::EventResult;
         if matches!(side_start_result, EventResult::Stop | EventResult::Null) {
             // delete this.sideConditions[status.id];
-            self.side_conditions.remove(&status_id);
+            self.side_conditions.shift_remove(&status_id);
             return false;
         }
 

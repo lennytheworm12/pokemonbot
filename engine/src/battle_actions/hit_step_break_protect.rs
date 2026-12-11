@@ -107,7 +107,7 @@ pub fn hit_step_break_protect(
             if active_move.id.as_str() == "feint" {
                 // Get target pokemon for add message
                 if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                    let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                    let target_ident = target_pokemon.to_string();
                     battle.add("-activate", &[
                         crate::battle::Arg::String(target_ident),
                         crate::battle::Arg::Str("move: Feint"),
@@ -115,7 +115,7 @@ pub fn hit_step_break_protect(
                 }
             } else {
                 if let Some(target_pokemon) = battle.pokemon_at(target_pos.0, target_pos.1) {
-                    let target_ident = format!("p{}a: {}", target_pos.0 + 1, target_pokemon.set.species);
+                    let target_ident = target_pokemon.to_string();
                     let move_msg = format!("move: {}", active_move.name);
                     battle.add("-activate", &[
                         crate::battle::Arg::String(target_ident),

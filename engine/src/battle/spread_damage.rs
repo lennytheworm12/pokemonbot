@@ -323,122 +323,37 @@ impl Battle {
                 }
             }
 
-            // Add damage log message
-            // Inline logic from TypeScript battle.ts:2095-2114
+            // JS (battle.ts spreadDamage): damage log line
             {
-                let (side_idx, poke_idx) = target_pos;
-
-                // Get target health string
-                let health_str = if let Some(side) = self.sides.get(side_idx) {
-                    if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                        format!("{}/{}", pokemon.hp, pokemon.maxhp)
-                    } else {
-                        continue;
-                    }
-                } else {
-                    continue;
+                let name = match effect {
+                    Some(e) if e.id.as_str() == "tox" => "psn".to_string(),
+                    Some(e) => self.effect_fullname(e),
+                    None => String::new(),
                 };
-
-                let target_str = format!("p{}a", side_idx + 1);
+                let ident = self.ident(target_pos);
+                let health = self.health_arg(target_pos);
                 let effect_id_str = effect.map(|e| e.id.as_str()).unwrap_or("");
-
-                // Get effect name for logging
-                // JavaScript: const name = effect.fullname === 'tox' ? 'psn' : effect.fullname;
-                let effect_name = if let Some(eff) = effect {
-                    let id_str = eff.id.as_str();
-                    // Handle special case: tox -> psn
-                    if id_str == "tox" {
-                        "psn".to_string()
-                    } else {
-                        // Try to get name from move/ability/item data
-                        if let Some(move_data) = self.dex.moves().get(id_str) {
-                            move_data.name.clone()
-                        } else if let Some(ability_data) = self.dex.abilities().get(id_str) {
-                            ability_data.name.clone()
-                        } else if let Some(item_data) = self.dex.items().get(id_str) {
-                            item_data.name.clone()
-                        } else {
-                            // For conditions/status effects, use the ID as name
-                            id_str.to_string()
-                        }
-                    }
-                } else {
-                    String::new()
-                };
-
-                // Get effect type for conditional logic
                 let effect_type = effect.map(|e| e.effect_type);
-                let is_move_effect = effect_type == Some(EffectType::Move);
-                let is_ability_effect = effect_type == Some(EffectType::Ability);
-
-                // Special case handling (matches JavaScript switch statement)
                 match effect_id_str {
                     "partiallytrapped" => {
-                        // Get source effect name from volatiles
-                        // JS: '[from] ' + target.volatiles['partiallytrapped'].sourceEffect.fullname
-                        let source_effect_name: String = if let Some(side) = self.sides.get(side_idx) {
-                            if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                                let trap_id = ID::new("partiallytrapped");
-                                if let Some(trap_state) = pokemon.volatiles.get(&trap_id) {
-                                    // Use the typed source_effect field from EffectState
-                                    let trap_borrow = trap_state.borrow();
-                                    if let Some(ref source_eff) = trap_borrow.source_effect {
-                                        source_eff.id.as_str().to_string()
-                                    } else {
-                                        "partiallytrapped".to_string()
-                                    }
-                                } else {
-                                    "partiallytrapped".to_string()
-                                }
-                            } else {
-                                "partiallytrapped".to_string()
-                            }
-                        } else {
-                            "partiallytrapped".to_string()
+                        let src_name = {
+                            let p = &self.sides[target_pos.0].pokemon[target_pos.1];
+                            p.volatiles.get(&ID::new("partiallytrapped"))
+                                .and_then(|st| st.borrow().source_effect.clone())
                         };
-
-                        let from_str = format!("[from] {}", source_effect_name);
-                        self.add(
-                            "-damage",
-                            &[target_str.as_str().into(), health_str.as_str().into(), from_str.into(), "[partiallytrapped]".into()],
-                        );
+                        let src_name = src_name.map(|e| self.effect_fullname(&e)).unwrap_or_default();
+                        self.add("-damage", &[ident.into(), health, format!("[from] {}", src_name).into(), "[partiallytrapped]".into()]);
                     }
-                    "powder" => {
-                        self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), "[silent]".into()]);
-                    }
-                    "confused" => {
-                        self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), "[from] confusion".into()]);
-                    }
+                    "powder" => self.add("-damage", &[ident.into(), health, "[silent]".into()]),
+                    "confused" => self.add("-damage", &[ident.into(), health, "[from] confusion".into()]),
                     _ => {
-                        // Default damage log
-                        // JavaScript logic:
-                        // if (effect.effectType === 'Move' || !name) {
-                        //     this.add('-damage', target, target.getHealth);
-                        // } else if (source && (source !== target || effect.effectType === 'Ability')) {
-                        //     this.add('-damage', target, target.getHealth, `[from] ${name}`, `[of] ${source}`);
-                        // } else {
-                        //     this.add('-damage', target, target.getHealth, `[from] ${name}`);
-                        // }
-
-                        if is_move_effect || effect_name.is_empty() {
-                            // Move damage or no effect name: log without [from]
-                            self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into()]);
-                        } else if let Some(src) = source {
-                            // Check if source != target OR effectType is Ability
-                            let source_is_different = src != target_pos;
-                            if source_is_different || is_ability_effect {
-                                let src_str = format!("p{}a", src.0 + 1);
-                                let from_str = format!("[from] {}", effect_name);
-                                let of_str = format!("[of] {}", src_str);
-                                self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), from_str.into(), of_str.into()]);
-                            } else {
-                                let from_str = format!("[from] {}", effect_name);
-                                self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), from_str.into()]);
-                            }
+                        if effect_type == Some(EffectType::Move) || name.is_empty() {
+                            self.add("-damage", &[ident.into(), health]);
+                        } else if let Some(src) = source.filter(|&s| s != target_pos || effect_type == Some(EffectType::Ability)) {
+                            let of = format!("[of] {}", self.ident(src));
+                            self.add("-damage", &[ident.into(), health, format!("[from] {}", name).into(), of.into()]);
                         } else {
-                            // No source: log with [from] only
-                            let from_str = format!("[from] {}", effect_name);
-                            self.add("-damage", &[target_str.as_str().into(), health_str.as_str().into(), from_str.into()]);
+                            self.add("-damage", &[ident.into(), health, format!("[from] {}", name).into()]);
                         }
                     }
                 }

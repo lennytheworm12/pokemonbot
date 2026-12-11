@@ -80,7 +80,7 @@ pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
 
     // Add silent end message
     let slot = if let Some(pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-        pokemon.get_slot()
+        pokemon.to_string()
     } else {
         return EventResult::Continue;
     };
@@ -111,7 +111,7 @@ pub mod condition {
     pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: Option<(usize, usize)>, _effect: Option<&Effect>) -> EventResult {
         // Get pokemon slot for messages
         let slot = if let Some(pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            pokemon.get_slot()
+            pokemon.to_string()
         } else {
             return EventResult::Continue;
         };
@@ -359,7 +359,7 @@ pub mod condition {
     pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
         // Get pokemon slot for message
         let slot = if let Some(pokemon) = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-            pokemon.get_slot()
+            pokemon.to_string()
         } else {
             return EventResult::Continue;
         };
