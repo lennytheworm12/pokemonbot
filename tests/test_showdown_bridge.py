@@ -1,8 +1,8 @@
 """The Showdown bridge's handling of poke-env clients (Metamon): login, team, choice formats."""
 import pytest
 
-from pokebot.agents.metamon_bridge import MetamonAgent
-from pokebot.agents.showdown_bridge import ShowdownBridgeAgent, _Client
+from pokebot.agents.metamon_bridge import CLIENT_SCRIPT, MetamonAgent
+from pokebot.agents.showdown_bridge import ShowdownBridgeAgent, _Client, wsl_path
 from pokebot.decision import Decision
 
 REQ = {
@@ -67,5 +67,5 @@ def test_client_command_runs_the_client_script_in_wsl():
     a = MetamonAgent("/home/x/metamon/.venv/bin/python", checkpoint=30, wsl=True, team_preview=False)
     cmd = a.client_command(1, "ws://127.0.0.1:5/c1", "mm1", "/unused")
     assert cmd[0] == "/home/x/metamon/.venv/bin/python"
-    assert cmd[2].startswith("/mnt/") and cmd[2].endswith("scripts/metamon_client.py")
+    assert cmd[2] == wsl_path(CLIENT_SCRIPT)  # /mnt/c/... only when the checkout is on a Windows drive
     assert cmd[cmd.index("--checkpoint") + 1] == "30" and "--no-team-preview" in cmd
