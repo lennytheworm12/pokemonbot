@@ -234,7 +234,7 @@ pub fn run_move_effects<'a>(
                             let pokemon = battle.pokemon_at(target_pos.0, target_pos.1).unwrap();
                             pokemon.to_string()
                         };
-                        battle.add("|-fail|", &[
+                        battle.add("-fail", &[
                             crate::battle::Arg::String(target_ident),
                             crate::battle::Arg::String("heal".to_string()),
                         ]);
@@ -273,7 +273,7 @@ pub fn run_move_effects<'a>(
                                     let pokemon = battle.pokemon_at(source_pos.0, source_pos.1).unwrap();
                                     pokemon.to_string()
                                 };
-                                battle.add("|-fail|", &[crate::battle::Arg::String(source_ident)]);
+                                battle.add("-fail", &[crate::battle::Arg::String(source_ident)]);
                                 //         this.battle.attrLastMove('[still]');
                                 battle.attr_last_move(&["[still]"]);
                             }
@@ -706,7 +706,7 @@ pub fn run_move_effects<'a>(
                     };
                     pokemon.to_string()
                 };
-                battle.add("|-fail|", &[crate::battle::Arg::String(source_ident)]);
+                battle.add("-fail", &[crate::battle::Arg::String(source_ident)]);
                 //     this.battle.attrLastMove('[still]');
                 battle.attr_last_move(&["[still]"]);
             }

@@ -178,7 +178,13 @@ impl Pokemon {
                 // JS:     case 'terastarstorm': ...
                 // JS:     }
                 // Note: Missing target overrides for Curse, Pollen Puff, Tera Star Storm (needs volatiles/type checks)
-                let target = slot.target.as_deref().unwrap_or("");
+                let mut target = slot.target.clone().unwrap_or_default();
+                match slot.id.as_str() {
+                    "curse" => { if !self.types.iter().any(|t| t == "Ghost") && self.terastallized.as_deref() != Some("Ghost") { target = "self".to_string(); } }
+                    "pollenpuff" => { if self.has_volatile(&ID::new("healblock")) { target = "adjacentFoe".to_string(); } }
+                    "terastarstorm" => { if self.species_id.as_str() == "terapagosstellar" { target = "allAdjacentFoes".to_string(); } }
+                    _ => {}
+                }
 
                 // JS:     let disabled = moveSlot.disabled;
                 // JS:     if (this.volatiles['dynamax']) { ... }
@@ -186,11 +192,7 @@ impl Pokemon {
                 // JS:         disabled = true;
                 // JS:     }
                 // ✅ NOW IMPLEMENTED (Session 24 Part 63): Basic disabled calculation
-                let disabled = if slot.pp == 0 && !self.has_volatile(&ID::new("partialtrappinglock")) {
-                    true
-                } else {
-                    slot.disabled
-                };
+                let disabled = slot.disabled || slot.pp == 0;
                 // Note: Missing Dynamax disabled logic (needs maxMoveDisabled method)
 
                 // JS:     if (disabled === 'hidden') disabled = !restrictData;

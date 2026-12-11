@@ -190,6 +190,7 @@ mod use_move;
 mod hp_fraction;
 mod make_effect;
 mod log_helpers;
+mod request_data;
 
 // Re-export types from submodules
 pub use split_message::SplitMessage;

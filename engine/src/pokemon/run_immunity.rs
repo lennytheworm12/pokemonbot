@@ -98,12 +98,13 @@ impl Pokemon {
         // JavaScript: const negateImmunity = !runEvent(...);
         // A handler returns false to indicate "negate the immunity" (like foresight does)
         // If no handler runs or handlers return Continue/truthy, immunity is NOT negated
-        let negate_immunity = matches!(negate_immunity_result, EventResult::Boolean(false));
+        let negate_immunity = matches!(negate_immunity_result, EventResult::Boolean(false) | EventResult::Null | EventResult::Number(0));
         debug_elog!("[RUN_IMMUNITY] negate_immunity={}", negate_immunity);
 
         // JS: const notImmune = type === 'Ground' ?
         // JS:     this.isGrounded(negateImmunity) :
         // JS:     negateImmunity || this.battle.dex.getImmunity(type, this);
+        let mut grounded_null = false;
         let not_immune = if move_type == "Ground" {
             // For Ground type, check if Pokemon is grounded
             let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
@@ -112,7 +113,9 @@ impl Pokemon {
             };
             // is_grounded returns Option<bool>: Some(true), Some(false), or None (Levitate)
             // JavaScript treats null as falsy, so unwrap_or(false)
-            pokemon.is_grounded(battle, negate_immunity).unwrap_or(false)
+            let g = pokemon.is_grounded(battle, negate_immunity);
+            grounded_null = g.is_none();
+            g.unwrap_or(false)
         } else {
             // For other types, check type immunity via Dex
             if negate_immunity {
@@ -150,25 +153,17 @@ impl Pokemon {
         // JS: }
         // Note: JavaScript returns null for Levitate immunity, but Rust is_grounded returns bool
         // We approximate by checking if Ground type AND not immune
-        if move_type == "Ground" {
-            // Ground immunity could be from Levitate
-            let pokemon_ident = {
-                let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                    Some(p) => p,
-                    None => return false,
-                };
-                pokemon.to_string()
-            };
-            battle.add("-immune", &[pokemon_ident.as_str().into(), "[from] ability: Levitate".into()]);
+        let ident = battle.ident(pokemon_pos);
+        let (has_lev, has_eel) = {
+            let p = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).unwrap();
+            (p.has_ability(battle, &["levitate"]), p.has_ability(battle, &["eelevate"]))
+        };
+        if grounded_null && has_lev {
+            battle.add("-immune", &[ident.as_str().into(), "[from] ability: Levitate".into()]);
+        } else if grounded_null && has_eel {
+            battle.add("-immune", &[ident.as_str().into(), "[from] ability: Eelevate".into()]);
         } else {
-            let pokemon_ident = {
-                let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                    Some(p) => p,
-                    None => return false,
-                };
-                pokemon.to_string()
-            };
-            battle.add("-immune", &[pokemon_ident.as_str().into()]);
+            battle.add("-immune", &[ident.as_str().into()]);
         }
 
         // JS: return false;

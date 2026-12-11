@@ -10,8 +10,15 @@ impl Pokemon {
     pub fn updated_details(&self, level: u8) -> String {
         let dex = &*crate::dex::global_dex::GLOBAL_DEX;
         // Raw entry (not the cosmetic-forme fallback), so "Gastrodon-East" keeps its own name.
-        let sp = dex.species.get(&self.species_id).or_else(|| dex.species().get_by_id(&self.species_id));
+        let direct = dex.species.get(&self.species_id);
+        let sp = direct.or_else(|| dex.species().get_by_id(&self.species_id));
         let mut name = sp.map(|s| s.name.clone()).unwrap_or_else(|| self.species_id.as_str().to_string());
+        if direct.is_none() {
+            // Cosmetic forme (e.g. Sawsbuck-Autumn): Showdown keeps the forme's own name.
+            if let Some(s) = sp {
+                if let Some(c) = s.cosmetic_formes.iter().find(|c| ID::new(c) == self.species_id) { name = c.clone(); }
+            }
+        }
         if name == "Greninja-Bond" || name == "Rockruff-Dusk" {
             if let Some(b) = sp.and_then(|s| s.base_species.clone()) { name = b; }
         }

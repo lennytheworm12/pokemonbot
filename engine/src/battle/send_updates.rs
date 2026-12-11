@@ -64,15 +64,13 @@ impl Battle {
         //         this.sentRequests = true;
         //     }
         if !self.sent_requests {
-            // Get requests for all sides
-            let requests: Vec<serde_json::Value> = self.sides.iter()
-                .map(|side| side.get_request_data(false))
-                .collect();
-
-            // Emit requests
-            for (i, request) in requests.iter().enumerate() {
-                if let Some(side) = self.sides.get(i) {
-                    side.emit_request(request);
+            if let Some(ref send) = self.send {
+                for side in &self.sides {
+                    let j = match &side.active_request_json {
+                        Some(v) => serde_json::to_string(v).unwrap_or_default(),
+                        None => "null".to_string(),
+                    };
+                    send("sideupdate", &format!("{}\n|request|{}", side.id_str(), j));
                 }
             }
             self.sent_requests = true;

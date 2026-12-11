@@ -316,7 +316,7 @@ impl Pokemon {
             level: set.level,
             gender: set.gender,
             happiness: set.happiness,
-            pokeball: ID::new(&set.pokeball),
+            pokeball: { let b = ID::new(&set.pokeball); if b.as_str().is_empty() { ID::new("pokeball") } else { b } },
             dynamax_level: set.dynamax_level,
             gigantamax: set.gigantamax,
 

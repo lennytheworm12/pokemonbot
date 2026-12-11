@@ -112,6 +112,16 @@ impl Battle {
                 // JavaScript: let basepp = move.noPPBoosts ? move.pp : move.pp * 8 / 5;
                 self.sides[slot_num].pokemon[poke_idx].update_move_pp(&self.dex, self.gen);
             }
+            // JS (Pokemon constructor): canMegaEvo / canUltraBurst / canTerastallize are computed once here.
+            for poke_idx in 0..pokemon_count {
+                let cme = crate::battle_actions::can_mega_evo(self, slot_num, poke_idx);
+                let cub = crate::battle_actions::can_ultra_burst(self, slot_num, poke_idx);
+                let p = &mut self.sides[slot_num].pokemon[poke_idx];
+                p.can_mega_evo = cme;
+                p.can_ultra_burst = cub;
+                let ct = crate::battle_actions::can_terastallize(self, (slot_num, poke_idx));
+                self.sides[slot_num].pokemon[poke_idx].can_terastallize = ct;
+            }
 
             // Initialize Pokemon stats after creating the side
             // In TypeScript, this happens in Pokemon constructor via clearVolatile() -> setSpecies()

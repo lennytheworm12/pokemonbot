@@ -90,7 +90,7 @@ impl Battle {
                         // JS: requests[i] = { forceSwitch: switchTable, side: side.getRequestData() };
                         requests[i] = Some(serde_json::json!({
                             "forceSwitch": switch_table,
-                            "side": side.get_request_data(false),
+                            "side": self.side_request_data(i, false),
                         }));
                     }
                 }
@@ -110,7 +110,7 @@ impl Battle {
                     if let Some(size) = max_chosen_team_size {
                         request["maxChosenTeamSize"] = serde_json::json!(size);
                     }
-                    request["side"] = side.get_request_data(false);
+                    request["side"] = self.side_request_data(i, false);
                     requests[i] = Some(request);
                 }
             }
@@ -146,7 +146,7 @@ impl Battle {
                     // JS: requests[i] = { active: activeData, side: side.getRequestData() };
                     let mut request = serde_json::json!({
                         "active": active_data,
-                        "side": side.get_request_data(false),
+                        "side": self.side_request_data(i, false),
                     });
 
                     // JS: if (side.allySide) { (requests[i] as MoveRequest).ally = side.allySide.getRequestData(true); }
@@ -154,7 +154,7 @@ impl Battle {
                     if let Some(ally_idx) = side.ally_index {
                         if let Some(ally_side) = self.sides.get(ally_idx) {
                             // Pass true to indicate this is ally data (use baseMoves instead of moves)
-                            request["ally"] = ally_side.get_request_data(true);
+                            request["ally"] = self.side_request_data(ally_idx, true); let _ = ally_side;
                         }
                     }
 
@@ -178,7 +178,7 @@ impl Battle {
                 // JS: requests[i] = { wait: true, side: this.sides[i].getRequestData() };
                 *request_opt = Some(serde_json::json!({
                     "wait": true,
-                    "side": self.sides[i].get_request_data(false),
+                    "side": self.side_request_data(i, false),
                 }));
             }
         }

@@ -69,253 +69,75 @@ impl Pokemon {
         pokemon_pos: (usize, usize),
     ) -> serde_json::Value {
         let (side_idx, poke_idx) = pokemon_pos;
-
-        // Update can_terastallize based on current state (item, mega evo, gen)
-        // JavaScript: this.canTerastallize = this.battle.actions.canTerastallize(this);
-        let new_can_terastallize = crate::battle_actions::can_terastallize(battle, pokemon_pos);
-        {
-            let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                Some(p) => p,
-                None => return serde_json::Value::Null,
-            };
-            pokemon.can_terastallize = new_can_terastallize;
-        }
-
-        // Update can_mega_evo based on current state
-        // JavaScript: this.canMegaEvo = this.battle.actions.canMegaEvo(this);
-        let new_can_mega_evo = crate::battle_actions::can_mega_evo(battle, side_idx, poke_idx);
-        {
-            let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                Some(p) => p,
-                None => return serde_json::Value::Null,
-            };
-            pokemon.can_mega_evo = new_can_mega_evo;
-        }
-
-        // Update can_ultra_burst based on current state
-        // JavaScript: this.canUltraBurst = this.battle.actions.canUltraBurst(this);
-        let new_can_ultra_burst = crate::battle_actions::can_ultra_burst(battle, side_idx, poke_idx);
-        {
-            let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                Some(p) => p,
-                None => return serde_json::Value::Null,
-            };
-            pokemon.can_ultra_burst = new_can_ultra_burst;
-        }
-
-        // JS: let lockedMove = this.maybeLocked ? null : this.getLockedMove();
-        let locked_move: Option<ID> = {
-            let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                Some(p) => p,
-                None => return serde_json::Value::Null,
-            };
-
-            if pokemon.maybe_locked.unwrap_or(false) {
-                None
-            } else {
-                Pokemon::get_locked_move(battle, pokemon_pos)
-            }
-        };
-
-        // JS: const isLastActive = this.isLastActive();
-        let is_last_active = Pokemon::is_last_active(battle, pokemon_pos);
-
-        // JS: const canSwitchIn = this.battle.canSwitch(this.side) > 0;
-        let can_switch_in = battle.can_switch(side_idx) > 0;
-
-        // JS: let moves = this.getMoves(lockedMove, isLastActive);
-        let mut moves: Vec<serde_json::Value> = {
-            let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                Some(p) => p,
-                None => return serde_json::Value::Null,
-            };
-            pokemon.get_moves(locked_move.as_ref())
-        };
-
-        // Updated locked_move for Struggle fallback
-        let mut final_locked_move = locked_move;
-
-        // JS: if (!moves.length) {
-        if moves.is_empty() {
-            // JS: moves = [{ move: 'Struggle', id: 'struggle' as ID, target: 'randomNormal', disabled: false }];
-            moves = vec![serde_json::json!({
-                "move": "Struggle",
-                "id": "struggle",
-                "target": "randomNormal",
-                "disabled": false
-            })];
-            // JS: lockedMove = 'struggle' as ID;
-            final_locked_move = Some(ID::from("struggle"));
-        }
-
-        // JS: const data: PokemonMoveRequestData = { moves };
-        let mut data = serde_json::json!({
-            "moves": moves
-        });
-
-        // Handle isLastActive vs non-last-active branching
-        // JS: if (isLastActive)
-        if is_last_active {
-            // Phase 1: Read current values and compute new values
-            let (new_maybe_disabled, new_maybe_locked, maybe_trapped_val, trapped_val) = {
-                let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                    Some(p) => p,
-                    None => return data,
-                };
-
-                // JS: this.maybeDisabled = this.maybeDisabled && !lockedMove;
-                let new_maybe_disabled = pokemon.maybe_disabled && final_locked_move.is_none();
-
-                // JS: this.maybeLocked = this.maybeLocked || this.maybeDisabled;
-                let new_maybe_locked = pokemon.maybe_locked.unwrap_or(false) || new_maybe_disabled;
-
-                (new_maybe_disabled, new_maybe_locked, pokemon.maybe_trapped, pokemon.trapped)
-            };
-
-            // Phase 2: Update Pokemon fields
-            {
-                let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                    Some(p) => p,
-                    None => return data,
-                };
-                pokemon.maybe_disabled = new_maybe_disabled;
-                pokemon.maybe_locked = Some(new_maybe_locked);
-            }
-
-            // JS: if (this.maybeDisabled) { data.maybeDisabled = this.maybeDisabled; }
-            if new_maybe_disabled {
-                data["maybeDisabled"] = serde_json::json!(true);
-            }
-
-            // JS: if (this.maybeLocked) { data.maybeLocked = this.maybeLocked; }
-            if new_maybe_locked {
-                data["maybeLocked"] = serde_json::json!(true);
-            }
-
-            // JS: if (canSwitchIn)
-            if can_switch_in {
-                // JS: if (this.trapped === true) { data.trapped = true; }
-                if trapped_val.is_trapped() {
-                    data["trapped"] = serde_json::json!(true);
-                // JS: else if (this.maybeTrapped) { data.maybeTrapped = true; }
-                } else if maybe_trapped_val {
-                    data["maybeTrapped"] = serde_json::json!(true);
-                }
-            }
+        if battle.pokemon_at(side_idx, poke_idx).is_none() { return serde_json::Value::Null; }
+        // JS: let lockedMove = this.getLockedMove(); const hardLocked = !!lockedMove;
+        let mut locked_move: Option<ID> = Pokemon::get_locked_move(battle, pokemon_pos);
+        let hard_locked = locked_move.is_some();
+        if hard_locked {
+            battle.sides[side_idx].pokemon[poke_idx].trapped = TrappedState::Visible;
         } else {
-            // JS: this.maybeDisabled = false;
-            // JS: this.maybeLocked = false;
-            // JS: this.maybeTrapped = false;
-            {
-                let pokemon = match battle.pokemon_at_mut(side_idx, poke_idx) {
-                    Some(p) => p,
-                    None => return data,
-                };
-                pokemon.maybe_disabled = false;
-                pokemon.maybe_locked = Some(false);
-                pokemon.maybe_trapped = false;
-            }
-
-            // JS: if (canSwitchIn) { if (this.trapped) data.trapped = true; }
-            if can_switch_in {
-                let trapped_val = {
-                    let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                        Some(p) => p,
-                        None => return data,
-                    };
-                    pokemon.trapped
-                };
-
-                if trapped_val.is_trapped() {
+            // lockedMove = this.maybeLocked ? null : this.getSemiLockedMove(true);
+            // SemiLockMove only has handlers in Gens 1-4.
+            locked_move = None;
+        }
+        let is_last_active = Pokemon::is_last_active(battle, pokemon_pos);
+        let can_switch_in = battle.can_switch(side_idx) > 0;
+        let mut moves = {
+            let trapped_before = battle.sides[side_idx].pokemon[poke_idx].trapped;
+            let p = &mut battle.sides[side_idx].pokemon[poke_idx];
+            let m = p.get_moves(locked_move.as_ref());
+            p.trapped = trapped_before;
+            m
+        };
+        if moves.is_empty() {
+            moves = vec![serde_json::json!({"move": "Struggle", "id": "struggle", "target": "randomNormal", "disabled": false})];
+            locked_move = Some(ID::from("struggle"));
+        }
+        let mut data = serde_json::json!({ "moves": moves });
+        {
+            let p = &mut battle.sides[side_idx].pokemon[poke_idx];
+            if hard_locked || !is_last_active {
+                p.maybe_disabled = false;
+                p.maybe_locked = Some(false);
+                p.maybe_trapped = false;
+                if (hard_locked || can_switch_in) && p.trapped.is_trapped() {
                     data["trapped"] = serde_json::json!(true);
                 }
-            }
-        }
-
-        // JS: if (!lockedMove)
-        if final_locked_move.is_none() {
-            // Read all the can* fields
-            let (can_mega_evo, can_mega_evo_x, can_mega_evo_y, can_ultra_burst, can_terastallize, has_dynamax_volatile) = {
-                let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                    Some(p) => p,
-                    None => return data,
-                };
-
-                (
-                    pokemon.can_mega_evo.clone(),
-                    pokemon.can_mega_evo_x.clone(),
-                    pokemon.can_mega_evo_y.clone(),
-                    pokemon.can_ultra_burst.clone(),
-                    pokemon.can_terastallize.clone(),
-                    pokemon.has_volatile(&ID::from("dynamax")),
-                )
-            };
-
-            // JS: if (this.canMegaEvo) data.canMegaEvo = true;
-            if can_mega_evo.is_some() {
-                data["canMegaEvo"] = serde_json::json!(true);
-            }
-
-            // JS: if (this.canMegaEvoX) data.canMegaEvoX = true;
-            if can_mega_evo_x.is_some() {
-                data["canMegaEvoX"] = serde_json::json!(true);
-            }
-
-            // JS: if (this.canMegaEvoY) data.canMegaEvoY = true;
-            if can_mega_evo_y.is_some() {
-                data["canMegaEvoY"] = serde_json::json!(true);
-            }
-
-            // JS: if (this.canUltraBurst) data.canUltraBurst = true;
-            if can_ultra_burst.is_some() {
-                data["canUltraBurst"] = serde_json::json!(true);
-            }
-
-            // JS: const canZMove = this.battle.actions.canZMove(this);
-            // JS: if (canZMove) data.canZMove = canZMove;
-            let can_z_move_result = crate::battle_actions::can_z_move(
-                battle,
-                side_idx,
-                poke_idx,
-            );
-            if let Some(can_z_move_data) = can_z_move_result {
-                data["canZMove"] = serde_json::to_value(can_z_move_data).unwrap();
-            }
-
-            // JS: if (this.getDynamaxRequest()) data.canDynamax = true;
-            let dynamax_request = {
-                let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                    Some(p) => p,
-                    None => return data,
-                };
-                pokemon.get_dynamax_request(false)
-            };
-
-            if dynamax_request.is_some() {
-                data["canDynamax"] = serde_json::json!(true);
-            }
-
-            // JS: if (data.canDynamax || this.volatiles['dynamax']) data.maxMoves = this.getDynamaxRequest(true);
-            if dynamax_request.is_some() || has_dynamax_volatile {
-                let max_moves = {
-                    let pokemon = match battle.pokemon_at(side_idx, poke_idx) {
-                        Some(p) => p,
-                        None => return data,
-                    };
-                    pokemon.get_dynamax_request(true)
-                };
-                if let Some(max_moves_data) = max_moves {
-                    data["maxMoves"] = max_moves_data;
+            } else {
+                let ml = p.maybe_locked.unwrap_or(false) || p.maybe_disabled;
+                p.maybe_locked = Some(ml);
+                if p.maybe_disabled { data["maybeDisabled"] = serde_json::json!(true); }
+                if ml { data["maybeLocked"] = serde_json::json!(true); }
+                if can_switch_in {
+                    if p.trapped == TrappedState::Visible {
+                        data["trapped"] = serde_json::json!(true);
+                    } else if p.maybe_trapped {
+                        data["maybeTrapped"] = serde_json::json!(true);
+                    }
                 }
             }
-
-            // JS: if (this.canTerastallize) data.canTerastallize = this.canTerastallize;
-            if let Some(tera_type) = can_terastallize {
-                data["canTerastallize"] = serde_json::json!(tera_type);
+        }
+        if locked_move.is_none() {
+            let (cme, cmx, cmy, cub, ctera, dyn_vol) = {
+                let p = &battle.sides[side_idx].pokemon[poke_idx];
+                (p.can_mega_evo.clone(), p.can_mega_evo_x.clone(), p.can_mega_evo_y.clone(), p.can_ultra_burst.clone(), p.can_terastallize.clone(), p.has_volatile(&ID::from("dynamax")))
+            };
+            if cme.is_some() { data["canMegaEvo"] = serde_json::json!(true); }
+            if cmx.is_some() { data["canMegaEvoX"] = serde_json::json!(true); }
+            if cmy.is_some() { data["canMegaEvoY"] = serde_json::json!(true); }
+            if cub.is_some() { data["canUltraBurst"] = serde_json::json!(true); }
+            if let Some(z) = crate::battle_actions::can_z_move(battle, side_idx, poke_idx) {
+                data["canZMove"] = serde_json::to_value(z).unwrap();
+            }
+            let dynamax_request = battle.sides[side_idx].pokemon[poke_idx].get_dynamax_request(false);
+            if dynamax_request.is_some() { data["canDynamax"] = serde_json::json!(true); }
+            if dynamax_request.is_some() || dyn_vol {
+                if let Some(mm) = battle.sides[side_idx].pokemon[poke_idx].get_dynamax_request(true) { data["maxMoves"] = mm; }
+            }
+            if let Some(t) = ctera {
+                if t != "false" { data["canTerastallize"] = serde_json::json!(t); }
             }
         }
-
-        // JS: return data;
         data
     }
 }

@@ -103,7 +103,7 @@ pub fn self_drops(
                             let mut boost_array = Vec::new();
                             boost_array.extend(boosts.ordered_pairs());
 
-                            battle.boost(&boost_array, source_pos, Some(source_pos), None, false, true);
+                            battle.boost(&boost_array, source_pos, Some(source_pos), Some(_move_id.as_str()), false, true);
                         }
 
                         // Apply status from self effect (to source)

@@ -229,7 +229,7 @@ pub fn spread_move_hit<'a>(
                 };
                 pokemon.to_string()
             };
-            battle.add("|-fail|", &[crate::battle::Arg::String(pokemon_ident)]);
+            battle.add("-fail", &[crate::battle::Arg::String(pokemon_ident)]);
             battle.attr_last_move(&["[still]"]);
             return (vec![DamageResult::Failed], targets_mut);
         }

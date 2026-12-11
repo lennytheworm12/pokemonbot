@@ -38,12 +38,7 @@ impl Pokemon {
             // In Rust, pokemon don't physically move in the array when they switch in
             // (unlike JavaScript which swaps them). So we use the pokemon's array index
             // (pokemon_pos.1) instead of pokemon.position to look up the team entry.
-            if pokemon_pos.1 < battle.sides[pokemon_pos.0].team.len() {
-                battle.sides[pokemon_pos.0].team[pokemon_pos.1].clone()
-            } else {
-                // No set found, use defaults
-                PokemonSet::default()
-            }
+            battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].set.clone()
         };
 
         // Calculate stats
@@ -221,12 +216,7 @@ impl Pokemon {
         // Get the pokemon's set (we need position to find it in side.team)
         let pokemon_set = {
             // Find this pokemon's set from the side's team
-            if self.position < battle.sides[self.side_index].team.len() {
-                battle.sides[self.side_index].team[self.position].clone()
-            } else {
-                // No set found, use defaults
-                PokemonSet::default()
-            }
+            self.set.clone()
         };
 
         let mut stats = battle.spread_modify(&StatsTable::from(base_stats), &pokemon_set);

@@ -24,6 +24,8 @@ impl Pokemon {
 
                 slot.pp = base_pp as u8;
                 slot.maxpp = base_pp as u8;
+                slot.target = Some(move_data.target.clone());
+                slot.move_name = move_data.name.clone();
             }
         }
 
@@ -45,6 +47,8 @@ impl Pokemon {
 
                 slot.pp = base_pp as u8;
                 slot.maxpp = base_pp as u8;
+                slot.target = Some(move_data.target.clone());
+                slot.move_name = move_data.name.clone();
             }
         }
     }
