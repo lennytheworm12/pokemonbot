@@ -358,5 +358,6 @@ learning rate). State is saved every iteration: rerun the same command to resume
 python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda --variants
 powershell -ExecutionPolicy Bypass -File scripts\train_rl.ps1 -Name rl1 -Extra "--variants"   # detached on Windows
 New-Item runs\rl1\STOP          # stop cleanly after the current iteration
+# small GPU (e.g. 6 GB): add --micro-batch 512 to split each minibatch with gradient accumulation (same results)
 python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,rl1_it200=runs/rl1/snapshots/it00200.pt
 ```

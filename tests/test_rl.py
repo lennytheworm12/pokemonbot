@@ -114,6 +114,17 @@ def test_replay_reproduces_play_and_update_runs(tiny_ckpt):
     assert st["ratio_dev_first"] < 1e-3
     assert st["kl_ref"] > 0 and np.isfinite(st["pg_loss"])
 
+    # Gradient accumulation in micro-batches gives the same update as one big minibatch.
+    import copy
+    a, b = copy.deepcopy(model), copy.deepcopy(model)
+    cfg = PPOConfig(epochs=1, minibatch_steps=10 ** 6, window=4, target_kl=10, temperature=0.5)
+    sa = ppo_update(a, ref, torch.optim.SGD(a.parameters(), lr=0.1), trajs, cfg, torch.device("cpu"), random.Random(1), beta=0.1)
+    cfg.micro_steps = 20
+    sb = ppo_update(b, ref, torch.optim.SGD(b.parameters(), lr=0.1), trajs, cfg, torch.device("cpu"), random.Random(1), beta=0.1)
+    for pa, pb in zip(a.parameters(), b.parameters()):
+        assert torch.allclose(pa, pb, atol=1e-5)
+    assert abs(sa["pg_loss"] - sb["pg_loss"]) < 1e-4 and abs(sa["grad_norm"] - sb["grad_norm"]) < 1e-4
+
 
 @needs_node
 def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):

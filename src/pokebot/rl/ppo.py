@@ -45,6 +45,8 @@ class PPOConfig:
     ent_coef: float = 0.003
     epochs: int = 3
     minibatch_steps: int = 4096   # decisions per gradient step (grouped by trajectory)
+    micro_steps: int = 0          # >0: run each minibatch in pieces of this many decisions,
+                                  # accumulating gradients (same result, less GPU memory)
     lr: float = 3e-5
     grad_clip: float = 1.0
     target_kl: float = 0.03       # stop the epoch loop early if the policy moved this far
@@ -130,11 +132,31 @@ def _masked_kl(logp: torch.Tensor, logq: torch.Tensor, mask: torch.Tensor) -> to
     return (p * (logp - logq)).masked_fill(~mask, 0.0).sum(-1)
 
 
+def _chunks(lengths: Sequence[int], max_steps: int) -> list[list[int]]:
+    """Split trajectories (by position) into consecutive groups of at most max_steps decisions
+    (a trajectory is never split; a longer one gets a group of its own)."""
+    out, cur, n = [], [], 0
+    for j, T in enumerate(lengths):
+        if cur and max_steps and n + T > max_steps:
+            out.append(cur)
+            cur, n = [], 0
+        cur.append(j)
+        n += T
+    if cur:
+        out.append(cur)
+    return out
+
+
 def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optimizer,
                trajs: Sequence[Trajectory], cfg: PPOConfig, device: torch.device, rng: random.Random,
                beta: float = 0.0, shaping: float = 0.0, train_policy: bool = True) -> dict[str, float]:
     """One PPO update over a batch of trajectories. With train_policy=False only the value
-    head's loss is used (value warm-up)."""
+    head's loss is used (value warm-up).
+
+    Each minibatch can be run in micro-batches of at most `cfg.micro_steps` decisions with
+    gradients accumulated, to fit a small GPU. Losses are summed per decision and divided by
+    the minibatch's totals, and advantages are normalised over the whole minibatch, so the
+    gradient is the same as one pass over the minibatch (up to float rounding)."""
     gae = [returns_and_advantages(t, cfg, shaping) for t in trajs]
     stats: dict[str, list[float]] = {}
     model.eval()  # no dropout: log-probs must match the ones recorded at play time
@@ -143,37 +165,60 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
     for epoch in range(cfg.epochs):
         for mb in _minibatches(trajs, cfg.minibatch_steps, rng):
             sub = [trajs[i] for i in mb]
-            ret = torch.from_numpy(np.concatenate([gae[i][0] for i in mb])).to(device)
-            adv = torch.from_numpy(np.concatenate([gae[i][1] for i in mb])).to(device)
-            act = torch.from_numpy(np.concatenate([t.action for t in sub])).to(device)
-            old_logp = torch.from_numpy(np.concatenate([t.logp for t in sub])).to(device)
-            logits, value, mask = evaluate_trajectories(model, sub, cfg.window, device)
-            logp_all = torch.log_softmax(logits.float() / cfg.temperature, -1)
-            logp = logp_all.gather(1, act[:, None]).squeeze(1)
-            log_ratio = logp - old_logp
-            ratio = log_ratio.exp()
-            # Decisions with one legal action carry no policy signal.
-            choice = mask.sum(-1) > 1
-            a = adv[choice]
-            a = (a - a.mean()) / (a.std() + 1e-8) if a.numel() > 1 else a
-            pg = -torch.min(ratio[choice] * a, ratio[choice].clamp(1 - cfg.clip, 1 + cfg.clip) * a).mean() \
-                if a.numel() else logits.new_zeros(())
-            target = ((ret + 1) / 2).clamp(0, 1)
-            vloss = F.binary_cross_entropy_with_logits(value.float(), target)
-            p_all = logp_all.exp()
-            ent = -(p_all * logp_all).masked_fill(~mask, 0.0).sum(-1)[choice].mean() if choice.any() else logits.new_zeros(())
-            kl_ref = logits.new_zeros(())
-            if ref is not None:
-                with torch.no_grad():
-                    ref_logits, _, _ = evaluate_trajectories(ref, sub, cfg.window, device)
-                    ref_logp = torch.log_softmax(ref_logits.float() / cfg.temperature, -1)
-                kl_ref = _masked_kl(logp_all, ref_logp, mask)[choice].mean() if choice.any() else kl_ref
-            if train_policy:
-                loss = pg + cfg.vf_coef * vloss + beta * kl_ref - cfg.ent_coef * ent
-            else:
-                loss = cfg.vf_coef * vloss
+            # Minibatch-wide totals, from the recorded action masks.
+            choice_np = np.concatenate([t.states["action_mask"].sum(-1) > 1 for t in sub])
+            adv_np = np.concatenate([gae[i][1] for i in mb])
+            n_all, n_choice = len(choice_np), int(choice_np.sum())
+            a_sel = adv_np[choice_np]
+            a_mean = float(a_sel.mean()) if n_choice else 0.0
+            a_std = float(a_sel.std(ddof=1)) if n_choice > 1 else 1.0
             opt.zero_grad(set_to_none=True)
-            loss.backward()
+            sums = {"pg": 0.0, "v": 0.0, "ent": 0.0, "kl_ref": 0.0, "akl": 0.0, "clip": 0.0, "ratio_dev": 0.0}
+            targets, preds = [], []
+            for chunk in _chunks([len(t) for t in sub], cfg.micro_steps):
+                csub = [sub[j] for j in chunk]
+                cmb = [mb[j] for j in chunk]
+                ret = torch.from_numpy(np.concatenate([gae[i][0] for i in cmb])).to(device)
+                adv = torch.from_numpy(np.concatenate([gae[i][1] for i in cmb])).to(device)
+                act = torch.from_numpy(np.concatenate([t.action for t in csub])).to(device)
+                old_logp = torch.from_numpy(np.concatenate([t.logp for t in csub])).to(device)
+                logits, value, mask = evaluate_trajectories(model, csub, cfg.window, device)
+                logp_all = torch.log_softmax(logits.float() / cfg.temperature, -1)
+                logp = logp_all.gather(1, act[:, None]).squeeze(1)
+                log_ratio = logp - old_logp
+                ratio = log_ratio.exp()
+                # Decisions with one legal action carry no policy signal.
+                choice = mask.sum(-1) > 1
+                zero = logits.new_zeros(())
+                a = (adv[choice] - a_mean) / (a_std + 1e-8)
+                r = ratio[choice]
+                pg = -torch.min(r * a, r.clamp(1 - cfg.clip, 1 + cfg.clip) * a).sum() if a.numel() else zero
+                target = ((ret + 1) / 2).clamp(0, 1)
+                vloss = F.binary_cross_entropy_with_logits(value.float(), target, reduction="sum")
+                p_all = logp_all.exp()
+                ent = -(p_all * logp_all).masked_fill(~mask, 0.0).sum(-1)[choice].sum() if choice.any() else zero
+                kl_ref = zero
+                if ref is not None:
+                    with torch.no_grad():
+                        ref_logits, _, _ = evaluate_trajectories(ref, csub, cfg.window, device)
+                        ref_logp = torch.log_softmax(ref_logits.float() / cfg.temperature, -1)
+                    kl_ref = _masked_kl(logp_all, ref_logp, mask)[choice].sum() if choice.any() else zero
+                nc = max(n_choice, 1)
+                if train_policy:
+                    loss = (pg + beta * kl_ref - cfg.ent_coef * ent) / nc + cfg.vf_coef * vloss / n_all
+                else:
+                    loss = cfg.vf_coef * vloss / n_all
+                loss.backward()
+                with torch.no_grad():
+                    sums["pg"] += pg.item()
+                    sums["v"] += vloss.item()
+                    sums["ent"] += ent.item()
+                    sums["kl_ref"] += kl_ref.item()
+                    sums["akl"] += ((ratio - 1) - log_ratio)[choice].sum().item()
+                    sums["clip"] += ((r - 1).abs() > cfg.clip).float().sum().item()
+                    sums["ratio_dev"] = max(sums["ratio_dev"], (ratio - 1).abs().max().item())
+                    targets.append(target)
+                    preds.append(torch.sigmoid(value.float()))
             if not train_policy:
                 # Value warm-up must not move the policy: the trunk is shared, so only the
                 # value head may learn here.
@@ -182,15 +227,16 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                         p.grad = None
             gn = torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
             opt.step()
+            nc = max(n_choice, 1)
+            approx_kl = sums["akl"] / nc
             with torch.no_grad():
-                approx_kl = ((ratio - 1) - log_ratio)[choice].mean().item() if choice.any() else 0.0
-                clipfrac = ((ratio[choice] - 1).abs() > cfg.clip).float().mean().item() if choice.any() else 0.0
-                ev = 1 - torch.var(target - torch.sigmoid(value.float())) / (torch.var(target) + 1e-8)
-            for k, v in {"pg_loss": pg.item(), "value_bce": vloss.item(), "entropy": ent.item(),
-                         "kl_ref": kl_ref.item(), "approx_kl": approx_kl, "clipfrac": clipfrac,
-                         "explained_var": ev.item(), "grad_norm": float(gn),
+                tg, pr = torch.cat(targets), torch.cat(preds)
+                ev = (1 - torch.var(tg - pr) / (torch.var(tg) + 1e-8)).item()
+            for k, v in {"pg_loss": sums["pg"] / nc, "value_bce": sums["v"] / n_all, "entropy": sums["ent"] / nc,
+                         "kl_ref": sums["kl_ref"] / nc, "approx_kl": approx_kl, "clipfrac": sums["clip"] / nc,
+                         "explained_var": ev, "grad_norm": float(gn),
                          # before any update the ratio must be exactly 1 (replay = play)
-                         "ratio_dev_first": (ratio - 1).abs().max().item() if first else math.nan}.items():
+                         "ratio_dev_first": sums["ratio_dev"] if first else math.nan}.items():
                 if not math.isnan(v):
                     stats.setdefault(k, []).append(v)
             first = False

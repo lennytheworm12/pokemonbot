@@ -3,7 +3,7 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters and --hours). Create runs/rl1/STOP to stop cleanly after the iteration.
+flags, except --iters, --hours and --micro-batch). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -34,6 +34,9 @@ def main() -> int:
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--variants", action="store_true", help="opponents play usage-based variants (needs data/usage)")
     ap.add_argument("--lr", type=float, default=3e-5)
+    ap.add_argument("--micro-batch", type=int, default=0,
+                    help="split each minibatch into pieces of this many decisions (gradient accumulation; "
+                         "same result, less GPU memory). Can be changed when resuming.")
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--minibatch", type=int, default=4096)
     ap.add_argument("--beta-start", type=float, default=0.10)
@@ -60,7 +63,7 @@ def main() -> int:
                    beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
                    eval_every=args.eval_every, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed,
-                   ppo=PPOConfig(lr=args.lr, temperature=args.temperature, epochs=args.epochs, minibatch_steps=args.minibatch),
+                   ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch, epochs=args.epochs, minibatch_steps=args.minibatch),
                    league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
                                        anchor_share=args.anchor_share, baseline_share=args.baseline_share))
     args.out.mkdir(parents=True, exist_ok=True)
@@ -73,7 +76,10 @@ def main() -> int:
         log_f.flush()
 
     tr = Trainer(args.out, cfg, args.init, anchors, log=log)
-    tr.cfg.iters = args.iters  # the one setting a resumed run takes from the command line
+    # Settings a resumed run takes from the command line: length, and micro-batching (which
+    # changes memory use, not results).
+    tr.cfg.iters = args.iters
+    tr.cfg.ppo.micro_steps = args.micro_batch
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0
