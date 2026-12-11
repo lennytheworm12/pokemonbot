@@ -84,22 +84,27 @@ impl Battle {
     /// Name of the condition with this id, as Showdown's `dex.conditions.get(id).name` gives it
     /// (falls back to the move/ability/item that embeds the condition).
     pub fn condition_name(&self, id: &str) -> String {
+        // Mirrors DexConditions#getByID name resolution.
         let dex = &self.dex;
-        if let Some(c) = dex.conditions().get_by_id(&ID::new(id)) {
-            if let Some(n) = &c.name {
-                return n.clone();
-            }
+        let iid = ID::new(id);
+        if let Some(r) = dex.rulesets.get(&iid) { return r.name.clone(); }
+        if let Some(c) = dex.conditions().get_by_id(&iid) {
+            return c.name.clone().unwrap_or_else(|| id.to_string());
         }
-        if let Some(m) = dex.moves().get_by_id(&ID::new(id)) {
-            return m.name.clone();
+        if let Some(m) = dex.moves().get_by_id(&iid) {
+            if m.condition.is_some() { return m.name.clone(); }
         }
-        if let Some(a) = dex.abilities().get_by_id(&ID::new(id)) {
-            return a.name.clone();
+        if let Some(a) = dex.abilities().get_by_id(&iid) {
+            if a.extra.contains_key("condition") { return a.name.clone(); }
         }
-        if let Some(i) = dex.items().get_by_id(&ID::new(id)) {
-            return i.name.clone();
+        if let Some(i) = dex.items().get_by_id(&iid) {
+            if i.extra.contains_key("condition") { return i.name.clone(); }
         }
-        id.to_string()
+        match id {
+            "recoil" => "Recoil".to_string(),
+            "drain" => "Drain".to_string(),
+            _ => id.to_string(),
+        }
     }
 
     /// Effect#fullname: "move: X", "ability: X", "item: X", "pokemon: X", else the condition name.
@@ -130,5 +135,47 @@ impl Battle {
             EffectType::Species | EffectType::Format | EffectType::Rule | EffectType::Ruleset => e.name.to_string(),
             _ => self.condition_name(e.id.as_str()),
         }
+    }
+}
+
+impl Battle {
+    /// Common `-status` start line of the major status conditions (data/conditions.ts onStart).
+    /// `item`: (item id, log text) special case such as Flame Orb / Toxic Orb.
+    pub fn status_start_log(
+        &mut self,
+        target: (usize, usize),
+        status: &str,
+        source: Option<(usize, usize)>,
+        source_effect: Option<&Effect>,
+        item: Option<(&str, &str)>,
+        move_from: bool,
+    ) {
+        let t = self.ident(target);
+        let src = source.map(|s| self.ident(s)).unwrap_or_default();
+        if let (Some((id, text)), Some(e)) = (item, source_effect) {
+            if e.id.as_str() == id {
+                self.add("-status", &[t.into(), status.into(), text.into()]);
+                return;
+            }
+        }
+        match source_effect.map(|e| e.effect_type) {
+            Some(EffectType::Ability) => {
+                let name = self.effect_name(source_effect.unwrap());
+                self.add("-status", &[t.into(), status.into(), format!("[from] ability: {}", name).into(), format!("[of] {}", src).into()]);
+            }
+            Some(EffectType::Move) | Some(EffectType::MoveSelf) | Some(EffectType::ZMove) if move_from => {
+                let name = self.effect_name(source_effect.unwrap());
+                self.add("-status", &[t.into(), status.into(), format!("[from] move: {}", name).into()]);
+            }
+            _ => self.add("-status", &[t.into(), status.into()]),
+        }
+    }
+}
+
+impl Battle {
+    /// `${side}`: "p1: Name".
+    pub fn side_ident(&self, side_idx: usize) -> String {
+        let s = &self.sides[side_idx];
+        format!("{}: {}", s.id_str(), s.name)
     }
 }

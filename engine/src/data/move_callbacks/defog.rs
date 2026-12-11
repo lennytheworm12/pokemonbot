@@ -117,11 +117,11 @@ pub fn on_hit(
 
                 // Get condition name from dex
                 // Conditions don't have separate data, just use the ID string
-                let condition_name = condition_id.to_string();
+                let condition_name = battle.condition_name(condition_id.as_str());
 
-                let side_id = if target_side_index == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(target_side_index);
                 (
-                    crate::battle::Arg::Str(side_id),
+                    crate::battle::Arg::String(side_id_owned),
                     source_pokemon.to_string(),
                     condition_name,
                 )
@@ -171,11 +171,11 @@ pub fn on_hit(
 
                 // Get condition name from dex
                 // Conditions don't have separate data, just use the ID string
-                let condition_name = condition_id.to_string();
+                let condition_name = battle.condition_name(condition_id.as_str());
 
-                let side_id = if source_side_index == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(source_side_index);
                 (
-                    crate::battle::Arg::Str(side_id),
+                    crate::battle::Arg::String(side_id_owned),
                     source_pokemon.to_string(),
                     condition_name,
                 )

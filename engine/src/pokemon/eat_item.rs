@@ -181,7 +181,7 @@ impl Pokemon {
                 None => return None,
             };
             let pokemon_str = format!("{}", pokemon);
-            let item_str = item_id.to_string();
+            let item_str = battle.dex.items().get_by_id(&item_id).map(|i| i.name.clone()).unwrap_or_else(|| item_id.to_string());
             vec![Arg::String(pokemon_str), Arg::String(item_str), Arg::String("[eat]".to_string())]
         };
         // All borrows dropped - now safe to call battle.add

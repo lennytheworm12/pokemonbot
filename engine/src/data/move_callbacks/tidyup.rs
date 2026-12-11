@@ -93,7 +93,7 @@ pub fn on_hit(
 
             if removed {
                 // this.add('-sideend', side, this.dex.conditions.get(sideCondition).name);
-                let side_id = if side_index == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(side_index); let side_id = side_id_owned.as_str();
                 let condition_name = condition_id.to_string();
 
                 battle.add(
@@ -128,7 +128,7 @@ pub fn on_hit(
     }
 
     // return !!this.boost({ atk: 1, spe: 1 }, pokemon, pokemon, null, false, true) || success;
-    let boost_success = battle.boost(&[("atk", 1), ("spe", 1)], pokemon, Some(pokemon), None, false, false);
+    let boost_success = battle.boost(&[("atk", 1), ("spe", 1)], pokemon, Some(pokemon), None, false, true);
 
     // In JavaScript, this returns `!!boost_result || success`
     // If boost fails (stats maxed) and no subs/hazards were cleared, returns false

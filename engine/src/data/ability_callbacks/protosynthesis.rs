@@ -177,12 +177,12 @@ pub mod condition {
 
         // Add start message with best stat
         let display_stat = match best_stat {
-            StatID::Atk => "Atk",
-            StatID::Def => "Def",
-            StatID::SpA => "SpA",
-            StatID::SpD => "SpD",
-            StatID::Spe => "Spe",
-            _ => "Atk", // Fallback
+            StatID::Atk => "atk",
+            StatID::Def => "def",
+            StatID::SpA => "spa",
+            StatID::SpD => "spd",
+            StatID::Spe => "spe",
+            _ => "atk", // Fallback
         };
 
         battle.add("-start", &[

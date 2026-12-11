@@ -281,7 +281,7 @@ pub mod condition {
             None => return EventResult::Continue,
         };
 
-        let side_arg = crate::battle::Arg::Str(if side == 0 { "p1" } else { "p2" });
+        let side_ident_owned = battle.side_ident(side); let side_arg = crate::battle::Arg::Str(side_ident_owned.as_str());
 
         if let Some(source) = source_pos {
             let has_persistent = {
@@ -317,7 +317,7 @@ pub mod condition {
             None => return EventResult::Continue,
         };
 
-        let side_arg = crate::battle::Arg::Str(if side == 0 { "p1" } else { "p2" });
+        let side_ident_owned = battle.side_ident(side); let side_arg = crate::battle::Arg::Str(side_ident_owned.as_str());
 
         battle.add("-sideend", &[side_arg, "Safeguard".into()]);
 

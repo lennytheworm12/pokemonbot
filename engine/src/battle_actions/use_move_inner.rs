@@ -565,13 +565,7 @@ pub fn use_move_inner(
                     if let Some(ref boost_table) = z_move_data.boost {
                         // Convert BoostsTable to array format for boost method
                         let mut boosts_array: Vec<(&str, i8)> = Vec::new();
-                        if boost_table.atk != 0 { boosts_array.push(("atk", boost_table.atk)); }
-                        if boost_table.def != 0 { boosts_array.push(("def", boost_table.def)); }
-                        if boost_table.spa != 0 { boosts_array.push(("spa", boost_table.spa)); }
-                        if boost_table.spd != 0 { boosts_array.push(("spd", boost_table.spd)); }
-                        if boost_table.spe != 0 { boosts_array.push(("spe", boost_table.spe)); }
-                        if boost_table.accuracy != 0 { boosts_array.push(("accuracy", boost_table.accuracy)); }
-                        if boost_table.evasion != 0 { boosts_array.push(("evasion", boost_table.evasion)); }
+                        boosts_array.extend(boost_table.ordered_pairs());
 
                         // Need to drop borrow before calling battle methods
                         drop(am_borrowed);

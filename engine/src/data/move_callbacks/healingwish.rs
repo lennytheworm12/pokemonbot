@@ -114,7 +114,7 @@ pub mod condition {
 
         if !is_fainted && (hp < maxhp || has_status) {
             // target.heal(target.maxhp);
-            battle.heal(maxhp, Some(target), None, None);
+            if let Some(p) = battle.pokemon_at_mut(target.0, target.1) { p.heal(maxhp); }
 
             // target.clearStatus();
             Pokemon::clear_status(battle, target);

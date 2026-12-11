@@ -299,6 +299,31 @@ impl Battle {
         target: Option<crate::event::EventTarget>,
         source: Option<(usize, usize)>,
         source_effect: Option<&Effect>,
+        relay_var: EventResult,
+        on_effect: bool,
+        fast_exit: bool,
+    ) -> EventResult {
+        static TRACE: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
+        let tr = TRACE.get_or_init(|| std::env::var("EVTRACE").ok().map(|v| v.split(',').map(|x| x.to_string()).collect()));
+        if let Some(evs) = tr {
+            if evs.iter().any(|e| e == event_id || e == "*") {
+                let before = format!("{:?}", relay_var);
+                let tp = target.as_ref().and_then(|t| t.as_pokemon());
+                let eff = source_effect.map(|e| e.id.as_str().to_string()).unwrap_or_default();
+                let r = self.run_event_inner(event_id, target, source, source_effect, relay_var, on_effect, fast_exit);
+                eprintln!("EV t{} {} tgt={:?} src={:?} eff={} {} -> {:?}", self.turn, event_id, tp, source, eff, before, r);
+                return r;
+            }
+        }
+        self.run_event_inner(event_id, target, source, source_effect, relay_var, on_effect, fast_exit)
+    }
+
+    pub fn run_event_inner(
+        &mut self,
+        event_id: &str,
+        target: Option<crate::event::EventTarget>,
+        source: Option<(usize, usize)>,
+        source_effect: Option<&Effect>,
         mut relay_var: EventResult,
         on_effect: bool,
         fast_exit: bool,

@@ -27,7 +27,7 @@ pub mod condition {
         let side_index = battle.with_effect_state_ref(|state| state.side).flatten();
 
         if let Some(side_idx) = effect_side_index.or(side_index) {
-            let side_id = if side_idx == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_idx); let side_id = side_id_owned.as_str();
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sidestart", &[side_arg, "Spikes".into()]);
         }
@@ -68,7 +68,7 @@ pub mod condition {
         let side_index = battle.with_effect_state_ref(|state| state.side).flatten();
 
         if let Some(side_idx) = effect_side_index.or(side_index) {
-            let side_id = if side_idx == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_idx); let side_id = side_id_owned.as_str();
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sidestart", &[side_arg, "Spikes".into()]);
         }

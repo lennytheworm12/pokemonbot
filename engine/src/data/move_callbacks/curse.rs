@@ -108,6 +108,7 @@ pub fn on_try_hit(
                     spe: -1,
                     accuracy: 0,
                     evasion: 0,
+                    order: 5 | (1 << 3) | (2 << 6), // spe, atk, def (JS key order)
                 }),
                 ..Default::default()
             });

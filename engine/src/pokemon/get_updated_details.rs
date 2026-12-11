@@ -9,7 +9,8 @@ impl Pokemon {
 
     pub fn updated_details(&self, level: u8) -> String {
         let dex = &*crate::dex::global_dex::GLOBAL_DEX;
-        let sp = dex.species().get_by_id(&self.species_id);
+        // Raw entry (not the cosmetic-forme fallback), so "Gastrodon-East" keeps its own name.
+        let sp = dex.species.get(&self.species_id).or_else(|| dex.species().get_by_id(&self.species_id));
         let mut name = sp.map(|s| s.name.clone()).unwrap_or_else(|| self.species_id.as_str().to_string());
         if name == "Greninja-Bond" || name == "Rockruff-Dusk" {
             if let Some(b) = sp.and_then(|s| s.base_species.clone()) { name = b; }

@@ -118,7 +118,7 @@ pub fn try_spread_move_hit(
         "allAdjacent" | "allAdjacentFoes" | "all"
     );
 
-    if targets.len() > 1 || is_multi_target {
+    if targets.len() > 1 {
         if active_move.smart_target != Some(true) {
             if battle.turn >= 64 && battle.turn <= 66 {
                 debug_elog!("[TRY_SPREAD_MOVE_HIT] Setting spread_hit=true for move={}, targets.len()={}, is_multi_target={}",
@@ -482,7 +482,10 @@ pub fn try_spread_move_hit(
     // JS: if (move.spreadHit) this.battle.attrLastMove('[spread] ' + hitSlot.join(','));
     if active_move.spread_hit {
         // Get slot indices for each target
-        let hit_slots: Vec<String> = target_list.iter().map(|(_, idx)| idx.to_string()).collect();
+        let hit_slots: Vec<String> = target_list.iter().map(|&(s, i)| {
+            let pos = battle.sides[s].pokemon[i].position;
+            format!("{}{}", battle.sides[s].id_str(), (b'a' + pos as u8) as char)
+        }).collect();
         let spread_str = format!("[spread] {}", hit_slots.join(","));
         battle.attr_last_move(&[&spread_str]);
     }

@@ -39,35 +39,7 @@ pub fn on_start(
     };
 
     // if (sourceEffect && sourceEffect.effectType === 'Ability')
-    let is_ability = battle.effect.as_ref()
-        .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-        .is_some();
-
-    if is_ability {
-        // this.add('-status', target, 'frz', '[from] ability: ' + sourceEffect.name, `[of] ${source}`);
-        let ability_name = battle.effect.as_ref()
-            .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-            .map(|ab| ab.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string());
-
-        let source_ident = battle.active_pokemon
-            .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-            .map(|p| p.to_string())
-            .unwrap_or_else(|| String::new());
-
-        battle.add(
-            "-status",
-            &[
-                Arg::String(target_ident),
-                Arg::Str("frz"),
-                Arg::String(format!("[from] ability: {}", ability_name)),
-                Arg::String(format!("[of] {}", source_ident)),
-            ],
-        );
-    } else {
-        // this.add('-status', target, 'frz');
-        battle.add("-status", &[Arg::String(target_ident), Arg::Str("frz")]);
-    }
+    battle.status_start_log(pokemon_pos, "frz", _source_pos, _effect, None, false);
 
     // if (target.species.name === 'Shaymin-Sky' && target.baseSpecies.baseSpecies === 'Shaymin')
     let is_shaymin_sky = {

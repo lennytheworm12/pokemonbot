@@ -110,6 +110,7 @@ impl Side {
 
         let mut effect_state = crate::event_system::EffectState::new(status_id.clone());
         effect_state.duration = status_duration;
+        effect_state.side = Some(self.n);
         effect_state.source = source_pos;
         effect_state.source_slot = source_slot;
 
@@ -183,6 +184,7 @@ impl Side {
         }
         let mut state = EffectState::new(id.clone());
         state.duration = duration;
+        state.side = Some(self.n);
         self.side_conditions.insert(id, SharedEffectState::new(state));
         true
     }

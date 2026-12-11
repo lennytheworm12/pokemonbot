@@ -110,347 +110,155 @@ impl Battle {
         is_secondary: bool,
         is_self: bool,
     ) -> bool {
-        let (target_side, target_idx) = target;
-
-        // Get Pokemon name for logging
-        let _pokemon_name = if let Some(pokemon) = self.pokemon_at(target_side, target_idx) {
-            pokemon.name.clone()
-        } else {
-            "Unknown".to_string()
-        };
-
-        let _boost_str: Vec<String> = boosts.iter()
-            .map(|(stat, value)| format!("{}:{:+}", stat, value))
-            .collect();
-        crate::trace_boost!("turn={}, target={}, boosts=[{}], effect={:?}",
-            self.turn, _pokemon_name, _boost_str.join(", "), effect);
-
-        // Create a BoostsTable from the input boosts for the AfterBoost event
-        let mut boost_table = crate::dex_data::BoostsTable::new();
-        for (stat, value) in boosts.iter() {
-            match *stat {
-                "atk" => boost_table.atk = *value,
-                "def" => boost_table.def = *value,
-                "spa" => boost_table.spa = *value,
-                "spd" => boost_table.spd = *value,
-                "spe" => boost_table.spe = *value,
-                "accuracy" => boost_table.accuracy = *value,
-                "evasion" => boost_table.evasion = *value,
-                _ => {}
-            }
-        }
-
-        // JS: if (!target?.hp) return 0;
-        // JS: if (!target.isActive) return false;
-        {
-            let side = match self.sides.get(target_side) {
-                Some(s) => s,
-                None => return false,
-            };
-            let pokemon = match side.pokemon.get(target_idx) {
-                Some(p) => p,
-                None => return false,
-            };
-            if pokemon.hp == 0 || !pokemon.is_active {
-                return false;
-            }
-        }
-
-        // JS: if (this.gen > 5 && !target.side.foePokemonLeft()) return false;
-        if self.gen > 5 {
-            let foe_side = if target_side == 0 { 1 } else { 0 };
-            if foe_side < self.sides.len() {
-                let foe_pokemon_left = self.sides[foe_side].pokemon.iter().any(|p| p.hp > 0);
-                if !foe_pokemon_left {
-                    return false;
-                }
-            }
-        }
-
-        // JS: if (this.event) { effect ||= this.effect; }
-        // When effect is None, fall back to the current effect context (e.g., Intimidate ability)
-        // NOTE: In JS, this.effect is the current effect (set by set_effect_context), NOT this.event.effect
+        // JS: if (this.event) { target ||= event.target; source ||= event.source; effect ||= this.effect; }
+        let mut source = source;
         let effect_obj: Option<Effect> = if let Some(e) = effect {
             Some(self.create_effect_from_str(e))
-        } else {
-            // Fall back to self.effect (the current effect context)
-            // This matches JS: effect ||= this.effect
+        } else if self.event.is_some() {
             self.effect.clone()
+        } else {
+            None
         };
+        if source.is_none() {
+            if let Some(ev) = &self.event { source = ev.source; }
+        }
+        let (ts, ti) = target;
+        {
+            let Some(p) = self.sides.get(ts).and_then(|s| s.pokemon.get(ti)) else { return false };
+            if p.hp == 0 || !p.is_active { return false; }
+        }
+        if self.gen > 5 {
+            let foe_left: usize = self.sides.iter().enumerate().filter(|(i, _)| *i != ts).map(|(_, s)| s.pokemon_left).sum();
+            if foe_left == 0 { return false; }
+        }
 
-        // JS: boost = this.runEvent('ChangeBoost', target, source, effect, { ...boost });
-        // This event allows abilities like Contrary/Simple to modify boost amounts before they're applied
-        let change_boost_result = self.run_event(
-            "ChangeBoost",
-            Some(crate::event::EventTarget::Pokemon(target)),
-            source,
-            effect_obj.as_ref(),
-            EventResult::Boost(boost_table.clone()),
-            false,
-            false
-        );
+        const NAMES: [&str; 7] = ["atk", "def", "spa", "spd", "spe", "accuracy", "evasion"];
+        let idx = |n: &str| NAMES.iter().position(|x| *x == n);
+        // Input key order (JS object insertion order)
+        let mut key_order: Vec<usize> = Vec::new();
+        let mut boost_table = crate::dex_data::BoostsTable::new();
+        for (stat, value) in boosts.iter() {
+            if let Some(i) = idx(stat) {
+                boost_table.set_index(i, *value);
+                boost_table.push_order(i);
+                if !key_order.contains(&i) { key_order.push(i); }
+            }
+        }
 
-        // Get the modified boost table from ChangeBoost (e.g., Contrary inverts boosts)
-        let boost_after_change = match change_boost_result {
+        // JS: boost = this.runEvent('ChangeBoost', ...)
+        let changed = match self.run_event(
+            "ChangeBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(),
+            EventResult::Boost(boost_table.clone()), false, false,
+        ) {
             EventResult::Boost(b) => b,
-            _ => boost_table.clone(), // Fall back to original if no boost returned
+            _ => boost_table.clone(),
         };
-
-        // JS: boost = target.getCappedBoost(boost);
-        // Clamp boosts to [-6, 6] range - done per-stat below
-
-        // JS: boost = this.runEvent('TryBoost', target, source, effect, { ...boost });
-        // This event can prevent boosts from being applied (e.g., Clear Body, Keen Eye abilities)
-        // The boost table is passed to handlers which can modify it (e.g., set accuracy to 0)
-        let try_boost_result = self.run_event("TryBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(), EventResult::Boost(boost_after_change.clone()), false, false);
-
-        // Get the modified boost table from the event result
-        let modified_boost_table = match try_boost_result {
+        let get = |t: &crate::dex_data::BoostsTable, i: usize| -> i8 {
+            match i { 0 => t.atk, 1 => t.def, 2 => t.spa, 3 => t.spd, 4 => t.spe, 5 => t.accuracy, _ => t.evasion }
+        };
+        // JS: boost = target.getCappedBoost(boost); (zero deltas dropped, capped-to-zero kept)
+        let mut capped = crate::dex_data::BoostsTable::new();
+        capped.order = boost_table.order;
+        let mut present = [false; 7];
+        {
+            let p = &self.sides[ts].pokemon[ti];
+            for i in 0..7 {
+                let delta = get(&changed, i) as i32;
+                if delta == 0 { continue; }
+                let cur = get(&p.boosts, i) as i32;
+                let c = (cur + delta).clamp(-6, 6) - cur;
+                capped.set_index(i, c as i8);
+                present[i] = true;
+                if !key_order.contains(&i) { key_order.push(i); }
+            }
+        }
+        // JS: boost = this.runEvent('TryBoost', ...)
+        let tried = match self.run_event(
+            "TryBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(),
+            EventResult::Boost(capped.clone()), false, false,
+        ) {
             EventResult::Boost(b) => b,
-            EventResult::Null => return false, // JS: if boost is null, return false
-            _ => boost_after_change.clone(), // Fall back to what ChangeBoost returned if no boost returned
+            EventResult::Null => return false,
+            _ => capped.clone(),
         };
+        for i in 0..7 {
+            if get(&tried, i) != 0 && !present[i] { present[i] = true; if !key_order.contains(&i) { key_order.push(i); } }
+            // a key deleted by a TryBoost handler (set to 0 from a non-zero capped value)
+            if present[i] && get(&tried, i) == 0 && get(&capped, i) != 0 { present[i] = false; }
+        }
 
-        // Convert modified boost table back to a vector of (stat, amount) pairs
-        // Only include non-zero boosts (abilities like Keen Eye set unwanted boosts to 0)
-        let mut modified_boosts: Vec<(&str, i8)> = Vec::new();
-        if modified_boost_table.atk != 0 { modified_boosts.push(("atk", modified_boost_table.atk)); }
-        if modified_boost_table.def != 0 { modified_boosts.push(("def", modified_boost_table.def)); }
-        if modified_boost_table.spa != 0 { modified_boosts.push(("spa", modified_boost_table.spa)); }
-        if modified_boost_table.spd != 0 { modified_boosts.push(("spd", modified_boost_table.spd)); }
-        if modified_boost_table.spe != 0 { modified_boosts.push(("spe", modified_boost_table.spe)); }
-        if modified_boost_table.accuracy != 0 { modified_boosts.push(("accuracy", modified_boost_table.accuracy)); }
-        if modified_boost_table.evasion != 0 { modified_boosts.push(("evasion", modified_boost_table.evasion)); }
+        let ident = self.sides[ts].pokemon[ti].to_string();
+        let eff_type = effect_obj.as_ref().map(|e| e.effect_type);
+        let eff_id = effect_obj.as_ref().map(|e| e.id.as_str().to_string()).unwrap_or_default();
+        let eff_name = effect_obj.as_ref().map(|e| self.effect_name(e)).unwrap_or_default();
+        let eff_full = effect_obj.as_ref().map(|e| self.effect_fullname(e)).unwrap_or_default();
 
         let mut success = false;
-        let mut stats_raised = false;
-        let mut stats_lowered = false;
-        let mut boosted = is_secondary; // JS: let boosted = isSecondary;
-        // Track the actual applied boosts (after capping) for AfterBoost event
-        // JavaScript: boost = target.getCappedBoost(boost); then passes capped boost to AfterBoost
-        let mut actual_boost_table = crate::dex_data::BoostsTable::new();
-
-        // Get Pokemon name for logging
-        let pokemon_name = if let Some(side) = self.sides.get(target_side) {
-            if let Some(pokemon) = side.pokemon.get(target_idx) {
-                pokemon.to_string()
-            } else {
-                return false;
+        let mut boosted = is_secondary;
+        for &i in key_order.iter() {
+            if !present[i] { continue; }
+            let stat = NAMES[i];
+            let amount = get(&tried, i);
+            let (mut boost_by, now) = {
+                let p = &mut self.sides[ts].pokemon[ti];
+                let cur = get(&p.boosts, i);
+                let nv = (cur as i32 + amount as i32).clamp(-6, 6) as i8;
+                p.boosts.set_index(i, nv);
+                (nv - cur, nv)
+            };
+            let mut msg = "-boost";
+            if amount < 0 || now == -6 {
+                msg = "-unboost";
+                boost_by = -boost_by;
             }
-        } else {
-            return false;
-        };
-
-        // JS: for (boostName in boost) { ... }
-        // Use the modified boosts after TryBoost event (abilities can remove boosts)
-        for (stat, amount) in modified_boosts.iter() {
-            if let Some(side) = self.sides.get_mut(target_side) {
-                if let Some(pokemon) = side.pokemon.get_mut(target_idx) {
-                    let current = match *stat {
-                        "atk" => &mut pokemon.boosts.atk,
-                        "def" => &mut pokemon.boosts.def,
-                        "spa" => &mut pokemon.boosts.spa,
-                        "spd" => &mut pokemon.boosts.spd,
-                        "spe" => &mut pokemon.boosts.spe,
-                        "accuracy" => &mut pokemon.boosts.accuracy,
-                        "evasion" => &mut pokemon.boosts.evasion,
-                        _ => continue,
-                    };
-
-                    let old = *current;
-                    // JS: boostBy = target.boostBy(currentBoost);
-                    *current = (*current + amount).clamp(-6, 6);
-                    let actual = *current - old;
-
-                    // Track the actual applied boost (after capping) for AfterBoost event
-                    // JavaScript: boost = target.getCappedBoost(boost); modifies boost in place
-                    match *stat {
-                        "atk" => actual_boost_table.atk = actual,
-                        "def" => actual_boost_table.def = actual,
-                        "spa" => actual_boost_table.spa = actual,
-                        "spd" => actual_boost_table.spd = actual,
-                        "spe" => actual_boost_table.spe = actual,
-                        "accuracy" => actual_boost_table.accuracy = actual,
-                        "evasion" => actual_boost_table.evasion = actual,
-                        _ => {}
+            let by = boost_by.to_string();
+            if boost_by != 0 {
+                success = true;
+                match eff_id.as_str() {
+                    "bellydrum" | "angerpoint" => {
+                        let atk = self.sides[ts].pokemon[ti].boosts.atk.to_string();
+                        self.add("-setboost", &[ident.as_str().into(), "atk".into(), atk.into(), format!("[from] {}", eff_full).into()]);
                     }
-
-                    // JS: if (boostBy) { success = true; ... }
-                    if actual != 0 {
-                        success = true;
-                        if actual > 0 {
-                            stats_raised = true;
-                        } else {
-                            stats_lowered = true;
-                        }
-
-                        let mut msg = if actual > 0 { "-boost" } else { "-unboost" };
-                        let boost_by = if actual < 0 || *current == -6 {
-                            msg = "-unboost";
-                            actual.abs()
-                        } else {
-                            actual
-                        };
-                        let boost_str = boost_by.abs().to_string();
-                        let current_value_str = current.to_string(); // Extract value before calling self.add()
-
-                        // JS: Special effect handling (bellydrum, angerpoint, zpower, etc.)
-                        if let Some(eff) = effect {
-                            match eff {
-                                // JS: case 'bellydrum': case 'angerpoint':
-                                "bellydrum" | "angerpoint" => {
-                                    if *stat == "atk" {
-                                        self.add("-setboost", &[
-                                            pokemon_name.as_str().into(),
-                                            "atk".into(),
-                                            current_value_str.as_str().into(),
-                                            format!("[from] {}", eff).into(),
-                                        ]);
-                                    }
-                                }
-                                // JS: case 'bellydrum2':
-                                "bellydrum2" => {
-                                    self.add(msg, &[
-                                        pokemon_name.as_str().into(),
-                                        (*stat).into(),
-                                        boost_str.as_str().into(),
-                                        "[silent]".into(),
-                                    ]);
-                                    self.hint("In Gen 2, Belly Drum boosts by 2 when it fails.", false, None);
-                                }
-                                // JS: case 'zpower':
-                                "zpower" => {
-                                    self.add(msg, &[
-                                        pokemon_name.as_str().into(),
-                                        (*stat).into(),
-                                        boost_str.as_str().into(),
-                                        "[zeffect]".into(),
-                                    ]);
-                                }
-                                // JS: default:
-                                _ => {
-                                    // Get effect type from dex
-                                    let effect_type = self.get_effect_type(&ID::new(eff));
-
-                                    match effect_type {
-                                        // JS: if (effect.effectType === 'Move')
-                                        "Move" => {
-                                            self.add(msg, &[
-                                                pokemon_name.as_str().into(),
-                                                (*stat).into(),
-                                                boost_str.as_str().into(),
-                                            ]);
-                                        }
-                                        // JS: else if (effect.effectType === 'Item')
-                                        "Item" => {
-                                            self.add(msg, &[
-                                                pokemon_name.as_str().into(),
-                                                (*stat).into(),
-                                                boost_str.as_str().into(),
-                                                format!("[from] item: {}", eff).into(),
-                                            ]);
-                                        }
-                                        // JS: else (including Ability)
-                                        _ => {
-                                            // JS: if (effect.effectType === 'Ability' && !boosted) {
-                                            //       this.add('-ability', target, effect.name, 'boost');
-                                            //       boosted = true;
-                                            //     }
-                                            //     this.add(msg, target, boostName, boostBy);
-                                            if effect_type == "Ability" && !boosted {
-                                                self.add("-ability", &[
-                                                    pokemon_name.as_str().into(),
-                                                    eff.into(),
-                                                    "boost".into(),
-                                                ]);
-                                                boosted = true;
-                                            }
-                                            self.add(msg, &[
-                                                pokemon_name.as_str().into(),
-                                                (*stat).into(),
-                                                boost_str.as_str().into(),
-                                            ]);
-                                        }
-                                    }
-                                }
-                            }
-                        } else {
-                            self.add(msg, &[pokemon_name.as_str().into(), (*stat).into(), boost_str.as_str().into()]);
-                        }
-
-                        // JS: this.runEvent('AfterEachBoost', target, source, effect, currentBoost);
-                        // Create a BoostsTable for the current single boost
-                        let mut current_boost = crate::dex_data::BoostsTable::new();
-                        match *stat {
-                            "atk" => current_boost.atk = *amount,
-                            "def" => current_boost.def = *amount,
-                            "spa" => current_boost.spa = *amount,
-                            "spd" => current_boost.spd = *amount,
-                            "spe" => current_boost.spe = *amount,
-                            "accuracy" => current_boost.accuracy = *amount,
-                            "evasion" => current_boost.evasion = *amount,
-                            _ => {}
-                        }
-                        // Reuse effect_obj from earlier
-                        self.run_event("AfterEachBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(), EventResult::Boost(current_boost), false, false);
-                    } else {
-                        // JS: } else if (effect?.effectType === 'Ability') {
-                        //       if (isSecondary || isSelf) this.add(msg, target, boostName, boostBy);
-                        //     } else if (!isSecondary && !isSelf) {
-                        //       this.add(msg, target, boostName, boostBy);
-                        //     }
-                        let msg = "-boost"; // When boost is 0, always use "-boost"
-                        let boost_str = "0";
-
-                        if let Some(eff) = effect {
-                            let effect_type = self.get_effect_type(&ID::new(eff));
-                            if effect_type == "Ability" {
-                                if is_secondary || is_self {
-                                    self.add(msg, &[
-                                        pokemon_name.as_str().into(),
-                                        (*stat).into(),
-                                        boost_str.into(),
-                                    ]);
-                                }
-                            } else if !is_secondary && !is_self {
-                                self.add(msg, &[
-                                    pokemon_name.as_str().into(),
-                                    (*stat).into(),
-                                    boost_str.into(),
-                                ]);
-                            }
-                        } else if !is_secondary && !is_self {
-                            self.add(msg, &[
-                                pokemon_name.as_str().into(),
-                                (*stat).into(),
-                                boost_str.into(),
-                            ]);
-                        }
+                    "zpower" => {
+                        self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into(), "[zeffect]".into()]);
                     }
+                    _ => match eff_type {
+                        None => {}
+                        Some(EffectType::Move) | Some(EffectType::MoveSelf) | Some(EffectType::ZMove) => {
+                            self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
+                        }
+                        Some(EffectType::Item) => {
+                            self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into(), format!("[from] item: {}", eff_name).into()]);
+                        }
+                        Some(t) => {
+                            if t == EffectType::Ability && !boosted {
+                                self.add("-ability", &[ident.as_str().into(), eff_name.as_str().into(), "boost".into()]);
+                                boosted = true;
+                            }
+                            self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
+                        }
+                    },
                 }
+                let mut current = crate::dex_data::BoostsTable::new();
+                current.set_index(i, amount);
+                self.run_event("AfterEachBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(), EventResult::Boost(current), false, false);
+            } else if eff_type == Some(EffectType::Ability) {
+                if is_secondary || is_self {
+                    self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
+                }
+            } else if !is_secondary && !is_self {
+                self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
             }
         }
-
-        // JS: this.runEvent('AfterBoost', target, source, effect, boost);
-        // Pass the actual applied boosts (after capping), not the original intended boosts
-        // JavaScript: boost = target.getCappedBoost(boost); then passes capped boost to AfterBoost
-        self.run_event("AfterBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(), EventResult::Boost(actual_boost_table), false, false);
-
-        // JS: if (Object.values(boost).some(x => x > 0)) target.statsRaisedThisTurn = true;
-        // JS: if (Object.values(boost).some(x => x < 0)) target.statsLoweredThisTurn = true;
+        self.run_event("AfterBoost", Some(crate::event::EventTarget::Pokemon(target)), source, effect_obj.as_ref(), EventResult::Boost(tried.clone()), false, false);
         if success {
-            if let Some(side) = self.sides.get_mut(target_side) {
-                if let Some(pokemon) = side.pokemon.get_mut(target_idx) {
-                    if stats_raised {
-                        pokemon.stats_raised_this_turn = true;
-                    }
-                    if stats_lowered {
-                        pokemon.stats_lowered_this_turn = true;
-                    }
-                }
+            let raised = (0..7).any(|i| present[i] && get(&tried, i) > 0);
+            let lowered = (0..7).any(|i| present[i] && get(&tried, i) < 0);
+            if let Some(p) = self.sides.get_mut(ts).and_then(|s| s.pokemon.get_mut(ti)) {
+                if raised { p.stats_raised_this_turn = true; }
+                if lowered { p.stats_lowered_this_turn = true; }
             }
         }
-
         success
     }
 }

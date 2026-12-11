@@ -20,7 +20,7 @@ impl Pokemon {
     // 	}
     //
     pub fn heal(&mut self, amount: i32) -> i32 {
-        if self.hp >= self.maxhp {
+        if self.hp == 0 || amount <= 0 || self.hp >= self.maxhp {
             return 0;
         }
         let actual = amount.min(self.maxhp - self.hp);

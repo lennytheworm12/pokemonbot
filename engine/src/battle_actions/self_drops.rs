@@ -101,27 +101,7 @@ pub fn self_drops(
                         // Apply stat boosts
                         if let Some(ref boosts) = self_data.boosts {
                             let mut boost_array = Vec::new();
-                            if boosts.atk != 0 {
-                                boost_array.push(("atk", boosts.atk));
-                            }
-                            if boosts.def != 0 {
-                                boost_array.push(("def", boosts.def));
-                            }
-                            if boosts.spa != 0 {
-                                boost_array.push(("spa", boosts.spa));
-                            }
-                            if boosts.spd != 0 {
-                                boost_array.push(("spd", boosts.spd));
-                            }
-                            if boosts.spe != 0 {
-                                boost_array.push(("spe", boosts.spe));
-                            }
-                            if boosts.accuracy != 0 {
-                                boost_array.push(("accuracy", boosts.accuracy));
-                            }
-                            if boosts.evasion != 0 {
-                                boost_array.push(("evasion", boosts.evasion));
-                            }
+                            boost_array.extend(boosts.ordered_pairs());
 
                             battle.boost(&boost_array, source_pos, Some(source_pos), None, false, true);
                         }

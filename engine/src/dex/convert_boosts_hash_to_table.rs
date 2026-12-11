@@ -15,6 +15,7 @@ impl Dex {
             spe: boosts.get("spe").copied().unwrap_or(0) as i8,
             accuracy: boosts.get("accuracy").copied().unwrap_or(0) as i8,
             evasion: boosts.get("evasion").copied().unwrap_or(0) as i8,
+            order: 0,
         }
     }
 }

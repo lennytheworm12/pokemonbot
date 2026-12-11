@@ -158,7 +158,7 @@ impl Pokemon {
                 None => return None,
             };
             let pokemon_str = format!("{}", pokemon);
-            let item_str = item_id.to_string();
+            let item_str = battle.dex.items().get_by_id(&item_id).map(|i| i.name.clone()).unwrap_or_else(|| item_id.to_string());
 
             if item_id.as_str() == "redcard" {
                 // Red Card case: add source if available
@@ -174,7 +174,8 @@ impl Pokemon {
                 }
             } else if is_gem {
                 // Gem case: add '[from] gem'
-                vec![Arg::String(pokemon_str), Arg::String(item_str), Arg::String("[from] gem".to_string())]
+                let move_name = battle.active_move.as_ref().map(|m| m.borrow().name.clone()).unwrap_or_default();
+                vec![Arg::String(pokemon_str), Arg::String(item_str), Arg::String("[from] gem".to_string()), Arg::String(format!("[move] {}", move_name))]
             } else {
                 // Default case: just pokemon and item
                 vec![Arg::String(pokemon_str), Arg::String(item_str)]

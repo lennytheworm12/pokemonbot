@@ -108,7 +108,7 @@ pub fn on_after_hit(
                 // this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Rapid Spin', `[of] ${pokemon}`);
                 let condition_name = condition_id.to_string();
 
-                let side_id = if pokemon_side == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(pokemon_side); let side_id = side_id_owned.as_str();
                 let pokemon_slot = {
                     let pokemon_ref = match battle.pokemon_at(pokemon.0, pokemon.1) {
                         Some(p) => p,
@@ -261,7 +261,7 @@ pub fn on_after_sub_damage(
                 // this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Rapid Spin', `[of] ${pokemon}`);
                 let condition_name = condition_id.to_string();
 
-                let side_id = if pokemon_side == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(pokemon_side); let side_id = side_id_owned.as_str();
                 let pokemon_slot = {
                     let pokemon_ref = match battle.pokemon_at(pokemon.0, pokemon.1) {
                         Some(p) => p,

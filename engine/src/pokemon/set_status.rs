@@ -110,20 +110,14 @@ impl Pokemon {
         // ✅ NOW IMPLEMENTED: source_pos defaults from event.source or to target pokemon
         let source_pos = if source_pos.is_some() {
             source_pos
-        } else if let Some(ref event) = battle.event {
-            if event.source.is_some() {
-                event.source
-            } else {
-                Some(pokemon_pos)
-            }
         } else {
-            Some(pokemon_pos)
+            battle.event.as_ref().and_then(|e| e.source).or(Some(pokemon_pos))
         };
 
         // JS: if (!sourceEffect) sourceEffect = this.battle.effect;
         // ✅ NOW IMPLEMENTED: source_effect defaults from battle.effect
         let source_effect_owned: Option<crate::battle::Effect>;
-        let source_effect = if source_effect.is_some() {
+        let source_effect = if source_effect.is_some() || battle.event.is_none() {
             source_effect
         } else {
             source_effect_owned = battle.effect.clone();
@@ -143,6 +137,21 @@ impl Pokemon {
         // FIXED: Changed from !prev_status.is_empty() to match JavaScript logic
         // JavaScript only prevents setting the SAME status, not ANY status change
         if prev_status == status {
+            let move_status: Option<String> = source_effect.and_then(|e| {
+                if matches!(e.effect_type, EffectType::Move | EffectType::MoveSelf | EffectType::ZMove) {
+                    battle.dex.moves().get_by_id(&e.id).and_then(|m| m.status.clone()).map(|x| x.to_string())
+                } else { None }
+            });
+            if let Some(ms) = move_status {
+                let t = battle.ident(pokemon_pos);
+                if ms == prev_status.as_str() {
+                    battle.add("-fail", &[t.into(), prev_status.as_str().into()]);
+                } else {
+                    let src = battle.ident(source_pos.unwrap_or(pokemon_pos));
+                    battle.add("-fail", &[src.into()]);
+                    battle.attr_last_move(&["[still]"]);
+                }
+            }
             return false;
         }
 

@@ -16,6 +16,7 @@ fn main() {
         let line = line.unwrap();
         let r: serde_json::Value = serde_json::from_str(&line).unwrap();
         if !r["error"].is_null() { continue; }
+        if let Ok(o) = std::env::var("ONLY") { if r["id"].as_i64().unwrap().to_string() != o { continue; } }
         n += 1;
         let id = r["id"].as_i64().unwrap();
         let res = std::panic::catch_unwind(|| run(&r));

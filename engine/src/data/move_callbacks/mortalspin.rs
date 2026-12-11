@@ -115,7 +115,7 @@ pub fn on_after_hit(
                     pokemon.to_string()
                 };
 
-                let side_id = if side_idx == 0 { "p1" } else { "p2" };
+                let side_id_owned = battle.side_ident(side_idx); let side_id = side_id_owned.as_str();
                 battle.add(
                     "-sideend",
                     &[

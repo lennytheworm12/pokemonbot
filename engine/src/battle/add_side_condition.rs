@@ -72,6 +72,7 @@ impl Battle {
         // JavaScript: obj.effectOrder = this.effectOrder++;
         // Set unique effect_order for tie-breaking when sorting handlers
         state.effect_order = self.effect_order;
+        state.side = Some(side_idx);
         self.effect_order += 1;
 
         // Set target to the side's first active position

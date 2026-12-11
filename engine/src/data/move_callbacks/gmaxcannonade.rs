@@ -18,7 +18,7 @@ pub mod condition {
         // this.add('-sidestart', targetSide, 'G-Max Cannonade');
         // The side index should be in the current effect state
         if let Some(side_index) = battle.with_effect_state_ref(|state| state.side).flatten() {
-            let side_id = if side_index == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_index); let side_id = side_id_owned.as_str();
 
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sidestart", &[side_arg, "G-Max Cannonade".into()]);
@@ -70,7 +70,7 @@ pub mod condition {
         let side_index = battle.with_effect_state_ref(|state| state.side).flatten();
 
         if let Some(side_index) = side_index {
-            let side_id = if side_index == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_index); let side_id = side_id_owned.as_str();
 
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sideend", &[side_arg, "G-Max Cannonade".into()]);

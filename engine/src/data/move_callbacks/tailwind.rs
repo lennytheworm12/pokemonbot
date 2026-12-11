@@ -73,7 +73,7 @@ pub mod condition {
         let side_index = battle.with_effect_state_ref(|state| state.side).flatten();
 
         if let Some(side_idx) = side_index {
-            let side_id = if side_idx == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_idx); let side_id = side_id_owned.as_str();
             let side_arg = crate::battle::Arg::Str(side_id);
 
             // if (source?.hasAbility('persistent')) {
@@ -128,7 +128,7 @@ pub mod condition {
         let side_index = battle.with_effect_state_ref(|state| state.side).flatten();
 
         if let Some(side_idx) = side_index {
-            let side_id = if side_idx == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_idx); let side_id = side_id_owned.as_str();
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sideend", &[side_arg, "move: Tailwind".into()]);
         }

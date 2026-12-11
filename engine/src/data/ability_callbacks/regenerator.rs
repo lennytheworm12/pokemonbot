@@ -20,7 +20,7 @@ pub fn on_switch_out(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventR
         hp_fraction(pokemon.base_maxhp, 3)
     };
 
-    battle.heal(heal_amount, Some(pokemon_pos), None, None);
+    if let Some(p) = battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) { p.heal(heal_amount); }
     EventResult::Continue
 }
 

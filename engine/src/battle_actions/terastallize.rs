@@ -53,189 +53,64 @@ pub fn terastallize(
     battle: &mut Battle,
     pokemon_pos: (usize, usize),
 ) {
-    let (side_index, pokemon_index) = pokemon_pos;
-
-    // Phase 1: Extract data immutably
-    let (base_species, tera_type, _has_illusion) = {
-        let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-
-        let base_species = pokemon.base_species.clone();
-        let tera_type = pokemon.tera_type.clone().unwrap_or_else(|| "Normal".to_string());
-        let has_illusion = pokemon.illusion.is_some();
-
-        (base_species, tera_type, has_illusion)
+    let (side_index, _) = pokemon_pos;
+    // species.baseSpecies / species.name / species.battleOnly of the current species
+    let species_info = |battle: &Battle, pos: (usize, usize)| {
+        let p = &battle.sides[pos.0].pokemon[pos.1];
+        let sp = battle.dex.species().get_by_id(&p.species_id);
+        let name = sp.map(|s| s.name.clone()).unwrap_or_default();
+        let base = sp.and_then(|s| s.base_species.clone()).unwrap_or_else(|| name.clone());
+        let battle_only = sp.and_then(|s| match &s.battle_only {
+            crate::dex::StringOrVec::Single(x) if !x.is_empty() => Some(x.clone()),
+            crate::dex::StringOrVec::Multiple(v) if !v.is_empty() => Some(v[0].clone()),
+            _ => None,
+        });
+        (name, base, battle_only, p.species_id.clone())
     };
+    let (_, base, _, _) = species_info(battle, pokemon_pos);
+    let tera_type = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].tera_type.clone().unwrap_or_default();
+    let illusion = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].illusion;
+    let illusion_base = illusion.map(|i| species_info(battle, (side_index, i)).1);
 
-    // if (pokemon.species.baseSpecies === 'Ogerpon' && !['Fire', 'Grass', 'Rock', 'Water'].includes(pokemon.teraType) &&
-    //     (!pokemon.illusion || pokemon.illusion.species.baseSpecies === 'Ogerpon')) {
-    if base_species.as_str() == "ogerpon" {
-        let valid_types = ["Fire", "Grass", "Rock", "Water"];
-        if !valid_types.contains(&tera_type.as_str()) {
-            // this.battle.hint("If Ogerpon Terastallizes into a type other than Fire, Grass, Rock, or Water, the game softlocks.");
-            battle.hint("If Ogerpon Terastallizes into a type other than Fire, Grass, Rock, or Water, the game softlocks.", false, None);
-            return;
-        }
+    if base == "Ogerpon" && !["Fire", "Grass", "Rock", "Water"].contains(&tera_type.as_str())
+        && (illusion.is_none() || illusion_base.as_deref() == Some("Ogerpon")) {
+        battle.hint("If Ogerpon Terastallizes into a type other than Fire, Grass, Rock, or Water, the game crashes.", false, Some(SideID::parse(&format!("p{}", side_index + 1)).unwrap()));
+        return;
     }
-
-    // if (pokemon.illusion && ['Ogerpon', 'Terapagos'].includes(pokemon.illusion.species.baseSpecies)) {
-    //     this.battle.singleEvent('End', this.dex.abilities.get('Illusion'), pokemon.abilityState, pokemon);
-    // }
-    let illusion_pokemon_index = {
-        let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-        pokemon.illusion
-    };
-
-    if let Some(illusion_idx) = illusion_pokemon_index {
-        let illusion_base_species = {
-            let illusion_pokemon = match battle.pokemon_at(side_index, illusion_idx) {
-                Some(p) => p,
-                None => return,
-            };
-            illusion_pokemon.base_species.clone()
-        };
-
-        if illusion_base_species.as_str() == "ogerpon" || illusion_base_species.as_str() == "terapagos" {
-            // Get Illusion ability
-            let illusion_id = ID::new("illusion");
-            let illusion_effect = battle.make_ability_effect(&illusion_id);
-            // singleEvent('End', ability, abilityState, pokemon)
-            battle.single_event(
-                "End",
-                &illusion_effect,
-                None,
-                Some(pokemon_pos),
-                None,
-                None,
-                None,
-            );
-        }
+    if matches!(illusion_base.as_deref(), Some("Ogerpon") | Some("Terapagos")) {
+        let illusion_effect = battle.make_ability_effect(&ID::new("illusion"));
+        battle.single_event("End", &illusion_effect, None, Some(pokemon_pos), None, None, None);
     }
-
-    // const type = pokemon.teraType;
-    let tera_type_clone = tera_type.clone();
-
-    // this.battle.add('-terastallize', pokemon, type);
-    let pokemon_ident = {
-        let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-        format!("p{}a: {}", side_index + 1, pokemon.set.species)
-    };
-    battle.add("-terastallize", &[
-        crate::battle::Arg::String(pokemon_ident),
-        crate::battle::Arg::String(tera_type_clone.clone()),
-    ]);
-
-    // pokemon.terastallized = type;
-    if let Some(pokemon) = battle.pokemon_at_mut(side_index, pokemon_index) {
-        pokemon.terastallized = Some(tera_type_clone.clone());
+    let ident = battle.ident(pokemon_pos);
+    battle.add("-terastallize", &[ident.into(), tera_type.clone().into()]);
+    battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].terastallized = Some(tera_type.clone());
+    for p in battle.sides[side_index].pokemon.iter_mut() {
+        p.can_terastallize = None;
     }
-
-    // for (const ally of pokemon.side.pokemon) {
-    //     ally.canTerastallize = null;
-    // }
-    for i in 0..battle.sides[side_index].pokemon.len() {
-        battle.sides[side_index].pokemon[i].can_terastallize = None;
+    {
+        let p = &mut battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1];
+        p.added_type = String::new();
+        p.known_type = true;
+        p.apparent_type = tera_type.clone();
     }
-
-    // pokemon.addedType = '';
-    // pokemon.knownType = true;
-    // pokemon.apparentType = type;
-    if let Some(pokemon) = battle.pokemon_at_mut(side_index, pokemon_index) {
-        pokemon.added_type = String::new();
-        pokemon.known_type = true;
-        pokemon.apparent_type = tera_type_clone.clone();
+    let (_, base, battle_only, species_id) = species_info(battle, pokemon_pos);
+    if base == "Ogerpon" {
+        let mut forme = battle_only.map(|b| crate::dex_data::to_id(&b).as_str().to_string()).unwrap_or_else(|| species_id.as_str().to_string());
+        forme.push_str(if forme == "ogerpon" { "tealtera" } else { "tera" });
+        Pokemon::forme_change(battle, pokemon_pos, ID::new(&forme), None, true, "0", None);
     }
-
-    // if (pokemon.species.baseSpecies === 'Ogerpon') {
-    //     let ogerponSpecies = toID(pokemon.species.battleOnly || pokemon.species.id);
-    //     ogerponSpecies += ogerponSpecies === 'ogerpon' ? 'tealtera' : 'tera';
-    //     pokemon.formeChange(ogerponSpecies, null, true);
-    // }
-    if base_species.as_str() == "ogerpon" {
-        let species_data = {
-            let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-                Some(p) => p,
-                None => return,
-            };
-            battle.dex.species().get(&pokemon.species_id.to_string())
-        };
-
-        if let Some(species) = species_data {
-            // toID(pokemon.species.battleOnly || pokemon.species.id)
-            let battle_only_id = match &species.battle_only {
-                crate::dex::StringOrVec::Single(s) if !s.is_empty() => {
-                    crate::dex_data::to_id(s)
-                },
-                crate::dex::StringOrVec::Multiple(v) if !v.is_empty() => {
-                    crate::dex_data::to_id(&v[0])
-                },
-                _ => crate::dex_data::to_id(&species.name),
-            };
-
-            // ogerponSpecies += ogerponSpecies === 'ogerpon' ? 'tealtera' : 'tera';
-            let ogerpon_forme_id = if battle_only_id.as_str() == "ogerpon" {
-                ID::new(&format!("{}tealtera", battle_only_id))
-            } else {
-                ID::new(&format!("{}tera", battle_only_id))
-            };
-
-            // pokemon.formeChange(ogerponSpecies, null, true);
-            Pokemon::forme_change(battle, pokemon_pos, ogerpon_forme_id, None, true, "0", None);
-        }
-    }
-
-    // if (pokemon.species.name === 'Terapagos-Terastal') {
-    //     pokemon.formeChange('Terapagos-Stellar', null, true);
-    // }
-    let species_name = {
-        let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-        pokemon.set.species.clone()
-    };
-    if species_name == "Terapagos-Terastal" {
+    let (name, base, _, species_id) = species_info(battle, pokemon_pos);
+    if name == "Terapagos-Terastal" {
         Pokemon::forme_change(battle, pokemon_pos, ID::new("terapagosstellar"), None, true, "0", None);
     }
-
-    // if (pokemon.species.baseSpecies === 'Morpeko' && !pokemon.transformed &&
-    //     pokemon.baseSpecies.id !== pokemon.species.id
-    // ) {
-    //     pokemon.formeRegression = true;
-    //     pokemon.baseSpecies = pokemon.species;
-    //     pokemon.details = pokemon.getUpdatedDetails();
-    // }
-    let (is_morpeko, transformed, base_species_matches_current) = {
-        let pokemon = match battle.pokemon_at(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-        let is_morpeko = pokemon.base_species.as_str() == "morpeko";
-        let transformed = pokemon.transformed;
-        let base_species_matches = pokemon.base_species == pokemon.species_id;
-        (is_morpeko, transformed, base_species_matches)
-    };
-
-    if is_morpeko && !transformed && !base_species_matches_current {
-        let pokemon = match battle.pokemon_at_mut(side_index, pokemon_index) {
-            Some(p) => p,
-            None => return,
-        };
-        pokemon.forme_regression = true;
-        // pokemon.baseSpecies = pokemon.species;
-        pokemon.base_species = pokemon.species_id.clone();
-        // pokemon.details = pokemon.getUpdatedDetails();
-        pokemon.details = pokemon.get_updated_details();
+    let _ = name;
+    {
+        let p = &mut battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1];
+        if base == "Morpeko" && !p.transformed && p.base_species != species_id {
+            p.forme_regression = true;
+            p.base_species = p.species_id.clone();
+            p.details = p.get_updated_details();
+        }
     }
-
-    // this.battle.runEvent('AfterTerastallization', pokemon);
     battle.run_event("AfterTerastallization", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), None, None, EventResult::Continue, false, false);
 }

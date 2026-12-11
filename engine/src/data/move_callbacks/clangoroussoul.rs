@@ -54,13 +54,7 @@ pub fn on_try_hit(
         if let Some(boosts) = &move_data.boosts {
             // Convert BoostsTable to Vec<(&str, i8)>
             let mut v = Vec::new();
-            if boosts.atk != 0 { v.push(("atk", boosts.atk)); }
-            if boosts.def != 0 { v.push(("def", boosts.def)); }
-            if boosts.spa != 0 { v.push(("spa", boosts.spa)); }
-            if boosts.spd != 0 { v.push(("spd", boosts.spd)); }
-            if boosts.spe != 0 { v.push(("spe", boosts.spe)); }
-            if boosts.accuracy != 0 { v.push(("accuracy", boosts.accuracy)); }
-            if boosts.evasion != 0 { v.push(("evasion", boosts.evasion)); }
+            v.extend(boosts.ordered_pairs());
             v
         } else {
             return EventResult::Boolean(true);

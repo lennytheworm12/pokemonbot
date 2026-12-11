@@ -193,13 +193,7 @@ pub fn run_move_effects<'a>(
                 if !target_fainted {
                     // Convert BoostsTable to Vec<(&str, i8)> - only include non-zero boosts
                     let mut boosts_vec: Vec<(&str, i8)> = Vec::new();
-                    if boosts.atk != 0 { boosts_vec.push(("atk", boosts.atk)); }
-                    if boosts.def != 0 { boosts_vec.push(("def", boosts.def)); }
-                    if boosts.spa != 0 { boosts_vec.push(("spa", boosts.spa)); }
-                    if boosts.spd != 0 { boosts_vec.push(("spd", boosts.spd)); }
-                    if boosts.spe != 0 { boosts_vec.push(("spe", boosts.spe)); }
-                    if boosts.accuracy != 0 { boosts_vec.push(("accuracy", boosts.accuracy)); }
-                    if boosts.evasion != 0 { boosts_vec.push(("evasion", boosts.evasion)); }
+                    boosts_vec.extend(boosts.ordered_pairs());
 
                     let hit_result = battle.boost(
                         &boosts_vec,

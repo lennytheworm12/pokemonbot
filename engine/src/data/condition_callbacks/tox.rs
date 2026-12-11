@@ -48,41 +48,7 @@ pub fn on_start(
         pokemon.status_state.borrow_mut().stage = Some(0);
     }
 
-    // Check if sourceEffect is toxicorb or ability
-    let is_toxicorb = battle.effect.as_ref().map(|e| e.as_str() == "toxicorb").unwrap_or(false);
-
-    let is_ability = battle.effect.as_ref()
-        .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-        .is_some();
-
-    if is_toxicorb {
-        // this.add('-status', target, 'tox', '[from] item: Toxic Orb');
-        battle.add("-status", &[Arg::String(target_ident), Arg::Str("tox"), Arg::Str("[from] item: Toxic Orb")]);
-    } else if is_ability {
-        // this.add('-status', target, 'tox', '[from] ability: ' + sourceEffect.name, `[of] ${source}`);
-        let ability_name = battle.effect.as_ref()
-            .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-            .map(|ab| ab.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string());
-
-        let source_ident = battle.active_pokemon
-            .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-            .map(|p| p.to_string())
-            .unwrap_or_else(|| String::new());
-
-        battle.add(
-            "-status",
-            &[
-                Arg::String(target_ident),
-                Arg::Str("tox"),
-                Arg::String(format!("[from] ability: {}", ability_name)),
-                Arg::String(format!("[of] {}", source_ident)),
-            ],
-        );
-    } else {
-        // this.add('-status', target, 'tox');
-        battle.add("-status", &[Arg::String(target_ident), Arg::Str("tox")]);
-    }
+    battle.status_start_log(pokemon_pos, "tox", _source_pos, _effect, Some(("toxicorb", "[from] item: Toxic Orb")), false);
 
     EventResult::Continue
 }

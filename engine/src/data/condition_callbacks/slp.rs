@@ -45,56 +45,7 @@ pub fn on_start(
         pokemon.to_string()
     };
 
-    // Check if sourceEffect is an ability or move
-    let is_ability = battle.effect.as_ref()
-        .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-        .is_some();
-
-    let is_move = battle.effect.as_ref()
-        .and_then(|eff_id| battle.dex.moves().get(eff_id.as_str()))
-        .is_some();
-
-    if is_ability {
-        // this.add('-status', target, 'slp', '[from] ability: ' + sourceEffect.name, `[of] ${source}`);
-        let ability_name = battle.effect.as_ref()
-            .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
-            .map(|ab| ab.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string());
-
-        // Get source Pokemon ident
-        let source_ident = battle.active_pokemon
-            .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
-            .map(|p| p.to_string())
-            .unwrap_or_else(|| String::new());
-
-        battle.add(
-            "-status",
-            &[
-                Arg::String(target_ident.clone()),
-                Arg::Str("slp"),
-                Arg::String(format!("[from] ability: {}", ability_name)),
-                Arg::String(format!("[of] {}", source_ident)),
-            ],
-        );
-    } else if is_move {
-        // this.add('-status', target, 'slp', `[from] move: ${sourceEffect.name}`);
-        let move_name = battle.effect.as_ref()
-            .and_then(|eff_id| battle.dex.moves().get(eff_id.as_str()))
-            .map(|m| m.name.clone())
-            .unwrap_or_else(|| "Unknown".to_string());
-
-        battle.add(
-            "-status",
-            &[
-                Arg::String(target_ident.clone()),
-                Arg::Str("slp"),
-                Arg::String(format!("[from] move: {}", move_name)),
-            ],
-        );
-    } else {
-        // this.add('-status', target, 'slp');
-        battle.add("-status", &[Arg::String(target_ident.clone()), Arg::Str("slp")]);
-    }
+    battle.status_start_log(pokemon_pos, "slp", _source_pos, _effect, None, true);
 
     // this.effectState.startTime = this.random(2, 5);
     // this.effectState.time = this.effectState.startTime;

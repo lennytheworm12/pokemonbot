@@ -1081,8 +1081,12 @@ impl Battle {
                             );
                         }
                     }
+                    PokemonActionType::Terastallize => {
+                        // JS: case 'terastallize': this.actions.terastallize(action.pokemon);
+                        crate::battle_actions::terastallize(self, (poke_action.side_index, poke_action.pokemon_index));
+                    }
                     _ => {
-                        // Other Pokemon actions (mega evo, terastallize, etc.)
+                        // Other Pokemon actions (mega evo, dynamax: not in Gen 9)
                     }
                 }
             }

@@ -17,7 +17,7 @@ pub mod condition {
     pub fn on_side_start(battle: &mut Battle) -> EventResult {
         // this.add('-sidestart', side, 'move: G-Max Steelsurge');
         if let Some(side_index) = battle.with_effect_state_ref(|state| state.side).flatten() {
-            let side_id = if side_index == 0 { "p1" } else { "p2" };
+            let side_id_owned = battle.side_ident(side_index); let side_id = side_id_owned.as_str();
 
             let side_arg = crate::battle::Arg::Str(side_id);
             battle.add("-sidestart", &[side_arg, "move: G-Max Steelsurge".into()]);

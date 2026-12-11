@@ -102,8 +102,8 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 target_pos,
                 Some(pokemon_pos),
                 None,
-                false,
                 true,
+                false,
             );
         }
     }

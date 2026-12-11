@@ -130,27 +130,7 @@ pub fn hit_step_steal_boosts(
         //     this.battle.boost(boosts, pokemon, pokemon);
         // Convert BoostsTable to battle.boost format: &[(&str, i8)]
         let mut boost_array: Vec<(&str, i8)> = Vec::new();
-        if boosts.atk != 0 {
-            boost_array.push(("atk", boosts.atk));
-        }
-        if boosts.def != 0 {
-            boost_array.push(("def", boosts.def));
-        }
-        if boosts.spa != 0 {
-            boost_array.push(("spa", boosts.spa));
-        }
-        if boosts.spd != 0 {
-            boost_array.push(("spd", boosts.spd));
-        }
-        if boosts.spe != 0 {
-            boost_array.push(("spe", boosts.spe));
-        }
-        if boosts.accuracy != 0 {
-            boost_array.push(("accuracy", boosts.accuracy));
-        }
-        if boosts.evasion != 0 {
-            boost_array.push(("evasion", boosts.evasion));
-        }
+        boost_array.extend(boosts.ordered_pairs());
 
         battle.boost(&boost_array, attacker_pos, Some(attacker_pos), None, false, false);
 

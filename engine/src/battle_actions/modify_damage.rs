@@ -248,48 +248,47 @@ pub fn modify_damage(
         battle.turn, move_type, source_types);
 
     if &move_type != "???" {
-        // JavaScript: let stab = 1;
-        let mut stab = 1.0_f64;
-
-        // JavaScript: const isSTAB = move.forceSTAB || pokemon.hasType(type) || pokemon.getTypes(false, true).includes(type);
-        let force_stab = active_move.force_stab;
-        let has_stab = force_stab || source_types.iter().any(|t| t == &move_type);
-        if battle.turn >= 64 && battle.turn <= 66 {
-            debug_elog!("[MODIFY_DAMAGE] Checking STAB: has_stab={}", has_stab);
-        }
-        debug_elog!("[MODIFY_DAMAGE] turn={}, STAB check: has_stab={}, base_damage_before={}",
-            battle.turn, has_stab, base_damage);
-
-        // JavaScript: if (isSTAB) { stab = 1.5; }
-        if has_stab {
-            stab = 1.5;
-        }
-
-        // TODO: Handle Terastallized/Stellar cases (pokemon.terastallized)
-        // For now, skip Stellar tera handling
-
-        // JavaScript: stab = this.battle.runEvent("ModifySTAB", pokemon, target, move, stab);
-        let stab_result = battle.run_event(
-            "ModifySTAB",
-            Some(crate::event::EventTarget::Pokemon(pokemon_pos)),  // pokemon = attacker
-            Some(target_pos),                                        // target = defender
-            Some(&move_effect),
-            EventResult::Float(stab),
-            false,
-            false
-        );
-        match stab_result {
-            EventResult::Float(modified_stab) => {
-                stab = modified_stab;
+        // JS: const isSTAB = move.forceSTAB || pokemon.hasType(type) || pokemon.getTypes(false, true).includes(type);
+        let (pre_types, tera, species_name) = {
+            let p = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).unwrap();
+            let sname = battle.dex.species().get_by_id(&p.species_id).map(|s| s.name.clone()).unwrap_or_default();
+            (p.get_types_full(battle, false, true), p.terastallized.clone(), sname)
+        };
+        let is_stab = active_move.force_stab || source_types.iter().any(|t| t == &move_type) || pre_types.iter().any(|t| t == &move_type);
+        let mut stab_num: (i32, i32) = (0, 0); // fraction form when set
+        let mut stab = if is_stab { 1.5_f64 } else { 1.0 };
+        if tera.as_deref() == Some("Stellar") {
+            let boosted_types = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).unwrap().stellar_boosted_types.clone();
+            if !boosted_types.contains(&move_type) || active_move.stellar_boosted {
+                if is_stab { stab = 2.0; } else { stab_num = (4915, 4096); }
+                if let Some(am) = battle.active_move.as_ref() { am.borrow_mut().stellar_boosted = true; }
+                if species_name != "Terapagos-Stellar" {
+                    if let Some(p) = battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) { p.stellar_boosted_types.push(move_type.clone()); }
+                }
             }
-            _ => {
-                // No modification
+        } else {
+            if tera.as_deref() == Some(move_type.as_str()) && pre_types.iter().any(|t| t == &move_type) {
+                stab = 2.0;
+            }
+            match battle.run_event(
+                "ModifySTAB",
+                Some(crate::event::EventTarget::Pokemon(pokemon_pos)),
+                Some(target_pos),
+                Some(&move_effect),
+                EventResult::Float(stab),
+                false,
+                false,
+            ) {
+                EventResult::Float(f) => stab = f,
+                EventResult::Number(n) => stab = n as f64,
+                _ => {}
             }
         }
-
-        // JavaScript: baseDamage = this.battle.modify(baseDamage, stab);
-        base_damage = battle.modify_f(base_damage, stab);
-        debug_elog!("[MODIFY_DAMAGE] turn={}, After STAB (stab={}): base_damage={}", battle.turn, stab, base_damage);
+        if stab_num.0 != 0 {
+            base_damage = battle.modify(base_damage, stab_num.0, stab_num.1);
+        } else {
+            base_damage = battle.modify_f(base_damage, stab);
+        }
     } else {
         debug_elog!("[MODIFY_DAMAGE] turn={}, Skipping STAB because move_type is ???", battle.turn);
     }

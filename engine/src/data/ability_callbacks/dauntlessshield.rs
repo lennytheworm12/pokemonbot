@@ -37,7 +37,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
     }
 
     // JS: this.boost({ def: 1 }, pokemon);
-    battle.boost(&[("def", 1)], pokemon_pos, Some(pokemon_pos), None, false, true);
+    battle.boost(&[("def", 1)], pokemon_pos, Some(pokemon_pos), None, false, false);
 
     EventResult::Continue
 }
