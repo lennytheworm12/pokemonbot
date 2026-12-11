@@ -58,6 +58,15 @@ def _opponent(name: str, spec: dict[str, Any], cache: int):
     return agent
 
 
+def _warm(init_ckpt: str) -> int:
+    import os
+    import time
+
+    _learner_model(init_ckpt)
+    time.sleep(0.5)  # hold this process so the other warm-up tasks land on the others
+    return os.getpid()
+
+
 def _play(job: dict[str, Any]) -> dict[str, Any]:
     from ..sim import RunStats, play_battles
     from .rollout import RolloutAgent
@@ -91,6 +100,10 @@ class ActorPool:
         self.n = n
         self.ex = ProcessPoolExecutor(n, mp_context=mp.get_context("spawn"), initializer=_init,
                                       initargs=(workers, device, torch_threads))
+
+    def warm(self, init_ckpt: str) -> None:
+        """Start every process and load the learner network, so the first iteration isn't slow."""
+        list(self.ex.map(_warm, [init_ckpt] * self.n))
 
     def play(self, specs: list, opponents: dict[str, dict[str, Any]], state_dict: dict, init_ckpt: str,
              window: int, temperature: float, per_worker: int, cache: int) -> tuple[list, dict[str, float]]:

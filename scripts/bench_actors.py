@@ -36,7 +36,7 @@ def main() -> None:
         try:
             with WorkerPool(1 if actors > 1 else workers) as pool:
                 if actors > 1:  # start the processes and load the networks before timing
-                    tr.actors.play([], {}, tr.model.state_dict(), args.ckpt, tr.window, 0.5, 1, 1)
+                    tr.actors.warm(args.ckpt)
                 t = time.perf_counter()
                 trajs, _ = tr.collect(pool)
                 wall = time.perf_counter() - t

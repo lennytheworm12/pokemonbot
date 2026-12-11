@@ -354,6 +354,8 @@ class Trainer:
         if cfg.actors > 1:
             from .actors import ActorPool
             self.actors = ActorPool(cfg.actors, cfg.workers, cfg.device)
+            self.actors.warm(self.init_ckpt)
+            self.log(f"{cfg.actors} actor processes x {cfg.workers} sim workers")
         try:
             self._run(cfg, deadline)
         finally:
