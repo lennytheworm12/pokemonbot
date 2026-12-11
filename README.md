@@ -223,6 +223,84 @@ The learned player (`pokebot.agents.learned.PolicyAgent`) keeps one vector per p
 for each battle, and scores decisions from many battles in one batch. Runners pass
 `Decision.battle` and call `Agent.end_battle` so that memory is freed.
 
+## Ratings
+
+`scripts/rate.py` keeps an internal Elo-scale ladder of every bot and checkpoint, so a new
+model gets one number that is comparable with everything rated before it.
+
+**How it works.** The ratings mean the same as Elo: a gap of 200 points means the stronger bot
+should score about 76%, 400 points about 91%. Classic Elo gets there by starting everyone at
+the same number and moving ratings a little after each game; with enough games it does sort
+itself out, but slowly, the result depends on the order the games came in, and the numbers
+keep jittering. Our bots don't change once trained, so instead we keep every result and find
+the ratings that best explain all of them at once (the Bradley-Terry model, which is what Elo
+approximates). Order doesn't matter, and more games only sharpen it.
+
+Only differences are measured, so something has to fix the scale: the random bot is pinned at
+**400**: our guess at a random player's real strength (Showdown's ladder floors at 1000, so a
+random player shows 1000 there but is really weaker). Bots with a known public rating start from
+that rating as a guess, which their games then correct: Foul Play starts at **1879 ± 200**, its
+peak on the Gen 9 OU ladder, and drifts to wherever its results put it. Because that number is
+external, it also pulls the rest of the table toward ladder-like values once Foul Play has
+games; we accept that to stay tied to an outside rating. The ± range on each
+rating is a 95% interval relative to random; it shrinks with games.
+
+```bash
+# play every pairing up to 200 games (pairings that already have them are skipped), print the ladder
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1=runs/bc1/best.pt,bc2=runs/bc2/best.pt --device cuda
+# a new checkpoint later: only its own games are played, then everything is refitted
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,bc3=runs/bc3/best.pt --device cuda
+python scripts/rate.py table --matrix               # ladder + head-to-head scores
+python scripts/rate.py import results/round_robin.json   # or an eval_policy.py JSON with --as NAME
+```
+
+Current ladder (200 paired games per pairing on wormpc, 95% ranges):
+
+| # | player | rating (random = 400) | anchored on Foul Play = 1879 |
+|---|---|---|---|
+| 1 | foulplay | 1573 ±128 | 1879 (anchor) |
+| 2 | bc2 | 1464 ±128 | 1771 ±33 |
+| 3 | bc1 | 1404 ±128 | 1711 ±33 |
+| 4 | heuristic_belief | 1308 ±127 | 1616 ±34 |
+| 5 | heuristic | 1256 ±127 | 1563 ±35 |
+| 6 | maxdmg | 1136 ±127 | 1444 ±37 |
+| 7 | random | 400 (anchor) | 740 ±124 |
+
+Head to head, Foul Play beats bc2 65.5% and bc1 74%. The ranges in the first column are wide
+because random loses almost every game, so it pins down little; anchored on Foul Play (which
+played everyone) they shrink to about ±35. Second column:
+`python scripts/rate.py --anchor foulplay --anchor-rating 1879 table`.
+
+### Foul Play
+
+[Foul Play](https://github.com/pmariglia/foul-play) is an open-source search bot (poke-engine,
+Rust) that plays on Showdown servers. `src/pokebot/agents/foulplay.py` pretends to be a Showdown
+server for it, so unmodified Foul Play processes play inside our sim as an ordinary agent, on
+the same paired games and teams as everyone else. It stays a separate program (GPL-3), in its
+own checkout and Python environment:
+
+```bash
+git clone https://github.com/pmariglia/foul-play ../foul-play
+cd ../foul-play && python -m venv .venv && .venv/Scripts/pip install -r requirements.txt && cd -   # needs Rust
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,foulplay \
+    --foulplay-dir ../foul-play --foulplay-python ../foul-play/.venv/Scripts/python.exe --foulplay-clients 6
+```
+
+Each Foul Play process plays one battle at a time (`--foulplay-clients` of them in parallel,
+`--foulplay-search-ms` per decision, default 100), and they still need internet: Foul Play gets
+a guest token from play.pokemonshowdown.com and downloads usage stats and sets on first use.
+On Windows, run Foul Play inside WSL (`--foulplay-wsl`, with `--foulplay-dir`/`--foulplay-python`
+as WSL paths): it starts a process pool for every search, which costs seconds per decision on
+Windows but almost nothing on Linux.
+
+`scripts/rate_foulplay.ps1` starts that run as a hidden background process that doesn't depend
+on any terminal (or Claude) staying open. Results are saved every 20 games, so if the run is
+interrupted (e.g. the PC sleeps), running the script again resumes where it stopped.
+
+Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
+`players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
+its name is refused rather than mixing two bots' results.
+
 ## Setup
 
 Requires Python 3.10+ and Node.js 18+.
@@ -246,7 +324,7 @@ python scripts/save_replays.py --p1 heuristic --p2 maxdmg --games 3
 ```
 sim/                    Node worker: Showdown engine, observations, damage features
 src/pokebot/sim/        Python side: worker processes, parallel battle runner
-src/pokebot/agents/     players (random, max damage, heuristic, learned policy)
+src/pokebot/agents/     players (random, max damage, heuristic, learned policy, Foul Play bridge)
 src/pokebot/actions.py  fixed action space + legality
 src/pokebot/belief.py   belief over opponent sets (computed in sim/src/belief.mjs)
 src/pokebot/teams.py    team sources: fixed pool of meta teams
@@ -257,6 +335,7 @@ src/pokebot/imitation/  replay dataset shards and behavior-cloning training
 sim/src/replay.mjs      replay log -> per-player observations + actions
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 data/stats/             compacted Smogon usage stats (priors for the belief)
+src/pokebot/rating.py   internal Elo-scale ratings + results store (scripts/rate.py)
 scripts/                entry points
 tests/
 ```

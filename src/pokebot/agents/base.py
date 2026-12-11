@@ -21,6 +21,9 @@ class Agent:
     #: Whether this agent wants the belief over opponent sets (`obs["belief"]`); when the
     #: agent also uses features, they then average over the belief instead of one guess.
     needs_belief: bool = False
+    #: Whether this agent reads the raw Showdown protocol (`Decision.protocol`, and the final
+    #: lines through `protocol_end`), like an external bot connected to a server would.
+    needs_protocol: bool = False
 
     def act(self, d: Decision, rng: random.Random) -> str:
         if d.is_team_preview:
@@ -36,6 +39,9 @@ class Agent:
 
     def end_battle(self, battle: object) -> None:
         """The battle is over; forget anything kept about it."""
+
+    def protocol_end(self, battle: object, side: str, lines: list[str]) -> None:
+        """For needs_protocol agents: the protocol lines that ended the battle (including |win|)."""
 
     def team_order(self, d: Decision, rng: random.Random) -> list[int]:
         """Lead with the team as written."""
