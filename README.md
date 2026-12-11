@@ -297,6 +297,29 @@ Windows but almost nothing on Linux.
 on any terminal (or Claude) staying open. Results are saved every 20 games, so if the run is
 interrupted (e.g. the PC sleeps), running the script again resumes where it stopped.
 
+### Metamon
+
+[Metamon](https://github.com/UT-Austin-RPL/metamon) (UT Austin, MIT) has offline-RL transformer
+agents trained on millions of reconstructed human battles plus self-play; Kakuna is its strongest
+public Gen 9 OU agent. It plays through poke-env, so it rides the same bridge
+(`src/pokebot/agents/showdown_bridge.py`): each client is `scripts/metamon_client.py`, running
+in Metamon's own environment. Metamon is Linux-only, so on Windows install it inside WSL:
+
+```bash
+git clone --recursive https://github.com/UT-Austin-RPL/metamon ~/metamon
+cd ~/metamon && python3 -m venv .venv && .venv/bin/pip install -e .     # flash-attn not needed
+```
+
+```powershell
+python scripts/rate.py play --players heuristic,bc2,metamon --device cuda --metamon-wsl `
+    --metamon-connect-host 127.0.0.1 --metamon-python /home/<you>/metamon/.venv/bin/python --metamon-clients 3
+```
+
+`metamon` is Kakuna (default checkpoint, with Metamon's Gen 9 OU team-preview model, temperature
+1.0); `metamon:<Model>` picks another model from `metamon/rl/pretrained.py`. Each client loads its
+own copy of the model (~0.9 GB of GPU memory) and plays one battle at a time; three clients play
+about 2.5 games a minute. The first run downloads the checkpoint from HuggingFace.
+
 Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
 `players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
 its name is refused rather than mixing two bots' results.
