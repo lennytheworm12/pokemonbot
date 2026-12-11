@@ -164,146 +164,13 @@ A policy network learns to copy what human players did in real Gen 9 OU games. T
 RL a starting point that already plays sensibly.
 
 **Data.** `scripts/fetch_replays.py` downloads replays from Showdown's public replay API and
-from the [Metamon](https://github.com/UT-Austin-RPL/metamon) project's bulk dump on Hugging Face.
-The first dataset has 46.5k games rated 1200+: 42.5k from Metamon (Jan-May 2026) and 4k
-Showdown games rated 1500+ (Nov-Dec 2026).
-
-**Replay -> training examples** (`sim/src/replay.mjs`). A replay is the spectator's view, so
-for each player we rebuild what they saw at each decision. Their own team sheet = everything the
-battle revealed plus the likeliest completion from usage stats (the belief model's prior). The
-request Showdown would have sent = party order, HP, PP, Tera, move locks. The observation,
-damage features and belief come from the same code the live sim uses, so the model sees the same
-inputs in training and in play. The action is that player's first visible choice each turn
-(a move, Tera + move, or switch), plus forced switches (after U-turn, faints...). Choices we
-can't see (full paralysis, KO'd before moving) are kept as history with no label.
-
-Checked on our own sim's battles, where the true choices are known
-(`node sim/scripts/check_replay.mjs 40`): 99.9% of labels match the real choice, 95% of choices
-are recovered, party order matches 100%. On real replays: 96% of games convert (most skips are
-Zoroark/Illusion games), 91% of decisions get a label, and 0.2% are dropped as inconsistent.
-
-**Model** (`src/pokebot/model/policy.py`). A transformer over 13 entity tokens (12 Pokemon +
-field) for each decision, then a causal transformer over the decisions so far in the battle
-(Metamon-style, instead of an LSTM). It has a policy head that scores each of the 13 action
-slots from its own vectors, a value head (P(win)), and illegal actions are masked out.
-
-**Training** (`scripts/train_bc.py`). Cross-entropy on the human action + 0.25 x value loss,
-over windows of 32 consecutive decisions. Colab: `notebooks/train_bc_colab.ipynb`.
-
-```bash
-python scripts/fetch_replays.py metamon --shards 26-33 --since 2026-01-01 --min-rating 1200
-python scripts/fetch_replays.py showdown --min-rating 1500 --max 4000
-python scripts/build_dataset.py --min-rating 1300 --workers 14     # -> data/replays/{shards,val}
-python scripts/train_bc.py --shards "data/replays/shards/*.npz" --val "data/replays/val/*.npz" \
-    --epochs 8 --batch 128 --lr 5e-4 --d-model 256 --entity-layers 4 --history-layers 4 --out runs/bc2
-python scripts/eval_policy.py --ckpt runs/bc2/best.pt --games 300 --device cuda
-```
-
-**First models.** Both are trained on 35.5k replays (2.29M decisions, ratings 1300+) on an
-RTX 4060 Ti. "Accuracy" = how often the model's top choice is exactly the human's, on held-out games.
-
-| model | size | training | accuracy | moves | switches | forced switches |
-|---|---|---|---|---|---|---|
-| bc1 | 1.25M params, d=128, 3+3 layers | 3 epochs, 10 min | 48.7% | 53.5% | 26.1% | 53.7% |
-| bc2 | 5.5M params, d=256, 4+4 layers | 8 epochs, 26 min | 54.3% | 59.6% | 32.4% | 56.9% |
-
-bc2's validation loss flattened over its last epochs, so the next gains need more data
-(another ~140k Gen 9 OU replays are in the Metamon dump) more than more epochs.
-
-Against the baselines, greedy play, 300 paired games each on our 5-team pool (95% CI):
-
-| vs | bc1 | bc2 |
-|---|---|---|
-| random | 100.0% (99-100) | 100.0% (99-100) |
-| maxdmg | 84.7% (80-88) | 86.3% (82-90) |
-| heuristic | 67.0% (61-72) | 81.3% (77-85) |
-| heuristic_belief | 64.7% (59-70) | 70.7% (65-76) |
-
-The learned player (`pokebot.agents.learned.PolicyAgent`) keeps one vector per past decision
-for each battle, and scores decisions from many battles in one batch. Runners pass
-`Decision.battle` and call `Agent.end_battle` so that memory is freed.
-
-## Ratings
-
-`scripts/rate.py` keeps an internal Elo-scale ladder of every bot and checkpoint, so a new
-model gets one number that is comparable with everything rated before it.
-
-**How it works.** The ratings mean the same as Elo: a gap of 200 points means the stronger bot
-should score about 76%, 400 points about 91%. Classic Elo gets there by starting everyone at
-the same number and moving ratings a little after each game; with enough games it does sort
-itself out, but slowly, the result depends on the order the games came in, and the numbers
-keep jittering. Our bots don't change once trained, so instead we keep every result and find
-the ratings that best explain all of them at once (the Bradley-Terry model, which is what Elo
-approximates). Order doesn't matter, and more games only sharpen it.
-
-Only differences are measured, so something has to fix the scale: the random bot is pinned at
-**400**: our guess at a random player's real strength (Showdown's ladder floors at 1000, so a
-random player shows 1000 there but is really weaker). Bots with a known public rating start from
-that rating as a guess, which their games then correct: Foul Play starts at **1879 ± 200**, its
-peak on the Gen 9 OU ladder, and drifts to wherever its results put it. Because that number is
-external, it also pulls the rest of the table toward ladder-like values once Foul Play has
-games; we accept that to stay tied to an outside rating. The ± range on each
-rating is a 95% interval relative to random; it shrinks with games.
-
-```bash
-# play every pairing up to 200 games (pairings that already have them are skipped), print the ladder
-python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1=runs/bc1/best.pt,bc2=runs/bc2/best.pt --device cuda
-# a new checkpoint later: only its own games are played, then everything is refitted
-python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,bc3=runs/bc3/best.pt --device cuda
-python scripts/rate.py table --matrix               # ladder + head-to-head scores
-python scripts/rate.py import results/round_robin.json   # or an eval_policy.py JSON with --as NAME
-```
-
-Current ladder (200 paired games per pairing on wormpc, 95% ranges):
-
-| # | player | rating (random = 400) | anchored on Foul Play = 1879 |
-|---|---|---|---|
-| 1 | foulplay | 1573 ±128 | 1879 (anchor) |
-| 2 | bc2 | 1464 ±128 | 1771 ±33 |
-| 3 | bc1 | 1404 ±128 | 1711 ±33 |
-| 4 | heuristic_belief | 1308 ±127 | 1616 ±34 |
-| 5 | heuristic | 1256 ±127 | 1563 ±35 |
-| 6 | maxdmg | 1136 ±127 | 1444 ±37 |
-| 7 | random | 400 (anchor) | 740 ±124 |
-
-Head to head, Foul Play beats bc2 65.5% and bc1 74%. The ranges in the first column are wide
-because random loses almost every game, so it pins down little; anchored on Foul Play (which
-played everyone) they shrink to about ±35. Second column:
-`python scripts/rate.py --anchor foulplay --anchor-rating 1879 table`.
-
-### Foul Play
-
-[Foul Play](https://github.com/pmariglia/foul-play) is an open-source search bot (poke-engine,
-Rust) that plays on Showdown servers. `src/pokebot/agents/foulplay.py` pretends to be a Showdown
-server for it, so unmodified Foul Play processes play inside our sim as an ordinary agent, on
-the same paired games and teams as everyone else. It stays a separate program (GPL-3), in its
-own checkout and Python environment:
-
-```bash
-git clone https://github.com/pmariglia/foul-play ../foul-play
-cd ../foul-play && python -m venv .venv && .venv/Scripts/pip install -r requirements.txt && cd -   # needs Rust
-python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,foulplay \
-    --foulplay-dir ../foul-play --foulplay-python ../foul-play/.venv/Scripts/python.exe --foulplay-clients 6
-```
-
-Each Foul Play process plays one battle at a time (`--foulplay-clients` of them in parallel,
-`--foulplay-search-ms` per decision, default 100), and they still need internet: Foul Play gets
-a guest token from play.pokemonshowdown.com and downloads usage stats and sets on first use.
-On Windows, run Foul Play inside WSL (`--foulplay-wsl`, with `--foulplay-dir`/`--foulplay-python`
-as WSL paths): it starts a process pool for every search, which costs seconds per decision on
-Windows but almost nothing on Linux.
-
-`scripts/rate_foulplay.ps1` starts that run as a hidden background process that doesn't depend
-on any terminal (or Claude) staying open. Results are saved every 20 games, so if the run is
-interrupted (e.g. the PC sleeps), running the script again resumes where it stopped.
-
-### Metamon
-
-[Metamon](https://github.com/UT-Austin-RPL/metamon) (UT Austin, MIT) has offline-RL transformer
+from the [Metamon](https://github.com/UT-Austin-RPL/metamon) (UT Austin, MIT) has offline-RL transformer
 agents trained on millions of reconstructed human battles plus self-play; Kakuna is its strongest
-public Gen 9 OU agent. It plays through poke-env, so it rides the same bridge
-(`src/pokebot/agents/showdown_bridge.py`): each client is `scripts/metamon_client.py`, running
-in Metamon's own environment. Metamon is Linux-only, so on Windows install it inside WSL:
+public Gen 9 OU agent. `src/pokebot/agents/metamon_direct.py` runs it as a batched agent:
+one `scripts/metamon_server.py` process inside Metamon's own environment holds the model and
+every live battle, and each batch of decisions is one forward pass. Battles go through Metamon's
+own protocol parser and observation code, fed the same Showdown protocol text our sim emits, so
+it plays as it does online. Metamon is Linux-only, so on Windows install it inside WSL:
 
 ```bash
 git clone --recursive https://github.com/UT-Austin-RPL/metamon ~/metamon
@@ -311,14 +178,17 @@ cd ~/metamon && python3 -m venv .venv && .venv/bin/pip install -e .     # flash-
 ```
 
 ```powershell
-python scripts/rate.py play --players heuristic,bc2,metamon --device cuda --metamon-wsl `
-    --metamon-connect-host 127.0.0.1 --metamon-python /home/<you>/metamon/.venv/bin/python --metamon-clients 3
+python scripts/rate.py play --players heuristic,bc2,metamon --device cuda --workers 4 --per-worker 25 `
+    --metamon-wsl --metamon-python /home/<you>/metamon/.venv/bin/python
 ```
 
 `metamon` is Kakuna (default checkpoint, with Metamon's Gen 9 OU team-preview model, temperature
-1.0); `metamon:<Model>` picks another model from `metamon/rl/pretrained.py`. Each client loads its
-own copy of the model (~0.9 GB of GPU memory) and plays one battle at a time; three clients play
-about 2.5 games a minute. The first run downloads the checkpoint from HuggingFace.
+1.0); `metamon:<Model>` picks another model from `metamon/rl/pretrained.py`. On the 4060 Ti it
+plays ~26 games a minute against bc2. The first run downloads the checkpoint from HuggingFace.
+
+`--metamon-bridge` instead plays it through Showdown-protocol client processes
+(`scripts/metamon_client.py` over `showdown_bridge.py`, one model and one battle per process):
+same play, an order of magnitude slower, kept as a reference for checking the fast path.
 
 Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
 `players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
