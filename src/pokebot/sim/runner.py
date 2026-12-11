@@ -77,6 +77,7 @@ def play_battles(
     per_worker: int = 16,
     keep_logs: bool = False,
     stats: RunStats | None = None,
+    batch_workers: bool = True,
 ) -> list[BattleResult]:
     queue = list(specs)
     queue.reverse()  # pop() from the end keeps spec order
@@ -88,7 +89,7 @@ def play_battles(
     run_key = next(_RUNS)  # battle ids can repeat across calls; agents' memory keys can't
     t0 = time.perf_counter()
 
-    def next_msg(w: int) -> dict | None:
+    def start_list(w: int) -> list[dict]:
         start = []
         while queue and len(live[w]) < per_worker:
             spec = queue.pop()
@@ -100,25 +101,37 @@ def play_battles(
                                      "p2": agents[spec.p2_agent].needs_belief},
                           "protocol": {"p1": agents[spec.p1_agent].needs_protocol,
                                        "p2": agents[spec.p2_agent].needs_protocol}})
-        # Group this message's decisions by agent, so learned agents can batch them.
+        return start
+
+    def next_msgs(ws: list[int]) -> dict[int, dict]:
+        """Messages for every worker in `ws`. The pending decisions of all of them are grouped
+        by agent first, so a learned agent scores them in one batch (bigger batches, far fewer
+        GPU calls). Each battle side has its own seeded rng, so choices don't depend on how
+        decisions are batched."""
         by_agent: dict[str, list[tuple[_Live, Decision]]] = {}
-        for b in live[w].values():
-            for d in b.pending:
-                who = b.spec.p1_agent if d.side == "p1" else b.spec.p2_agent
-                by_agent.setdefault(who, []).append((b, d))
+        for w in ws:
+            for b in live[w].values():
+                for d in b.pending:
+                    who = b.spec.p1_agent if d.side == "p1" else b.spec.p2_agent
+                    by_agent.setdefault(who, []).append((b, d))
         choices: dict[int, dict[str, str]] = {}
         for who, items in by_agent.items():
             picked = agents[who].act_many([(d, b.rngs[d.side]) for b, d in items])
             for (b, d), c in zip(items, picked):
                 choices.setdefault(b.spec.id, {})[d.side] = c
-        step = []
-        for b in live[w].values():
-            if not b.pending:
-                continue
-            step.append({"id": b.spec.id, "choices": choices[b.spec.id]})
-            b.decisions += len(b.pending)
-            b.pending = []
-        return {"op": "advance", "start": start, "step": step} if start or step else None
+        out = {}
+        for w in ws:
+            start = start_list(w)
+            step = []
+            for b in live[w].values():
+                if not b.pending:
+                    continue
+                step.append({"id": b.spec.id, "choices": choices[b.spec.id]})
+                b.decisions += len(b.pending)
+                b.pending = []
+            if start or step:
+                out[w] = {"op": "advance", "start": start, "step": step}
+        return out
 
     def absorb(w: int, reply: dict) -> None:
         stats.host_s += reply.get("host_ms", 0.0) / 1000
@@ -137,20 +150,20 @@ def play_battles(
                 assert b.pending, f"battle {b.spec.id} is stuck: not ended and nobody to move"
 
     in_flight = 0
-    for w in range(len(pool)):
-        msg = next_msg(w)
-        if msg:
-            pool.send(w, msg)
-            in_flight += 1
+    for w, msg in next_msgs(list(range(len(pool)))).items():
+        pool.send(w, msg)
+        in_flight += 1
     # Every reply advances at least one battle by one decision: a loose but finite bound.
     for _ in range((total + 1) * MAX_TURNS * 4):
         if not in_flight:
             break
-        w, reply = pool.recv_any()
-        in_flight -= 1
-        absorb(w, reply)
-        msg = next_msg(w)
-        if msg:
+        ready = [pool.recv_any()]
+        if batch_workers:
+            ready += pool.recv_ready()  # whoever else has already answered joins this batch
+        in_flight -= len(ready)
+        for w, reply in ready:
+            absorb(w, reply)
+        for w, msg in next_msgs([w for w, _ in ready]).items():
             pool.send(w, msg)
             in_flight += 1
     else:

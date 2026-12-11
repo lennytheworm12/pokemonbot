@@ -174,6 +174,16 @@ class WorkerPool:
             raise SimError("timeout", f"no sim worker replied for {timeout_s}s") from None
         return i, self.workers[i].decode(line)
 
+    def recv_ready(self) -> list[tuple[int, dict[str, Any]]]:
+        """Every reply that has already arrived, without waiting."""
+        out = []
+        while True:
+            try:
+                i, line = self._replies.get_nowait()
+            except queue.Empty:
+                return out
+            out.append((i, self.workers[i].decode(line)))
+
     def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
         """Must not overlap with other traffic on the pool."""
         self.send(0, {"op": "validate", "format": fmt, "teams": teams})

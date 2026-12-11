@@ -232,3 +232,25 @@ src/pokebot/rating.py   internal Elo-scale ratings + results store (scripts/rate
 scripts/                entry points
 tests/
 ```
+
+## Reinforcement learning (PPO in a league)
+
+`scripts/train_rl.py` fine-tunes a BC checkpoint with PPO (`src/pokebot/rl/`). Each iteration plays
+256 games against a league (35% self-play, 30% past snapshots picked by PFSP, 20% frozen BC anchors,
+15% rule-based bots), then updates on the learner's decisions with a KL penalty toward the BC policy
+that fades out. The reward is win/loss only (optional potential-based material shaping). Every
+decision is replayed in the update with exactly the 32-turn history it was played with, so the PPO
+ratio starts at 1. The learner samples at temperature 0.5 while training (temperature 1 is far
+weaker than greedy) and plays greedily in evals.
+
+Every 10 iterations: a snapshot joins the league, and 200 greedy paired games vs bc2 and
+heuristic_belief act as a gate (best.pt is kept; two evals below 45% vs bc2 roll back and halve the
+learning rate). State is saved every iteration: rerun the same command to resume.
+
+```bash
+python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda --variants
+powershell -ExecutionPolicy Bypass -File scripts\train_rl.ps1 -Name rl1 -Extra "--variants"   # detached on Windows
+New-Item runs\rl1\STOP          # stop cleanly after the current iteration
+# small GPU (e.g. 6 GB): add --micro-batch 512 to split each minibatch with gradient accumulation (same results)
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,rl1_it200=runs/rl1/snapshots/it00200.pt
+```
