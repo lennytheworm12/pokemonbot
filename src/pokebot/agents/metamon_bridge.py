@@ -35,7 +35,7 @@ class MetamonAgent(ShowdownBridgeAgent):
                  temperature: float = 1.0, team_preview: bool = True, n_clients: int = 4,
                  device: str = "cuda", fmt: str = "gen9ou", log_dir: str | Path = "results/metamon",
                  choice_timeout_s: float = 600.0, wsl: bool = False, connect_host: str | None = None,
-                 cache_dir: str | None = None):
+                 cache_dir: str | None = None, extra_args: list[str] | None = None):
         """python: the interpreter of Metamon's environment (a WSL path when wsl).
         temperature: Metamon samples its actions; 1.0 is what its published ratings use.
         team_preview: lead with Metamon's Gen 9 OU team-preview model (else a random lead)."""
@@ -48,6 +48,7 @@ class MetamonAgent(ShowdownBridgeAgent):
         self.team_preview = team_preview
         self.device = device
         self.cache_dir = cache_dir
+        self.extra_args = extra_args or []  # passed to scripts/metamon_client.py, e.g. ["--profile", "200"]
 
     def client_command(self, index: int, websocket_uri: str, name: str, team_file: str) -> list[str]:
         script = wsl_path(CLIENT_SCRIPT) if self.wsl else str(CLIENT_SCRIPT)
@@ -60,4 +61,4 @@ class MetamonAgent(ShowdownBridgeAgent):
             cmd += ["--no-team-preview"]
         if self.cache_dir:
             cmd += ["--cache-dir", self.cache_dir]
-        return cmd
+        return cmd + self.extra_args

@@ -48,6 +48,73 @@ def wsl_path(path: Path) -> str:
     return f"/mnt/{drive}/" + "/".join(p.parts[1:]) if drive else p.as_posix()
 
 
+def showdown_choice(d: Decision, text: str) -> str | None:
+    """A Showdown command -> a choice string our sim accepts, or None if it isn't legal here.
+
+    Accepts both Foul Play's style (/switch 2, /choose move icespinner) and poke-env's
+    (/choose switch greattusk, /choose move icespinner terastallize, /choose default)."""
+    cmd = text.split("|")[0].strip()
+    if cmd.startswith("/team "):
+        return "team " + cmd[6:].strip()
+    body = cmd.removeprefix("/choose ").removeprefix("/")
+    if body.startswith("team "):
+        return body
+    legal = {a.to_choice() for a in d.legal}
+    choice = None
+    if body.startswith("switch "):
+        choice = _switch_choice(d, body[len("switch "):].strip())
+    elif body.startswith("move "):
+        words = body[len("move "):].split()
+        tera = "terastallize" in words
+        name = to_id(" ".join(w for w in words if w != "terastallize"))
+        moves = (d.request.get("active") or [{}])[0].get("moves", [])
+        for i, mv in enumerate(moves, 1):
+            if to_id(mv.get("id", "")) == name or to_id(mv.get("move", "")) == name or name == str(i):
+                choice = f"move {i}" + (" terastallize" if tera else "")
+                break
+    if choice not in legal and choice and choice.endswith(" terastallize"):
+        choice = choice.removesuffix(" terastallize")  # e.g. Struggle while Tera is still available
+    return choice if choice in legal else None
+
+
+def _switch_choice(d: Decision, target: str) -> str | None:
+    if target.isdigit():
+        return f"switch {target}"
+    want = to_id(target)
+    for pos, mon in enumerate(d.request["side"]["pokemon"], 1):
+        nick = mon["ident"].split(": ", 1)[-1]
+        species = mon["details"].split(",")[0]
+        if want in (to_id(nick), to_id(species)):
+            return f"switch {pos}"
+    return None
+
+
+def battle_intro(b: "_Battle", lines: list[str]) -> list[str]:
+    """What a Showdown server sends a player when its battle opens: the room header, its own
+    |player| line before the opponent's (Foul Play waits for ours), then the rest of the log."""
+    other = "p2" if b.side == "p1" else "p1"
+    me, opp = b.names[b.side], b.names[other]
+    out = ["|init|battle", f"|title|{me} vs. {opp}", f"|j|☆{me}", f"|j|☆{opp}"]
+    lines = rename_players(b, lines)
+    players = {ln.split("|")[2]: ln for ln in lines if ln.startswith("|player|")}
+    out += [players[s] for s in (b.side, other) if s in players]
+    return out + [ln for ln in lines if not ln.startswith("|player|")]
+
+
+def rename_players(b: "_Battle", lines: list[str]) -> list[str]:
+    out = []
+    for ln in lines:
+        if ln.startswith("|player|"):
+            parts = ln.split("|")
+            if len(parts) > 3 and parts[2] in b.names:
+                parts[3] = b.names[parts[2]]
+            ln = "|".join(parts)
+        elif ln.startswith("|win|"):
+            ln = "|win|" + b.names.get(ln[5:], ln[5:])
+        out.append(ln)
+    return out
+
+
 @dataclass
 class _Client:
     index: int
@@ -314,62 +381,17 @@ class ShowdownBridgeAgent(Agent):
 
     @staticmethod
     def _rename(b: _Battle, lines: list[str]) -> list[str]:
-        out = []
-        for ln in lines:
-            if ln.startswith("|player|"):
-                parts = ln.split("|")
-                if len(parts) > 3 and parts[2] in b.names:
-                    parts[3] = b.names[parts[2]]
-                ln = "|".join(parts)
-            elif ln.startswith("|win|"):
-                ln = "|win|" + b.names.get(ln[5:], ln[5:])
-            out.append(ln)
-        return out
+        return rename_players(b, lines)
 
     def _to_choice(self, d: Decision, text: str) -> str:
-        """A client's command -> a choice string our sim accepts, checked against the legal actions.
-
-        Accepts both Foul Play's style (/switch 2, /choose move icespinner) and poke-env's
-        (/choose switch greattusk, /choose move icespinner terastallize, /choose default)."""
-        cmd = text.split("|")[0].strip()
+        """A client's command -> a legal choice string for our sim (a legal fallback if it isn't one)."""
         self.decisions += 1
-        if cmd.startswith("/team "):
-            return "team " + cmd[6:].strip()
-        body = cmd.removeprefix("/choose ").removeprefix("/")
-        if body.startswith("team "):
-            return body
-        legal = {a.to_choice(): a for a in d.legal}
-        choice = None
-        if body.startswith("switch "):
-            choice = self._switch_choice(d, body[len("switch "):].strip())
-        elif body.startswith("move "):
-            words = body[len("move "):].split()
-            tera = "terastallize" in words
-            name = to_id(" ".join(w for w in words if w != "terastallize"))
-            moves = (d.request.get("active") or [{}])[0].get("moves", [])
-            for i, mv in enumerate(moves, 1):
-                if to_id(mv.get("id", "")) == name or to_id(mv.get("move", "")) == name or name == str(i):
-                    choice = f"move {i}" + (" terastallize" if tera else "")
-                    break
-        if choice not in legal and choice and choice.endswith(" terastallize"):
-            choice = choice.removesuffix(" terastallize")  # e.g. Struggle while Tera is still available
-        if choice not in legal:
+        choice = showdown_choice(d, text)
+        if choice is None:
             self.fallbacks += 1
-            log.warning("%s chose %r, not legal here; playing %s instead", self.label, cmd, d.legal[0].to_choice())
+            log.warning("%s chose %r, not legal here; playing %s instead", self.label, text, d.legal[0].to_choice())
             return d.legal[0].to_choice()
         return choice
-
-    @staticmethod
-    def _switch_choice(d: Decision, target: str) -> str | None:
-        if target.isdigit():
-            return f"switch {target}"
-        want = to_id(target)
-        for pos, mon in enumerate(d.request["side"]["pokemon"], 1):
-            nick = mon["ident"].split(": ", 1)[-1]
-            species = mon["details"].split(",")[0]
-            if want in (to_id(nick), to_id(species)):
-                return f"switch {pos}"
-        return None
 
     # ------------------------------------------------------------------ Agent API
 

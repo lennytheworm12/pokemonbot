@@ -79,10 +79,16 @@ def make_agent(spec: dict, args, teams: list[str]):
                              search_time_ms=spec["search_time_ms"], fmt=args.format,
                              wsl=args.foulplay_wsl, connect_host=args.foulplay_connect_host)
     if spec.get("agent") == "metamon":
-        from pokebot.agents.metamon_bridge import MetamonAgent
-
         if not args.metamon_python:
             raise SystemExit("metamon needs --metamon-python (the Python of a Metamon install)")
+        if not args.metamon_bridge:
+            from pokebot.agents.metamon_direct import MetamonDirectAgent
+
+            return MetamonDirectAgent(args.metamon_python, model=spec["model"], temperature=spec["temperature"],
+                                      slots=args.workers * args.per_worker, device=args.metamon_device,
+                                      fmt=args.format, wsl=args.metamon_wsl)
+        from pokebot.agents.metamon_bridge import MetamonAgent
+
         return MetamonAgent(args.metamon_python, model=spec["model"], temperature=spec["temperature"],
                             n_clients=args.metamon_clients, device=args.metamon_device, fmt=args.format,
                             wsl=args.metamon_wsl, connect_host=args.metamon_connect_host)
@@ -127,7 +133,8 @@ def cmd_play(args) -> int:
                     if name not in agents:
                         agents[name] = make_agent(players[name], args, [t.text for t in teams.teams])
                 run_pool, per_worker = pool, args.per_worker
-                bridged = {players[a].get("agent"), players[b].get("agent")} & {"foulplay", "metamon"}
+                bridged = {players[a].get("agent"), players[b].get("agent")} & (
+                    {"foulplay", "metamon"} if args.metamon_bridge else {"foulplay"})
                 if bridged:  # external bots (agents/showdown_bridge.py): one live battle per client process
                     fp_pool = fp_pool or WorkerPool(1)
                     run_pool = fp_pool
@@ -253,12 +260,15 @@ def main() -> int:
     p.add_argument("--foulplay-connect-host", help="with --foulplay-wsl: address WSL uses to reach Windows "
                    "(default: WSL's default gateway; use 127.0.0.1 with mirrored networking)")
     p.add_argument("--metamon-python", help="Python of a Metamon install, for players 'metamon' / 'metamon:<Model>'")
-    p.add_argument("--metamon-clients", type=int, default=3, help="Metamon processes = its parallel battles "
-                   "(each loads its own model)")
+    p.add_argument("--metamon-bridge", action="store_true",
+                   help="play Metamon through Showdown-protocol client processes (scripts/metamon_client.py) instead "
+                   "of the batched in-process server (scripts/metamon_server.py); much slower, same play")
+    p.add_argument("--metamon-clients", type=int, default=3, help="with --metamon-bridge: Metamon processes = its "
+                   "parallel battles (each loads its own model)")
     p.add_argument("--metamon-device", default="cuda", choices=["cuda", "cpu"])
     p.add_argument("--metamon-wsl", action="store_true",
                    help="run Metamon inside WSL (it is Linux-only); --metamon-python is then a WSL path")
-    p.add_argument("--metamon-connect-host", help="with --metamon-wsl: address WSL uses to reach Windows")
+    p.add_argument("--metamon-connect-host", help="with --metamon-wsl --metamon-bridge: address WSL uses to reach Windows")
     p.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("table", help="refit and print the ladder")
