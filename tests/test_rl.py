@@ -147,3 +147,25 @@ def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):
     tr2.cfg.iters = 3
     tr2.run()
     assert tr2.iter == 3
+
+
+@needs_node
+def test_actor_processes_play_the_same_games(tiny_ckpt, tmp_path):
+    from pokebot.rl.train import RLConfig, Trainer
+
+    outs = []
+    for actors in (1, 2):
+        cfg = RLConfig(iters=1, games_per_iter=6, workers=1, per_worker=4, actors=actors, baselines="heuristic",
+                       ppo=PPOConfig(epochs=1, minibatch_steps=256))
+        tr = Trainer(tmp_path / f"a{actors}", cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+        if actors > 1:
+            from pokebot.rl.actors import ActorPool
+            tr.actors = ActorPool(actors, 1, "cpu", 1)
+        try:
+            with WorkerPool(1) as pool:
+                trajs, info = tr.collect(pool)
+        finally:
+            if tr.actors is not None:
+                tr.actors.close()
+        outs.append([(t.battle, t.side, t.outcome, t.action.tolist(), np.round(t.logp, 4).tolist()) for t in trajs])
+    assert outs[0] == outs[1] and len(outs[0]) >= 6

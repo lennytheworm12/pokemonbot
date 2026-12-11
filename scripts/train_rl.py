@@ -3,7 +3,7 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters, --hours, --micro-batch, --workers and --per-worker). Create runs/rl1/STOP to stop cleanly after the iteration.
+flags, except --iters, --hours, --micro-batch, --actors, --workers and --per-worker). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -34,6 +34,9 @@ def main() -> int:
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--variants", action="store_true", help="opponents play usage-based variants (needs data/usage)")
     ap.add_argument("--lr", type=float, default=3e-5)
+    ap.add_argument("--actors", type=int, default=None,
+                    help="rollout processes, each with --workers sim workers (default 1; same games; can be "
+                         "changed when resuming)")
     ap.add_argument("--micro-batch", type=int, default=0,
                     help="split each minibatch into pieces of this many decisions (gradient accumulation; "
                          "same result, less GPU memory). Can be changed when resuming.")
@@ -80,6 +83,8 @@ def main() -> int:
     # changes memory use, not results).
     tr.cfg.iters = args.iters
     tr.cfg.ppo.micro_steps = args.micro_batch
+    if args.actors:
+        tr.cfg.actors = args.actors
     if args.workers:
         tr.cfg.workers = args.workers  # throughput only, not results
     if args.per_worker:

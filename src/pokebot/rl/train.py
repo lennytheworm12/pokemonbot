@@ -47,8 +47,9 @@ from .rollout import RolloutAgent
 class RLConfig:
     iters: int = 1000
     games_per_iter: int = 256
-    workers: int = 6
+    workers: int = 6                  # sim workers (per actor process when actors > 1)
     per_worker: int = 24
+    actors: int = 1                   # rollout processes; >1 spreads the main-thread work (same games)
     fmt: str = "gen9ou"
     ours_share: float = 0.75          # how often the learner plays our team (else a meta/variant team)
     variants: bool = False            # opponents play usage-based variants of the meta teams
@@ -147,6 +148,7 @@ class Trainer:
         self.opp_pool = FixedPool(tuple(t for t in self.meta_teams.teams if not t.name.startswith("ours")) or self.meta_teams.teams)
         self._packed: dict[str, str] = {}
         self.variant_src = None
+        self.actors = None
 
     # ---- helpers -------------------------------------------------------------------------
 
@@ -216,24 +218,41 @@ class Trainer:
             else:
                 plan.append((opp, "p2", theirs, mine))
         packed = self._pack(pool, [t for p in plan for t in (p[2], p[3])])
-        agents: dict[str, Any] = {"learner": learner}
         specs = []
         for i, (opp, side, _, _) in enumerate(plan):
-            if opp != "self":
-                agents.setdefault(opp, self._opponent_agent(opp))
             other = "learner" if opp == "self" else opp
             p1, p2 = ("learner", other) if side == "p1" else (other, "learner")
             specs.append(BattleSpec(i, packed[2 * i], packed[2 * i + 1], self.rng.getrandbits(64), p1, p2,
                                     cfg.fmt, (opp,)))
         st = RunStats()
-        results = play_battles(specs, agents, pool, cfg.per_worker, stats=st)
+        if self.actors is not None:
+            opps = {}
+            for opp in {p[0] for p in plan} - {"self"}:
+                m = self.league.members[opp]
+                opps[opp] = {"kind": "baseline", "agent": m.agent} if m.kind == "baseline" else \
+                    {"kind": "ckpt", "ckpt": m.ckpt}
+            t0 = time.perf_counter()
+            played, tot = self.actors.play(specs, opps, self.model.state_dict(), self.init_ckpt, self.window,
+                                           cfg.ppo.temperature, cfg.per_worker, cfg.snapshot_cache)
+            st.wall_s = time.perf_counter() - t0
+            st.decisions = tot["decisions"]
+            st.host_s = tot["host_s"]
+            results = [r for r, _ in played]
+            taken = {(r.spec.id, side): t for r, ts in played for side, t in ts.items()}
+            take = lambda bid, side: taken.get((bid, side))  # noqa: E731
+        else:
+            agents: dict[str, Any] = {"learner": learner}
+            for opp in {p[0] for p in plan} - {"self"}:
+                agents[opp] = self._opponent_agent(opp)
+            results = play_battles(specs, agents, pool, cfg.per_worker, stats=st)
+            take = learner.take
         trajs, by_opp = [], {}
         for r in results:
             opp = r.spec.tag[0]
             for side in ("p1", "p2"):
                 if (r.spec.p1_agent if side == "p1" else r.spec.p2_agent) != "learner":
                     continue
-                t = learner.take(r.spec.id, side)
+                t = take(r.spec.id, side)
                 if t is None:
                     continue
                 t.opponent = opp
@@ -332,6 +351,19 @@ class Trainer:
     def run(self, hours: float | None = None) -> None:
         cfg = self.cfg
         deadline = time.time() + hours * 3600 if hours else math.inf
+        if cfg.actors > 1:
+            from .actors import ActorPool
+            self.actors = ActorPool(cfg.actors, cfg.workers, cfg.device)
+        try:
+            self._run(cfg, deadline)
+        finally:
+            if self.actors is not None:
+                self.actors.close()
+                self.actors = None
+        self._save_policy(self.out / "last.pt")
+
+    def _run(self, cfg: RLConfig, deadline: float) -> None:
+        # With actors, the main process only validates teams and runs the gate evals.
         with WorkerPool(cfg.workers) as pool:
             if cfg.variants and self.variant_src is None:
                 from ..variants import VariantConfig, build_variant_source
@@ -341,4 +373,3 @@ class Trainer:
                     self.log("STOP file found; stopping")
                     break
                 self.step(pool)
-        self._save_policy(self.out / "last.pt")
