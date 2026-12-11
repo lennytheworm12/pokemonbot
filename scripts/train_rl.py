@@ -3,7 +3,7 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters, --hours and --micro-batch). Create runs/rl1/STOP to stop cleanly after the iteration.
+flags, except --iters, --hours, --micro-batch, --workers and --per-worker). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -29,8 +29,8 @@ def main() -> int:
     ap.add_argument("--iters", type=int, default=1000)
     ap.add_argument("--hours", type=float)
     ap.add_argument("--games", type=int, default=256, help="games per iteration")
-    ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--per-worker", type=int, default=24)
+    ap.add_argument("--workers", type=int, default=None, help="sim processes (default 6; can be changed when resuming)")
+    ap.add_argument("--per-worker", type=int, default=None, help="battles per sim process (default 24; can be changed when resuming)")
     ap.add_argument("--device", default="cpu")
     ap.add_argument("--variants", action="store_true", help="opponents play usage-based variants (needs data/usage)")
     ap.add_argument("--lr", type=float, default=3e-5)
@@ -58,7 +58,7 @@ def main() -> int:
     args = ap.parse_args()
 
     anchors = dict(a.split("=", 1) for a in args.anchor)
-    cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers, per_worker=args.per_worker,
+    cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
                    device=args.device, variants=args.variants, beta_start=args.beta_start, beta_end=args.beta_end,
                    beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
                    eval_every=args.eval_every, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
@@ -80,6 +80,10 @@ def main() -> int:
     # changes memory use, not results).
     tr.cfg.iters = args.iters
     tr.cfg.ppo.micro_steps = args.micro_batch
+    if args.workers:
+        tr.cfg.workers = args.workers  # throughput only, not results
+    if args.per_worker:
+        tr.cfg.per_worker = args.per_worker
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0
