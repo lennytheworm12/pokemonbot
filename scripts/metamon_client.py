@@ -13,6 +13,34 @@ import os
 import sys
 
 
+def use_flex_attention_if_no_flash() -> None:
+    """Metamon's transformers are configured for flash_attn, which has no wheels for recent torch
+    and is slow to build. Its causal sliding window (flash window_size=(w, 0): each step sees itself
+    and the w steps before) is the same mask as amago's SlidingWindowFlexAttention(window_size=w),
+    and neither has learned parameters, so the checkpoint loads and computes the same thing.
+    The model's gin files name FlashAttention directly (and gin files override Python bindings),
+    so we keep the class and swap its forward pass."""
+    import amago.nets.transformer as tf
+    import torch
+
+    if tf.flash_attn is not None:
+        return
+    tf.flash_attn = "flex fallback"  # only checked by FlashAttention's constructor
+
+    def forward(self, qkv, key_cache=None, val_cache=None, cache_seqlens=None):
+        if not hasattr(self, "_flex"):
+            back = self.window_size[0] if self.window_size[0] >= 0 else 10**9
+            assert self.window_size[1] in (0, -1), f"unsupported flash window {self.window_size}"
+            self._flex = tf.SlidingWindowFlexAttention(causal=self.causal, dropout=0.0, window_size=back)
+            self._flex.train(self.training)
+            print(f"flash_attn not installed: FlashAttention{tuple(self.window_size)} runs as "
+                  f"SlidingWindowFlexAttention(window_size={back})", flush=True)
+        qkv = qkv.to(key_cache.dtype if key_cache is not None else torch.bfloat16)  # as flash does; the kv cache is bf16
+        return self._flex(qkv, key_cache=key_cache, val_cache=val_cache, cache_seqlens=cache_seqlens)
+
+    tf.FlashAttention.forward = forward
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--websocket-uri", required=True)
@@ -34,6 +62,7 @@ def main() -> int:
     if args.device == "cpu":
         os.environ["CUDA_VISIBLE_DEVICES"] = ""
 
+    use_flex_attention_if_no_flash()
     import metamon
     import metamon.env.wrappers as wrappers
     from metamon.backend.team_preview.preview import TeamPreviewModel
