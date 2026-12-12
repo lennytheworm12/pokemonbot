@@ -48,6 +48,12 @@ class SimError(RuntimeError):
     def __init__(self, kind: str, message: str):
         super().__init__(f"[{kind}] {message}")
         self.kind = kind
+        self.message = message
+
+    def __reduce__(self):
+        # The default pickles only the formatted text, which __init__ can't take back, so an
+        # error from an actor process would break the pool and hide what went wrong.
+        return type(self), (self.kind, self.message)
 
 
 def _parse(line: str) -> dict[str, Any]:
