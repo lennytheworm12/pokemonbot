@@ -36,7 +36,7 @@ pub fn can_terastallize(
     let item_is_z_move = if !item_id.is_empty() {
         if let Some(item_data) = battle.dex.items.get(&item_id) {
             // Check if item has zMove property
-            item_data.extra.get("zMove").is_some()
+            item_data.z_move.as_ref().map_or(false, |v| !v.is_null() && v != &serde_json::Value::Bool(false))
         } else {
             false
         }
@@ -48,7 +48,10 @@ pub fn can_terastallize(
     let can_mega_evo = crate::battle_actions::can_mega_evo(battle, pokemon_pos.0, pokemon_pos.1).is_some();
 
     // Check generation and other conditions
-    if item_is_z_move || can_mega_evo || gen != 9 {
+    // JS: (pokemon.baseSpecies.id === 'terapagos' && this.battle.ruleTable.has('terapagosterastallizationclause'))
+    let terapagos_clause = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map_or(false, |p| p.base_species.as_str() == "terapagos")
+        && battle.rule_table.as_ref().map_or(false, |rt| rt.has("terapagosterastallizationclause"));
+    if item_is_z_move || can_mega_evo || gen != 9 || terapagos_clause {
         return None;
     }
 

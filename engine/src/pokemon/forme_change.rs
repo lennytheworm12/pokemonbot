@@ -203,7 +203,13 @@ impl Pokemon {
                 pokemon.base_species = species_id.clone();
                 // Get updated details
                 let details = pokemon.get_updated_details();
+                pokemon.details = details.clone();
                 (details, pokemon.terastallized.clone())
+            };
+            // JS: let details = (this.illusion || this).details;
+            let details = match battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].illusion {
+                Some(ill) => battle.sides[pokemon_pos.0].pokemon[ill].details.clone(),
+                None => details,
             };
 
             // Add terastallized to details if applicable
