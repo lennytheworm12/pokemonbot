@@ -184,7 +184,9 @@ impl Battle {
 
             // TypeScript: onChargeMove(pokemon:Pokemon, target:Pokemon?, move:Move)
             "ChargeMove" => {
-                let target_pos = self.event.as_ref().and_then(|e| e.target);
+                // runEvent('ChargeMove', attacker, defender, move): onChargeMove(pokemon, target, move)
+                // gets the defender as the event source
+                let target_pos = self.event.as_ref().and_then(|e| e.source);
                 item_callbacks::dispatch_on_charge_move(
                     self,
                     item_id.as_str(),

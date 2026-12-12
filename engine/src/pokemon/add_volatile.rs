@@ -277,6 +277,8 @@ impl Pokemon {
         // runEvent returns EventResult, check if it's falsy (Boolean(false), Number(0), Null)
         if !try_add_result.is_truthy() {
             debug_elog!("[ADD_VOLATILE_FAIL] TryAddVolatile blocked for '{}' on {}", volatile_id.as_str(), _pokemon_name);
+            // JS returns the falsy result itself: null stays null (no -fail upstream)
+            if matches!(try_add_result, crate::event::EventResult::Null) { return None; }
             return Some(false);
         }
 
@@ -401,6 +403,7 @@ impl Pokemon {
                     None => return Some(false),
                 };
                 pokemon_mut.volatiles.shift_remove(&volatile_id);
+                if matches!(start_result, EventResult::Null) { return None; }
                 return Some(false);
             }
             _ => {

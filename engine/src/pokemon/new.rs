@@ -400,6 +400,7 @@ impl Pokemon {
             faint_queued: false,
             transformed: false,
             illusion: None,
+            illusion_name: None,
             forme_regression: false,
 
             trapped: TrappedState::None,

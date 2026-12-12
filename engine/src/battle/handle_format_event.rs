@@ -135,6 +135,7 @@ impl Battle {
                     // Sleep Clause Mod activated!
                     debug_elog!("[SLEEP_CLAUSE_MOD] Activated! Blocking sleep on target");
                     self.add("-message", &[crate::battle::Arg::Str("Sleep Clause Mod activated.")]);
+                    self.hint("Sleep Clause Mod prevents players from putting more than one of their opponent's Pokemon to sleep at a time", false, None);
                     return EventResult::Boolean(false);
                 }
             }

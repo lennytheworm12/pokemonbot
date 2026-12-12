@@ -881,30 +881,11 @@ pub fn dispatch_self_on_hit(
 /// In JavaScript, the secondary object can have its own onHit callback
 // TODO: Verify move parameter type matches JavaScript's ActiveMove usage
 pub fn has_secondary_on_hit(move_id: &str) -> bool {
-    // List of moves that have secondary.onHit callbacks
-    // These are moves where the onHit is defined inside the secondary object
-    // and we have the callback implemented in Rust
-    match move_id {
-        "direclaw" => true,
-        "triattack" => true,
-        "barbbarrage" => true,
-        "psychicnoise" => true,
-        "shellsidearm" => true,
-        "spiritshackle" => true,
-        "anchorshot" => true,
-        "clangoroussoulblaze" => true,
-        "syrupbomb" => true,
-        "throatchop" => true,
-        "axekick" => true,
-        "doubleironbash" => true,
-        "freezingglare" => true,
-        "genesissupernova" => true,
-        "upperhand" => true,
-        "alluringvoice" => true,
-        "burningjealousy" => true,
-        "eeriespell" => true,
-        _ => false,
-    }
+    // Exactly the moves whose secondary object has its own onHit in @pkmn/sim 0.11.2
+    // (Dex.moves.all().filter(m => m.secondaries?.some(s => s.onHit))).
+    matches!(move_id,
+        "alluringvoice" | "anchorshot" | "burningjealousy" | "direclaw" |
+        "eeriespell" | "spiritshackle" | "throatchop" | "triattack")
 }
 
 /// Check if a move has an on_hit callback registered in dispatch

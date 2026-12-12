@@ -104,9 +104,10 @@ pub fn on_after_move_secondary(battle: &mut Battle, target_pos: (usize, usize), 
         (source.to_string(), target.to_string())
     };
 
+    let your_item_name = battle.dex.items().get(your_item.as_str()).map(|i| i.name.clone()).unwrap_or_else(|| your_item.to_string());
     battle.add("-enditem", &[
         Arg::String(source_slot.clone()),
-        Arg::String(your_item.to_string()),
+        Arg::String(your_item_name.clone()),
         Arg::Str("[silent]"),
         Arg::Str("[from] ability: Pickpocket"),
         Arg::String(format!("[of] {}", source_slot)),
@@ -115,7 +116,7 @@ pub fn on_after_move_secondary(battle: &mut Battle, target_pos: (usize, usize), 
     // this.add('-item', target, yourItem, '[from] ability: Pickpocket', `[of] ${source}`);
     battle.add("-item", &[
         Arg::String(target_slot),
-        Arg::String(your_item.to_string()),
+        Arg::String(your_item_name),
         Arg::Str("[from] ability: Pickpocket"),
         Arg::String(format!("[of] {}", source_slot)),
     ]);

@@ -18,7 +18,9 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
     if let (Some(target), Some(source)) = (target_pos, source_pos) {
         // IMPORTANT: Use the ActiveMove directly to get the correct flags (including inherited flags for G-Max moves)
         if battle.check_move_makes_contact_with_active_move(active_move, source, target, true) {
-            // Lower attacker's Speed by 1 stage
+            // this.add('-ability', target, 'Tangling Hair');
+            let ident = battle.ident(target);
+            battle.add("-ability", &[ident.into(), "Tangling Hair".into()]);
             battle.boost(&[("spe", -1)], source, Some(target), None, true, false);
         }
     }

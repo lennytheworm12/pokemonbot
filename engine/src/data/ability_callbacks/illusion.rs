@@ -50,7 +50,14 @@ pub fn on_before_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> 
     // In Rust, we use pokemon_index which is the party index.
     let side_pokemon_count = battle.sides[side_index].pokemon.len();
 
-    for i in (pokemon_index + 1..side_pokemon_count).rev() {
+    // JS indexes side.pokemon, which Showdown keeps ordered by `position` (it swaps entries on
+    // switch-in); Rust keeps party order, so map each JS index to the party index holding it.
+    let my_position = battle.sides[side_index].pokemon[pokemon_index].position;
+    for js_i in (my_position + 1..side_pokemon_count).rev() {
+        let i = match battle.sides[side_index].pokemon.iter().position(|p| p.position == js_i) {
+            Some(i) => i,
+            None => continue,
+        };
         // const possibleTarget = pokemon.side.pokemon[i];
         // if (!possibleTarget.fainted)
         let (target_fainted, target_base_species) = {
@@ -58,7 +65,11 @@ pub fn on_before_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> 
                 Some(p) => p,
                 None => continue,
             };
-            (target.fainted, target.base_species.clone())
+            // possibleTarget.species.baseSpecies (a name)
+            let bs = battle.dex.species().get(target.species_id.as_str())
+                .map(|sd| sd.base_species.clone().unwrap_or_else(|| sd.name.clone()))
+                .unwrap_or_default();
+            (target.fainted, bs)
         };
 
         if !target_fainted {
@@ -71,11 +82,13 @@ pub fn on_before_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> 
 
             if should_disguise {
                 // pokemon.illusion = possibleTarget;
+                let ill_name = battle.sides[side_index].pokemon[i].name.clone();
                 let pokemon = match battle.pokemon_at_mut(side_index, pokemon_index) {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
                 pokemon.illusion = Some(i);
+                pokemon.illusion_name = Some(ill_name);
             }
             break;
         }

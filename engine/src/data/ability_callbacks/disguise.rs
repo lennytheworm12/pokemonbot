@@ -271,7 +271,8 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
     // In JS, species.get returns an Effect. Species effects don't have onDamage callbacks,
     // so passing them prevents the fallback to self.effect (which would be Disguise).
     // We create a species Effect to match JavaScript behavior.
-    let species_effect = Effect::species(new_species_id);
+    let mut species_effect = Effect::species(new_species_id);
+    if let Some(sd) = battle.dex.species().get(new_species_id) { species_effect.name = std::sync::Arc::from(sd.name.as_str()); }
     let damage_amount = hp_fraction(base_maxhp, 8);
     battle.damage(damage_amount, Some(pokemon_pos), Some(pokemon_pos), Some(&species_effect), false);
 

@@ -206,6 +206,8 @@ pub struct Pokemon {
     /// JavaScript: illusion?: Pokemon
     /// TODO: Rust uses index instead of Pokemon reference
     pub illusion: Option<usize>, // Index of pokemon providing illusion
+    /// Name of the Illusion source, used by Display (JS toString uses illusion.fullname)
+    pub illusion_name: Option<String>,
     /// Forme regression flag (for Zacian/Zamazenta)
     /// JavaScript: formeRegression: boolean
     pub forme_regression: bool,
@@ -388,6 +390,15 @@ impl Pokemon {
 // In JS: this.fullname = `${this.side.id}: ${this.name}`;
 // and toString() returns the position + name for active pokemon
 
+impl Pokemon {
+    fn shown_name(&self) -> &str {
+        match (&self.illusion, &self.illusion_name) {
+            (Some(_), Some(n)) => n.as_str(),
+            _ => self.name.as_str(),
+        }
+    }
+}
+
 impl fmt::Display for Pokemon {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         // Format: "p1a: Pikachu" for active, "p1: Pikachu" for inactive
@@ -395,9 +406,9 @@ impl fmt::Display for Pokemon {
         if self.is_active {
             // Active pokemon include position letter (a, b, c, etc.)
             let pos_letter = (b'a' + self.position as u8) as char;
-            write!(f, "{}{}: {}", side_id, pos_letter, self.name)
+            write!(f, "{}{}: {}", side_id, pos_letter, self.shown_name())
         } else {
-            write!(f, "{}: {}", side_id, self.name)
+            write!(f, "{}: {}", side_id, self.shown_name())
         }
     }
 }
