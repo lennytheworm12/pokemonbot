@@ -156,7 +156,8 @@ pub mod condition {
                 pokemon.to_string()
             };
 
-            let move_arg = crate::battle::Arg::Str(move_id_obj.as_str());
+            let move_name = active_move.map(|m| m.name.clone()).unwrap_or_else(|| move_id_obj.to_string());
+            let move_arg = crate::battle::Arg::Str(move_name.as_str());
             battle.add(
                 "cant",
                 &[

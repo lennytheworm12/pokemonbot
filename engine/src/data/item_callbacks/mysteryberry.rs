@@ -174,13 +174,14 @@ pub fn on_eat(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
             let _old_pp = move_slot.pp;
             let new_pp = move_slot.pp.saturating_add(5).min(move_slot.maxpp);
             let move_id = move_slot.id.clone();
+            let virt = move_slot.virtual_move;
             move_slot.pp = new_pp;
             debug_elog!("[MYSTERYBERRY] PP restored: {} -> {} (maxpp={})", _old_pp, new_pp, move_slot.maxpp);
             debug_elog!("[MYSTERYBERRY] After modification, move_slot.pp = {}", move_slot.pp);
 
             // Also sync to base_move_slots so clearVolatile preserves PP
             // (In JS, moveSlots and baseMoveSlots share the same MoveSlot objects)
-            if let Some(base_slot) = pokemon_mut.base_move_slots.iter_mut().find(|s| s.id == move_id) {
+            if let Some(base_slot) = pokemon_mut.base_move_slots.iter_mut().find(|s| !virt && s.id == move_id) {
                 base_slot.pp = new_pp;
                 debug_elog!("[MYSTERYBERRY] Synced to base_move_slots: pp = {}", new_pp);
             }

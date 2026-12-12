@@ -426,7 +426,7 @@ impl Battle {
             "AnyTryPrimaryHit" => ability_callbacks::dispatch_on_any_try_primary_hit(
                 self,
                 ability_id.as_str(),
-                Some(pokemon_pos),
+                event_target_pos.or(Some(pokemon_pos)), // JS target = event target, not the holder
                 event_source_pos,
                 active_move_clone.as_ref(),
             ),

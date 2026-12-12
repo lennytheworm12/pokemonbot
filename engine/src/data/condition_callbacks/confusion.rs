@@ -201,60 +201,15 @@ pub fn on_before_move(
     // Inline the confusion damage calculation
     // JavaScript: getConfusionDamage(pokemon, basePower)
     let damage = {
-        // Extract all needed data from pokemon first
-        // Note: Wonder Room swaps Def and SpD before calculating stats
-        let (atk_stat, def_stat, atk_boost, def_boost, level) = {
-            let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                Some(p) => p,
-                None => return EventResult::Continue,
-            };
-
-            // Wonder Room swaps defenses before calculating anything else
-            // JavaScript: if ('wonderroom' in this.battle.field.pseudoWeather) { stat = storedStats['spd'] }
-            let def_stat = if battle.field.pseudo_weather.contains_key(&ID::from("wonderroom")) {
-                pokemon.stored_stats.spd
-            } else {
-                pokemon.stored_stats.def
-            };
-
-            (
-                pokemon.stored_stats.atk,
-                def_stat,
-                pokemon.boosts.atk,
-                pokemon.boosts.def,
-                pokemon.level as f64
-            )
+        let (atk_boost, def_boost, level) = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
+            Some(p) => (p.boosts.atk, p.boosts.def, p.level as f64),
+            None => return EventResult::Continue,
         };
-
         // const attack = pokemon.calculateStat('atk', pokemon.boosts['atk']);
-        // JavaScript calculateStat:
-        //   if (boost >= 0) stat = Math.floor(stat * (2 + boost) / 2);
-        //   else stat = Math.floor(stat * 2 / (2 - boost));
-        let attack = {
-            let clamped_boost = atk_boost.clamp(-6, 6);
-            if clamped_boost >= 0 {
-                // Math.floor(stat * (2 + boost) / 2)
-                (atk_stat as f64 * (2.0 + clamped_boost as f64) / 2.0).floor()
-            } else {
-                // Math.floor(stat * 2 / (2 - boost))
-                (atk_stat as f64 * 2.0 / (2.0 - clamped_boost as f64)).floor()
-            }
-        };
-
         // const defense = pokemon.calculateStat('def', pokemon.boosts['def']);
-        // JavaScript calculateStat:
-        //   if (boost >= 0) stat = Math.floor(stat * (2 + boost) / 2);
-        //   else stat = Math.floor(stat * 2 / (2 - boost));
-        let defense = {
-            let clamped_boost = def_boost.clamp(-6, 6);
-            if clamped_boost >= 0 {
-                // Math.floor(stat * (2 + boost) / 2)
-                (def_stat as f64 * (2.0 + clamped_boost as f64) / 2.0).floor()
-            } else {
-                // Math.floor(stat * 2 / (2 - boost))
-                (def_stat as f64 * 2.0 / (2.0 - clamped_boost as f64)).floor()
-            }
-        };
+        // (calculateStat runs ModifyBoost, e.g. Unaware, and handles Wonder Room)
+        let attack = battle.calculate_stat(pokemon_pos, crate::dex_data::StatID::Atk, atk_boost, 1.0, None) as f64;
+        let defense = battle.calculate_stat(pokemon_pos, crate::dex_data::StatID::Def, def_boost, 1.0, None) as f64;
 
         // const basePower = 40;
         let base_power = 40.0;

@@ -28,9 +28,10 @@ impl Battle {
                             // Get ability
                             if let Some(ability_data) = self.dex.abilities().get_by_id(&pokemon.ability) {
                                 // 			pokemon.getAbility().suppressWeather && !pokemon.abilityState.ending) {
-                                if ability_data.suppress_weather.unwrap_or(false) {
-                                    // Check if ability is being ignored
-                                    // NOTE: ignoringAbility() and abilityState.ending not fully implemented
+                                if ability_data.suppress_weather.unwrap_or(false)
+                                    && !pokemon.ignoring_ability(self)
+                                    && !pokemon.ability_state.borrow().ending.unwrap_or(false)
+                                {
                                     // 				return true;
                                     return true;
                                 }

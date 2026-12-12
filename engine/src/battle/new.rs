@@ -91,6 +91,8 @@ impl Battle {
             last_move: None,
             last_successful_move_this_turn: None,
             use_move_inner_null: false,
+            pending_action_priority: None,
+            forced_move_priority: None,
             last_set_status_null: false,
             last_move_line: -1,
             last_damage: 0,

@@ -27,7 +27,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
         pokemon.to_string()
     };
 
-    let current_weather = battle.field.weather.clone();
+
 
     // Try to set weather to sunny day
     if battle.set_weather(ID::new("sunnyday"), None, None) == Some(true) {
@@ -35,7 +35,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             "-activate",
             &[pokemon_ident.as_str().into(), "Orichalcum Pulse".into(), "[source]".into()]
         );
-    } else if current_weather.as_str() == "sunnyday" {
+    } else if battle.is_weather("sunnyday") {  // JS isWeather: respects Air Lock / Cloud Nine
         battle.add(
             "-activate",
             &[pokemon_ident.as_str().into(), "ability: Orichalcum Pulse".into()]

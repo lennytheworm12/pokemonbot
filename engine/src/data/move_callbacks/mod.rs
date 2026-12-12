@@ -1820,10 +1820,10 @@ pub fn dispatch_condition_on_before_switch_out(
 /// Dispatch condition onCopy callbacks
 pub fn dispatch_condition_on_copy(
     battle: &mut Battle,
-    active_move: Option<&ActiveMove>,
+    condition_id: &str,
     source_pos: (usize, usize),
 ) -> EventResult {
-    let move_id = active_move.map(|m| m.id.as_str()).unwrap_or(""); match move_id {
+    match condition_id {
         "gastroacid" => gastroacid::condition::on_copy(battle, source_pos),
         "powershift" => powershift::condition::on_copy(battle, source_pos),
         "powertrick" => powertrick::condition::on_copy(battle, source_pos),

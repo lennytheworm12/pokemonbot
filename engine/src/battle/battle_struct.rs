@@ -130,6 +130,10 @@ pub struct Battle {
     pub last_successful_move_this_turn: Option<ID>,
     /// Set when useMoveInner returned null (JS) rather than false; read by use_move.
     pub use_move_inner_null: bool,
+    /// Priority of the queued move action being run (JS action.move.priority, set by getActionSpeed).
+    pub pending_action_priority: Option<i8>,
+    /// JS runMove: when OverrideAction (Encore) swaps the move, the new move keeps the old priority.
+    pub forced_move_priority: Option<i8>,
     /// Set when the last Pokemon::set_status was blocked by a SetStatus handler returning null.
     pub last_set_status_null: bool,
     /// Last move log line index (for attrLastMove)

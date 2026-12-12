@@ -35,7 +35,7 @@ pub fn on_source_modify_damage(battle: &mut Battle, _damage: i32, _source_pos: (
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        Pokemon::run_effectiveness(battle, target_pos, active_move)
+        battle.get_move_hit_data(target_pos).map(|d| d.type_mod as i32).unwrap_or(0) /* JS: target.getMoveHitData(move).typeMod */
     };
 
     if type_effectiveness <= 0 {

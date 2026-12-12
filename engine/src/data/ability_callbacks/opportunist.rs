@@ -54,26 +54,14 @@ pub fn on_foe_after_boost(battle: &mut Battle, _target_pos: Option<(usize, usize
     }).flatten().unwrap_or_default();
 
     // for (i in boost) { if (boost[i]! > 0) { boostPlus[i] = (boostPlus[i] || 0) + boost[i]!; } }
-    if boosts.atk > 0 {
-        accumulated_boosts.atk += boosts.atk;
-    }
-    if boosts.def > 0 {
-        accumulated_boosts.def += boosts.def;
-    }
-    if boosts.spa > 0 {
-        accumulated_boosts.spa += boosts.spa;
-    }
-    if boosts.spd > 0 {
-        accumulated_boosts.spd += boosts.spd;
-    }
-    if boosts.spe > 0 {
-        accumulated_boosts.spe += boosts.spe;
-    }
-    if boosts.accuracy > 0 {
-        accumulated_boosts.accuracy += boosts.accuracy;
-    }
-    if boosts.evasion > 0 {
-        accumulated_boosts.evasion += boosts.evasion;
+    // boostPlus keeps insertion order, which is the order its boosts are later logged in.
+    for (name, v) in boosts.ordered_pairs() {
+        if v > 0 {
+            if let Some(i) = ["atk", "def", "spa", "spd", "spe", "accuracy", "evasion"].iter().position(|n| *n == name) {
+                accumulated_boosts.set_index(i, accumulated_boosts.get_index(i).saturating_add(v));
+                accumulated_boosts.push_order(i);
+            }
+        }
     }
 
     // Store the accumulated boosts
@@ -193,17 +181,7 @@ fn apply_accumulated_boosts(battle: &mut Battle) {
     };
 
     // Build the boosts array filtering out zero values
-    let boosts: Vec<(&str, i8)> = vec![
-        ("atk", boosts_to_apply.atk),
-        ("def", boosts_to_apply.def),
-        ("spa", boosts_to_apply.spa),
-        ("spd", boosts_to_apply.spd),
-        ("spe", boosts_to_apply.spe),
-        ("accuracy", boosts_to_apply.accuracy),
-        ("evasion", boosts_to_apply.evasion),
-    ].into_iter()
-        .filter(|(_, val)| *val != 0)
-        .collect();
+    let boosts: Vec<(&str, i8)> = boosts_to_apply.ordered_pairs();
 
     debug_elog!("[OPPORTUNIST apply_accumulated_boosts] About to call battle.boost with boosts={:?}, target={:?}", boosts, target_pos);
 

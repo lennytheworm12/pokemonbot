@@ -441,6 +441,10 @@ impl Battle {
                 let event_effect = self.event.as_ref().and_then(|e| e.effect.clone());
                 condition_callbacks::dispatch_on_residual(self, condition_id, pokemon_pos, source_pos, event_effect.as_ref())
             }
+            "Copy" => {
+                // JS: copyVolatileFrom runs singleEvent('Copy', volatile, state, this) (Power Trick, Power Shift, Gastro Acid)
+                crate::data::move_callbacks::dispatch_condition_on_copy(self, condition_id, pokemon_pos)
+            }
             "Restart" => {
                 // Extract source and effect from event
                 let source_pos = self.event.as_ref().and_then(|e| e.source);

@@ -123,7 +123,13 @@ impl Pokemon {
         // ✅ NOW IMPLEMENTED: pendingStaleness reset (field exists in Rust)
         pokemon_mut.pending_staleness = None;
 
-        pokemon_mut.item_state = SharedEffectState::with_id(ID::empty());
+        {
+            // JS clearEffectState keeps `target` (e.g. a failed Trick restores the item id only)
+            let kept_target = pokemon_mut.item_state.borrow().target;
+            let mut cleared = crate::event_system::EffectState::new(ID::empty());
+            cleared.target = kept_target;
+            pokemon_mut.item_state = SharedEffectState::new(cleared);
+        }
 
         // JS: this.battle.singleEvent('End', item, oldItemState, this);
         // ✅ NOW IMPLEMENTED (Session 24 Part 75): singleEvent('End') for removed item

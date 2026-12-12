@@ -46,25 +46,25 @@ impl Pokemon {
         // Check Fling first to avoid infinite recursion
         // ✅ NOW IMPLEMENTED: Gen check for Fling
         if is_fling {
-            return battle.gen >= 5 && self.ability.as_str() == "klutz";
+            return battle.gen >= 5 && self.has_ability(battle, &["klutz"]);
         }
 
         // JS: return !this.getItem().ignoreKlutz && this.hasAbility('klutz');
         // ✅ NOW IMPLEMENTED (Session 24 Part 47): ignoreKlutz flag check
         // Some items ignore Klutz (e.g., Macho Brace, Power items)
 
+        // ignoreKlutz is checked first: it short-circuits the hasAbility -> ignoringAbility ->
+        // hasItem('Ability Shield') -> ignoringItem recursion for an Ability Shield holder.
+        let ignore_klutz = battle.dex.items().get_by_id(&self.item).map_or(false, |item_data| {
+            item_data.ignore_klutz
+                || item_data.extra.get("ignoreKlutz").and_then(|v| v.as_bool()).unwrap_or(false)
+        });
+        if ignore_klutz {
+            return false;
+        }
         if self.has_ability(battle, &["klutz"]) {
-            // Check if item has ignoreKlutz flag (typed field; also accept a legacy extra entry)
-            if let Some(item_data) = battle.dex.items().get_by_id(&self.item) {
-                if item_data.ignore_klutz
-                    || item_data.extra.get("ignoreKlutz").and_then(|v| v.as_bool()).unwrap_or(false)
-                {
-                    return false;
-                }
-            }
             return true;
         }
-
         false
     }
 }
