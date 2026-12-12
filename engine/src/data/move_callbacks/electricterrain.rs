@@ -87,18 +87,8 @@ pub mod condition {
                         true
                     } else {
                         // Check if effect is a Move without secondaries
-                        battle
-                            .dex
-                            .moves().get_by_id(&crate::dex_data::ID::from(effect))
-                            .map(|move_data| {
-                                move_data.secondaries.is_none()
-                                    || move_data
-                                        .secondaries
-                                        .as_ref()
-                                        .map(|s| s.is_empty())
-                                        .unwrap_or(true)
-                            })
-                            .unwrap_or(false)
+                        battle.dex.moves().get_by_id(&crate::dex_data::ID::from(effect)).is_some()
+                            && !battle.effect_has_secondaries(Some(&crate::battle::Effect::new(crate::dex_data::ID::from(effect), crate::battle::EffectType::Move)))
                     };
 
                     if should_activate {

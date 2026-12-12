@@ -137,6 +137,7 @@ pub fn on_hit(
             slot.maxpp = move_pp as u8;
             slot.target = Some(move_target.clone());
             slot.disabled = false;
+            slot.disabled_hidden = false;
             slot.used = false;
             slot.virtual_move = true;
         }

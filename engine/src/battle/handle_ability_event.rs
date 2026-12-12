@@ -418,7 +418,7 @@ impl Battle {
                 ability_callbacks::dispatch_on_any_try_move(
                     self,
                     ability_id.as_str(),
-                    Some(pokemon_pos),
+                    event_target_pos.or(Some(pokemon_pos)),
                     event_source_pos,
                     event_effect.as_ref(),
                 )

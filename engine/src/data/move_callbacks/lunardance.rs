@@ -144,6 +144,17 @@ pub mod condition {
                 for move_slot in &mut target_pokemon.move_slots {
                     move_slot.pp = move_slot.maxpp;
                 }
+                // JS moveSlots share their objects with baseMoveSlots (slice() copy), so the
+                // restored PP persists after switching out. Mirror that for non-virtual slots.
+                if !target_pokemon.transformed {
+                    let ids: Vec<(crate::dex_data::ID, bool)> = target_pokemon.move_slots.iter().map(|m| (m.id.clone(), m.virtual_move)).collect();
+                    for (id, virt) in ids {
+                        if virt { continue; }
+                        if let Some(b) = target_pokemon.base_move_slots.iter_mut().find(|b| b.id == id) {
+                            b.pp = b.maxpp;
+                        }
+                    }
+                }
             }
 
             //     this.add('-heal', target, target.getHealth, '[from] move: Lunar Dance');

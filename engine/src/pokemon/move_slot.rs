@@ -32,6 +32,8 @@ pub struct MoveSlot {
     /// What disabled the move
     /// JavaScript: disabledSource?: string
     pub disabled_source: Option<String>,
+    /// JS `disabled === 'hidden'` (disabled stays true; this marks the hidden variant)
+    pub disabled_hidden: bool,
     /// Whether move was used this turn
     /// JavaScript: used: boolean
     pub used: bool,
@@ -51,6 +53,7 @@ impl MoveSlot {
             target: None,
             disabled: false,
             disabled_source: None,
+            disabled_hidden: false,
             used: false,
             virtual_move: false,
         }

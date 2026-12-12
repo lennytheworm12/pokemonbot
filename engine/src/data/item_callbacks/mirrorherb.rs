@@ -43,18 +43,20 @@ pub fn on_foe_after_boost(
     }).unwrap_or_default();
 
     // for (i in boost) { if (boost[i]! > 0) { boostPlus[i] = (boostPlus[i] || 0) + boost[i]!; this.effectState.ready = true; } }
-    use crate::dex_data::BoostID;
+    // JS: for (i in boost) { if (boost[i] > 0) boostPlus[i] = (boostPlus[i] || 0) + boost[i]; }
+    // boostPlus keeps insertion order, which is the order its boosts are later logged in.
+    const NAMES: [&str; 7] = ["atk", "def", "spa", "spd", "spe", "accuracy", "evasion"];
     let mut ready = false;
-    for boost_id in BoostID::all() {
-        let boost_value = boost.get(*boost_id);
-        if boost_value > 0 {
-            let current = current_boosts.get(*boost_id);
-            current_boosts.set(*boost_id, current.saturating_add(boost_value));
-            ready = true;
+    for (name, v) in boost.ordered_pairs() {
+        if v > 0 {
+            if let Some(i) = NAMES.iter().position(|n| *n == name) {
+                current_boosts.set_index(i, current_boosts.get_index(i).saturating_add(v));
+                current_boosts.push_order(i);
+                ready = true;
+            }
         }
     }
 
-    // Store updated boosts and ready in effectState
     battle.with_effect_state(|state| {
         state.boosts = Some(current_boosts);
         if ready {
@@ -196,25 +198,7 @@ pub fn on_use(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
 
     if let Some(boosts) = boosts_opt {
         // Convert BoostsTable to Vec of (&str, i8) tuples for battle.boost()
-        let mut boost_pairs: Vec<(&str, i8)> = Vec::new();
-
-        use crate::dex_data::BoostID;
-        for boost_id in BoostID::all() {
-            let value = boosts.get(*boost_id);
-            if value != 0 {
-                let name = match boost_id {
-                    BoostID::Atk => "atk",
-                    BoostID::Def => "def",
-                    BoostID::SpA => "spa",
-                    BoostID::SpD => "spd",
-                    BoostID::Spe => "spe",
-                    BoostID::Accuracy => "accuracy",
-                    BoostID::Evasion => "evasion",
-                };
-                boost_pairs.push((name, value));
-            }
-        }
-
+        let boost_pairs: Vec<(&str, i8)> = boosts.ordered_pairs();
         battle.boost(&boost_pairs, pokemon_pos, None, None, false, false);
     }
 

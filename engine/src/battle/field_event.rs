@@ -840,6 +840,13 @@ impl Battle {
                         return;
                     }
                 }
+            } else {
+                // JS calls resolveFaints() after every handler that wasn't skipped, even one with
+                // no callback (e.g. a duration-only handler).
+                self.faint_messages(false, false, true);
+                if self.ended {
+                    return;
+                }
             }
         }
     }

@@ -138,13 +138,8 @@ pub mod condition {
                 // Check if effect is Synchronize ability or a move without secondaries
                 if effect_id == "synchronize" {
                     true
-                } else if let Some(move_data) = battle.dex.moves().get_by_id(&ID::from(effect_id)) {
-                    move_data.secondaries.is_none()
-                        || move_data
-                            .secondaries
-                            .as_ref()
-                            .map(|s| s.is_empty())
-                            .unwrap_or(true)
+                } else if battle.dex.moves().get_by_id(&ID::from(effect_id)).is_some() {
+                    !battle.effect_has_secondaries(Some(&crate::battle::Effect::new(ID::from(effect_id), crate::battle::EffectType::Move)))
                 } else {
                     false
                 }
@@ -233,13 +228,8 @@ pub mod condition {
             // if (effect.effectType === 'Move' && !effect.secondaries) this.add('-activate', target, 'move: Safeguard');
             // Check if should activate - if it's a move without secondaries
             let should_activate = {
-                if let Some(move_data) = battle.dex.moves().get_by_id(&ID::from(effect_id)) {
-                    move_data.secondaries.is_none()
-                        || move_data
-                            .secondaries
-                            .as_ref()
-                            .map(|s| s.is_empty())
-                            .unwrap_or(true)
+                if battle.dex.moves().get_by_id(&ID::from(effect_id)).is_some() {
+                    !battle.effect_has_secondaries(Some(&crate::battle::Effect::new(ID::from(effect_id), crate::battle::EffectType::Move)))
                 } else {
                     false
                 }

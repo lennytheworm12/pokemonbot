@@ -79,9 +79,7 @@ pub fn on_try_boost(
     // }
     if show_msg {
         // Check if effect.secondaries exists and is non-empty, or if effect.id is 'octolock'
-        let has_secondaries = battle.active_move.as_ref()
-            .map(|m| !m.borrow().secondaries.is_empty())
-            .unwrap_or(false);
+        let has_secondaries = { let ev_eff = battle.event.as_ref().and_then(|e| e.effect.clone()); battle.effect_has_secondaries(ev_eff.as_ref()) };
 
         let is_octolock = battle.event.as_ref()
             .and_then(|e| e.effect.as_ref())

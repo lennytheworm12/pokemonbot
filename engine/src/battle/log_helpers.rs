@@ -163,7 +163,7 @@ impl Battle {
                 let name = self.effect_name(source_effect.unwrap());
                 self.add("-status", &[t.into(), status.into(), format!("[from] ability: {}", name).into(), format!("[of] {}", src).into()]);
             }
-            Some(EffectType::Move) | Some(EffectType::MoveSelf) | Some(EffectType::ZMove) if move_from => {
+            Some(EffectType::Move) | Some(EffectType::ZMove) if move_from => {
                 let name = self.effect_name(source_effect.unwrap());
                 self.add("-status", &[t.into(), status.into(), format!("[from] move: {}", name).into()]);
             }

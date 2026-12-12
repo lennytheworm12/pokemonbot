@@ -53,14 +53,13 @@ impl Pokemon {
         // ✅ NOW IMPLEMENTED (Session 24 Part 47): ignoreKlutz flag check
         // Some items ignore Klutz (e.g., Macho Brace, Power items)
 
-        if self.ability.as_str() == "klutz" {
-            // Check if item has ignoreKlutz flag
+        if self.has_ability(battle, &["klutz"]) {
+            // Check if item has ignoreKlutz flag (typed field; also accept a legacy extra entry)
             if let Some(item_data) = battle.dex.items().get_by_id(&self.item) {
-                if let Some(ignore_klutz) = item_data.extra.get("ignoreKlutz") {
-                    if ignore_klutz.as_bool().unwrap_or(false) {
-                        // Item ignores Klutz, so don't suppress it
-                        return false;
-                    }
+                if item_data.ignore_klutz
+                    || item_data.extra.get("ignoreKlutz").and_then(|v| v.as_bool()).unwrap_or(false)
+                {
+                    return false;
                 }
             }
             return true;

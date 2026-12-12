@@ -379,8 +379,9 @@ impl Pokemon {
                             true, // is_from_forme_change
                             false, // is_transform
                         );
-                        battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].base_ability = ability_to_set;
                     }
+                    // JS: this.baseAbility = toID(ability); (even when the ability itself isn't overridden)
+                    battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].base_ability = ability_to_set;
                 }
             }
         }

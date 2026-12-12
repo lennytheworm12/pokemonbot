@@ -340,6 +340,7 @@ impl Pokemon {
                     },
                     target: slot.target.clone(),
                     disabled: false,
+                    disabled_hidden: false,
                     disabled_source: None,
                     used: false,
                     virtual_move: true,

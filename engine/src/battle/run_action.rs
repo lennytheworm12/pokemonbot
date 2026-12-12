@@ -860,6 +860,7 @@ impl Battle {
                                             maxpp: pp,
                                             target: Some(behemoth_move.target.clone()),
                                             disabled: false,
+                                            disabled_hidden: false,
                                             disabled_source: Some(String::new()),
                                             used: false,
                                             virtual_move: false,

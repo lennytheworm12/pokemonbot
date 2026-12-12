@@ -151,13 +151,8 @@ pub mod condition {
         if status == Some("confusion") {
             // if (effect.effectType === 'Move' && !effect.secondaries) this.add('-activate', target, 'move: Misty Terrain');
             if let Some(eff_id) = effect_id {
-                let move_data = battle.dex.moves().get_by_id(&ID::from(eff_id));
-                let is_move_without_secondaries = move_data
-                    .map(|m| {
-                        m.secondaries.is_none()
-                            || m.secondaries.as_ref().map(|s| s.is_empty()).unwrap_or(true)
-                    })
-                    .unwrap_or(false);
+                let is_move_without_secondaries = battle.dex.moves().get_by_id(&ID::from(eff_id)).is_some()
+                    && !battle.effect_has_secondaries(Some(&crate::battle::Effect::new(ID::from(eff_id), crate::battle::EffectType::Move)));
 
                 if is_move_without_secondaries {
                     let target_arg = {

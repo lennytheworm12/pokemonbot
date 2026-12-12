@@ -40,7 +40,8 @@ pub fn on_hit(
         source_pokemon.is_active
     };
 
-    if source_is_active {
+    // JS (current): if (source.isActive && target.runTrappingImmunity())
+    if source_is_active && Pokemon::run_trapping_immunity(battle, target_pos, false) {
         // target.addVolatile('trapped', source, move, 'trapper');
         // JavaScript: target.addVolatile('trapped', source, move, 'trapper')
         let move_effect = battle.make_move_effect(&ID::from("anchorshot"));

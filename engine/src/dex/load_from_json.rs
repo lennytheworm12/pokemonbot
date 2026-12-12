@@ -130,6 +130,12 @@ impl Dex {
             merged.cosmetic_formes = Vec::new();
             species.insert(id, merged);
         }
+        // JS Species: this.baseSpecies = data.baseSpecies || this.name
+        for sp in species.values_mut() {
+            if sp.base_species.is_none() {
+                sp.base_species = Some(sp.name.clone());
+            }
+        }
 
         // Generate cosmetic forme entries
         // DISABLED: JavaScript doesn't auto-generate cosmetic forme entries,

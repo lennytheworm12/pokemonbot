@@ -93,7 +93,7 @@ impl Pokemon {
     // 		return hasValidMove ? moves : [];
     // 	}
     //
-    pub fn get_moves(&mut self, locked_move: Option<&ID>) -> Vec<serde_json::Value> {
+    pub fn get_moves(&mut self, locked_move: Option<&ID>, restrict_data: bool) -> Vec<serde_json::Value> {
         // JS: if (lockedMove) {
         // JS:     lockedMove = toID(lockedMove);
         // JS:     this.trapped = true;
@@ -180,7 +180,14 @@ impl Pokemon {
                 // Note: Missing target overrides for Curse, Pollen Puff, Tera Star Storm (needs volatiles/type checks)
                 let mut target = slot.target.clone().unwrap_or_default();
                 match slot.id.as_str() {
-                    "curse" => { if !self.types.iter().any(|t| t == "Ghost") && self.terastallized.as_deref() != Some("Ghost") { target = "self".to_string(); } }
+                    "curse" => {
+                        // JS: if (!this.hasType('Ghost')) — getTypes() is just the Tera type once terastallized (except Stellar)
+                        let ghost = match self.terastallized.as_deref() {
+                            Some(t) if t != "Stellar" => t == "Ghost",
+                            _ => self.types.iter().any(|t| t == "Ghost"),
+                        };
+                        if !ghost { target = "self".to_string(); }
+                    }
                     "pollenpuff" => { if self.has_volatile(&ID::new("healblock")) { target = "adjacentFoe".to_string(); } }
                     "terastarstorm" => { if self.species_id.as_str() == "terapagosstellar" { target = "allAdjacentFoes".to_string(); } }
                     _ => {}
@@ -192,7 +199,8 @@ impl Pokemon {
                 // JS:         disabled = true;
                 // JS:     }
                 // ✅ NOW IMPLEMENTED (Session 24 Part 63): Basic disabled calculation
-                let disabled = slot.disabled || slot.pp == 0;
+                // JS: if (disabled === 'hidden') disabled = !restrictData;
+                let disabled = if slot.disabled_hidden { !restrict_data } else { slot.disabled } || slot.pp == 0;
                 // Note: Missing Dynamax disabled logic (needs maxMoveDisabled method)
 
                 // JS:     if (disabled === 'hidden') disabled = !restrictData;

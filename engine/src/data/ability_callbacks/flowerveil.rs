@@ -74,9 +74,7 @@ pub fn on_ally_try_boost(battle: &mut Battle, target_pos: Option<(usize, usize)>
 
     // if (showMsg && !(effect as ActiveMove).secondaries) {
     if show_msg {
-        let has_secondaries = battle.active_move.as_ref()
-            .map(|m| !m.borrow().secondaries.is_empty())
-            .unwrap_or(false);
+        let has_secondaries = battle.effect_has_secondaries(_effect);
 
         if !has_secondaries {
             // const effectHolder = this.effectState.target;

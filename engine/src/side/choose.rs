@@ -217,7 +217,7 @@ impl Side {
         }
         let _ = (move_slot, target_type);
 
-        let moves = self.pokemon[poke_idx].get_moves(None);
+        let moves = self.pokemon[poke_idx].get_moves(None, false);
         if auto_choose {
             for (i, m) in req_moves.iter().enumerate() {
                 if m.get("disabled").map_or(false, |d| d.as_bool().unwrap_or(true)) {
@@ -297,8 +297,9 @@ impl Side {
                                 m["disabled"] = serde_json::Value::Bool(true);
                                 updated = true;
                             }
-                            let cur = m.get("disabledSource").and_then(|v| v.as_str()).unwrap_or("").to_string();
-                            if cur != disabled_source {
+                            // JS: if (m.disabledSource !== disabledSource) — a missing key (undefined) differs from ''
+                            let cur = m.get("disabledSource").and_then(|v| v.as_str()).map(|x| x.to_string());
+                            if cur.as_deref() != Some(disabled_source.as_str()) {
                                 m["disabledSource"] = serde_json::Value::String(disabled_source.clone());
                                 updated = true;
                             }

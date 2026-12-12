@@ -35,7 +35,15 @@ fn main() {
                     println!("{} LOGDIFF at line {}/{}:\n  ctx: {:?}\n  js:  {:?}\n  rs:  {:?}", id, i, jl.len(), jl.get(i.saturating_sub(2)..i), jl.get(i), log.get(i));
                 } else if verbose && !req_ok {
                     let i = (0..jr.len().max(reqs.len())).find(|&i| jr.get(i) != reqs.get(i)).unwrap();
-                    println!("{} REQDIFF at {}:\n  js: {:?}\n  rs: {:?}", id, i, jr.get(i).map(|x| &x.1[..x.1.len().min(600)]), reqs.get(i).map(|x| &x.1[..x.1.len().min(600)]));
+                    let path = match (jr.get(i), reqs.get(i)) {
+                        (Some(a), Some(b)) => {
+                            let va: serde_json::Value = serde_json::from_str(&a.1).unwrap_or(serde_json::Value::String(a.1.clone()));
+                            let vb: serde_json::Value = serde_json::from_str(&b.1).unwrap_or(serde_json::Value::String(b.1.clone()));
+                            first_diff(&va, &vb, String::new()).unwrap_or_default()
+                        }
+                        _ => "missing request".to_string(),
+                    };
+                    println!("{} REQDIFF at {}: {}\n  js: {:?}\n  rs: {:?}", id, i, path, jr.get(i).map(|x| &x.1[..x.1.len().min(600)]), reqs.get(i).map(|x| &x.1[..x.1.len().min(600)]));
                 }
             }
         }
@@ -67,4 +75,30 @@ fn run(r: &serde_json::Value) -> (Vec<String>, Vec<(String, String)>) {
     }
     let out = reqs.lock().unwrap().clone();
     (b.log.iter().filter(|l| !l.starts_with("|t:|")).cloned().collect(), out)
+}
+
+fn first_diff(a: &serde_json::Value, b: &serde_json::Value, path: String) -> Option<String> {
+    use serde_json::Value;
+    match (a, b) {
+        (Value::Object(x), Value::Object(y)) => {
+            let mut keys: Vec<&String> = x.keys().chain(y.keys()).collect();
+            keys.dedup();
+            for k in x.keys().chain(y.keys()) {
+                match (x.get(k), y.get(k)) {
+                    (Some(u), Some(v)) => if let Some(d) = first_diff(u, v, format!("{}.{}", path, k)) { return Some(d); },
+                    (u, v) => return Some(format!("{}.{}: js={} rs={}", path, k, u.map(|z| z.to_string()).unwrap_or("-".into()), v.map(|z| z.to_string()).unwrap_or("-".into()))),
+                }
+            }
+            if x.keys().collect::<Vec<_>>() != y.keys().collect::<Vec<_>>() { return Some(format!("{}: key order", path)); }
+            None
+        }
+        (Value::Array(x), Value::Array(y)) => {
+            for (j, (u, v)) in x.iter().zip(y.iter()).enumerate() {
+                if let Some(d) = first_diff(u, v, format!("{}[{}]", path, j)) { return Some(d); }
+            }
+            if x.len() != y.len() { return Some(format!("{}: len js={} rs={}", path, x.len(), y.len())); }
+            None
+        }
+        _ => if a != b { let (sa, sb) = (a.to_string(), b.to_string()); Some(format!("{}: js={} rs={}", path, &sa[..sa.len().min(150)], &sb[..sb.len().min(150)])) } else { None },
+    }
 }

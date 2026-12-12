@@ -672,6 +672,9 @@ pub fn use_move_inner(
     // This happens when there's no valid adjacent ally for Dragon Darts
     if get_move_targets_result.should_clear_smart_target {
         active_move.smart_target = Some(false);
+        if let Some(ref am) = battle.active_move {
+            am.borrow_mut().smart_target = Some(false);
+        }
     }
 
     // if (targets.length) {

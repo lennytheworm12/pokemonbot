@@ -40,9 +40,7 @@ pub fn on_try_boost(
         boost.accuracy = 0;
 
         // if (!(effect as ActiveMove).secondaries) {
-        let has_secondaries = battle.active_move.as_ref()
-            .map(|m| !m.borrow().secondaries.is_empty())
-            .unwrap_or(false);
+        let has_secondaries = battle.effect_has_secondaries(_effect);
 
         // Only show message if no secondaries
         if !has_secondaries {

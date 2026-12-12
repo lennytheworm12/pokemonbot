@@ -85,10 +85,21 @@ impl Pokemon {
         let mut moves = {
             let trapped_before = battle.sides[side_idx].pokemon[poke_idx].trapped;
             let p = &mut battle.sides[side_idx].pokemon[poke_idx];
-            let m = p.get_moves(locked_move.as_ref());
+            let m = p.get_moves(locked_move.as_ref(), is_last_active);
             p.trapped = trapped_before;
             m
         };
+        // JS: return [{ move: this.battle.dex.moves.get(lockedMove).name, id: lockedMove }];
+        // get_moves has no dex access, so fix the name of a locked move not in a move slot here.
+        if moves.len() == 1 && moves[0].get("pp").is_none() {
+            if let Some(id) = moves[0].get("id").and_then(|v| v.as_str()).map(|s| s.to_string()) {
+                if moves[0].get("move").and_then(|v| v.as_str()) == Some(id.as_str()) {
+                    if let Some(md) = battle.dex.moves().get(id.as_str()) {
+                        moves[0]["move"] = serde_json::Value::String(md.name.clone());
+                    }
+                }
+            }
+        }
         if moves.is_empty() {
             moves = vec![serde_json::json!({"move": "Struggle", "id": "struggle", "target": "randomNormal", "disabled": false})];
             locked_move = Some(ID::from("struggle"));

@@ -448,6 +448,7 @@ impl Battle {
                 // JS: for (const moveSlot of pokemon.moveSlots) { moveSlot.disabled = false; moveSlot.disabledSource = ''; }
                 for move_slot in &mut pokemon.move_slots {
                     move_slot.disabled = false;
+                    move_slot.disabled_hidden = false;
                     move_slot.disabled_source = None;
                 }
 
@@ -685,11 +686,10 @@ impl Battle {
             // JS: if (!pokemon.knownType || this.dex.getImmunity('trapped', pokemon))
             // NOTE: Must use dex.get_immunity() here, NOT run_status_immunity()
             // JavaScript uses dex.getImmunity() which is a simple lookup, not runEvent('Immunity')
+            // JS (current): if (!pokemon.knownType || pokemon.runTrappingImmunity())
             let should_run_maybe_trap = {
-                let pokemon = &self.sides[pokemon_pos.0].pokemon[pokemon_pos.1];
-                let pokemon_types = pokemon.get_types(self, false);
-                // Run if type is not known OR if not immune to trapped status
-                !pokemon.known_type || self.dex.get_immunity("trapped", &pokemon_types)
+                let known = self.sides[pokemon_pos.0].pokemon[pokemon_pos.1].known_type;
+                !known || crate::Pokemon::run_trapping_immunity(self, pokemon_pos, false)
             };
 
             if should_run_maybe_trap {
@@ -809,10 +809,10 @@ impl Battle {
                         // JS: if (pokemon.knownType && !this.dex.getImmunity('trapped', pokemon)) continue;
                         // NOTE: Must use dex.get_immunity() here, NOT run_status_immunity()
                         // JavaScript uses dex.getImmunity() which is a simple lookup, not runEvent('Immunity')
+                        // JS (current): if (pokemon.knownType && !pokemon.runTrappingImmunity()) continue;
                         let should_skip = {
-                            let pokemon = &self.sides[side_idx].pokemon[poke_idx];
-                            let pokemon_types = pokemon.get_types(self, false);
-                            pokemon.known_type && !self.dex.get_immunity("trapped", &pokemon_types)
+                            let known = self.sides[side_idx].pokemon[poke_idx].known_type;
+                            known && !crate::Pokemon::run_trapping_immunity(self, (side_idx, poke_idx), false)
                         };
 
                         if should_skip {

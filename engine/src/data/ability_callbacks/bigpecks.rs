@@ -41,9 +41,7 @@ pub fn on_try_boost(
         boost.def = 0;
 
         // if (!(effect as ActiveMove).secondaries && effect.id !== 'octolock') {
-        let has_secondaries = battle.active_move.as_ref()
-            .map(|m| !m.borrow().secondaries.is_empty())
-            .unwrap_or(false);
+        let has_secondaries = battle.effect_has_secondaries(_effect);
 
         let is_octolock = battle.event.as_ref()
             .and_then(|e| e.effect.as_ref())
