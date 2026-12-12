@@ -31,3 +31,5 @@ engine/diff/out/
 
 # macOS Finder metadata
 .DS_Store
+engine/node/target/
+engine/node/*.node

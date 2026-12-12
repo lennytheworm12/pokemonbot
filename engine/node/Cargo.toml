@@ -1,0 +1,21 @@
+[package]
+name = "pokesim-node"
+version = "0.1.0"
+edition = "2021"
+description = "Node bindings for the native Gen 9 Showdown engine (drop-in for @pkmn/sim's Battle in sim/src/host.mjs)"
+license = "MIT"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+pokemon-showdown = { path = ".." }
+napi = { version = "3", default-features = false, features = ["napi4"] }
+napi-derive = "3"
+
+[build-dependencies]
+napi-build = "2"
+
+[profile.release]
+lto = true
+codegen-units = 1

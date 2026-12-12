@@ -3,7 +3,7 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters, --hours, --micro-batch, --actors, --workers and --per-worker). Create runs/rl1/STOP to stop cleanly after the iteration.
+flags, except --iters, --hours, --micro-batch, --actors, --workers, --per-worker and --engine). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -12,6 +12,7 @@ Smoke test (tiny, a few minutes on CPU):
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 import time
 from pathlib import Path
@@ -58,7 +59,12 @@ def main() -> int:
     ap.add_argument("--anchor-share", type=float, default=0.20)
     ap.add_argument("--baseline-share", type=float, default=0.15)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--engine", choices=["js", "native"], default=None,
+                    help="battle simulator for the sim workers: js (@pkmn/sim) or native (Rust engine, build with "
+                         "node engine/node/build.mjs). Same battles and features either way; can change on resume")
     args = ap.parse_args()
+    if args.engine:  # read by every sim worker (sim/src/native.mjs); actor processes inherit it
+        os.environ["POKESIM_ENGINE"] = args.engine
 
     anchors = dict(a.split("=", 1) for a in args.anchor)
     cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
