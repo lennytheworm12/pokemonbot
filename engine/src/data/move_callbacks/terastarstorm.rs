@@ -8,7 +8,7 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onModifyType(move, pokemon) {
-///     if (pokemon.species_id.as_str() === 'Terapagos-Stellar') {
+///     if (pokemon.species.name === 'Terapagos-Stellar') {
 ///         move.type = 'Stellar';
 ///         if (pokemon.terastallized && pokemon.getStat('atk', false, true) > pokemon.getStat('spa', false, true)) {
 ///             move.category = 'Physical';
@@ -67,7 +67,7 @@ pub fn on_modify_type(
 }
 
 /// onModifyMove(move, pokemon) {
-///     if (pokemon.species_id.as_str() === 'Terapagos-Stellar') {
+///     if (pokemon.species.name === 'Terapagos-Stellar') {
 ///         move.target = 'allAdjacentFoes';
 ///     }
 /// }

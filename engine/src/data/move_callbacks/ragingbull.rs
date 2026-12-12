@@ -42,16 +42,16 @@ pub fn on_try_hit(
 }
 
 /// onModifyType(move, pokemon) {
-///     switch (pokemon.species_id.as_str()) {
-///     case 'Tauros-Paldea-Combat':
-///         move.type = 'Fighting';
-///         break;
-///     case 'Tauros-Paldea-Blaze':
-///         move.type = 'Fire';
-///         break;
-///     case 'Tauros-Paldea-Aqua':
-///         move.type = 'Water';
-///         break;
+///     switch (pokemon.species.name) {
+///         case 'Tauros-Paldea-Combat':
+///             move.type = 'Fighting';
+///             break;
+///         case 'Tauros-Paldea-Blaze':
+///             move.type = 'Fire';
+///             break;
+///         case 'Tauros-Paldea-Aqua':
+///             move.type = 'Water';
+///             break;
 ///     }
 /// }
 pub fn on_modify_type(

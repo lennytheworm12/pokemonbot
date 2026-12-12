@@ -8,7 +8,7 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onTry(source, target, move) {
-///     if (source.species.name === 'Darkrai' || move.hasBounced) {
+///     if (source.species.baseSpecies === 'Darkrai' || move.hasBounced) {
 ///         return;
 ///     }
 ///     this.add('-fail', source, 'move: Dark Void');

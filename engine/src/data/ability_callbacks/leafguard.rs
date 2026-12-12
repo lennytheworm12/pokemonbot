@@ -10,7 +10,7 @@ use crate::event::EventResult;
 
 /// onSetStatus(status, target, source, effect) {
 ///     if (['sunnyday', 'desolateland'].includes(target.effectiveWeather())) {
-///         if ((effect as Move)?.status) {
+///         if (effect?.status) {
 ///             this.add('-immune', target, '[from] ability: Leaf Guard');
 ///         }
 ///         return false;

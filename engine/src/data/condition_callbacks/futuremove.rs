@@ -15,7 +15,7 @@ use crate::dex_data::ID;
 /// onStart(target) {
 ///     this.effectState.targetSlot = target.getSlot();
 ///     this.effectState.endingTurn = (this.turn - 1) + 2;
-///     if (this.effectState.endingTurn >= 254) {
+///     if (this.gen >= 8 && this.effectState.endingTurn >= 256) {
 ///         this.hint(`In Gen 8+, Future attacks will never resolve when used on the 255th turn or later.`);
 ///     }
 /// }
@@ -52,7 +52,7 @@ pub fn on_start(
     }
 
     // if (this.effectState.endingTurn >= 254)
-    if ending_turn >= 254 {
+    if battle.gen >= 8 && ending_turn >= 256 {
         // this.hint(`In Gen 8+, Future attacks will never resolve when used on the 255th turn or later.`);
         battle.hint("In Gen 8+, Future attacks will never resolve when used on the 255th turn or later.", false, None);
     }
@@ -164,25 +164,19 @@ pub fn on_residual(
 ///         this.hint(`${move.name} did not hit because the target is ${(target.fainted ? 'fainted' : 'the user')}.`);
 ///         return;
 ///     }
-///
 ///     this.add('-end', target, 'move: ' + move.name);
-///     target.removeVolatile('Protect');
-///     target.removeVolatile('Endure');
-///
 ///     if (data.source.hasAbility('infiltrator') && this.gen >= 6) {
 ///         data.moveData.infiltrates = true;
 ///     }
 ///     if (data.source.hasAbility('normalize') && this.gen >= 6) {
 ///         data.moveData.type = 'Normal';
 ///     }
-///     const hitMove = new this.dex.Move(data.moveData) as ActiveMove;
-///
+///     const hitMove = new this.dex.Move(data.moveData);
 ///     this.actions.trySpreadMoveHit([target], data.source, hitMove, true);
 ///     if (data.source.isActive && data.source.hasItem('lifeorb') && this.gen >= 5) {
 ///         this.singleEvent('AfterMoveSecondarySelf', data.source.getItem(), data.source.itemState, data.source, target, data.source.getItem());
 ///     }
 ///     this.activeMove = null;
-///
 ///     this.checkWin();
 /// }
 /// ```
@@ -237,11 +231,7 @@ pub fn on_end_with_data(
         crate::battle::Arg::String(format!("move: {}", move_name)),
     ]);
 
-    // target.removeVolatile('Protect');
-    crate::pokemon::Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("protect"));
-
-    // target.removeVolatile('Endure');
-    crate::pokemon::Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("endure"));
+    // (current JS no longer removes Protect/Endure here)
 
     // Execute the future move hit
     // this.actions.trySpreadMoveHit([target], data.source, hitMove, true);

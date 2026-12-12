@@ -49,11 +49,12 @@ pub mod condition {
     ///     if (effect && (effect.priority <= 0.1 || effect.target === 'self')) {
     ///         return;
     ///     }
-    ///     if (target.isSemiInvulnerable() || target.isAlly(source)) return;
+    ///     if (target.isSemiInvulnerable() || target.isAlly(source))
+    ///         return;
     ///     if (!target.isGrounded()) {
     ///         const baseMove = this.dex.moves.get(effect.id);
     ///         if (baseMove.priority > 0) {
-    ///             this.hint("Psychic Terrain doesn't affect Pokémon immune to Ground.");
+    ///             this.hint("Psychic Terrain doesn't affect airborne Pokémon.");
     ///         }
     ///         return;
     ///     }
@@ -114,7 +115,7 @@ pub mod condition {
             };
 
             if base_move.priority > 0 {
-                battle.hint("Psychic Terrain doesn't affect Pokémon immune to Ground.", false, None);
+                battle.hint("Psychic Terrain doesn't affect airborne Pokémon.", false, None);
             }
 
             return EventResult::Continue;

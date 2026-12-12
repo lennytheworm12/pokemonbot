@@ -13,7 +13,7 @@ use crate::Pokemon;
 ///         return;
 ///     }
 ///     this.add('-prepare', attacker, move.name);
-///     if (['sunnyday', 'desolateland'].includes(attacker.effectiveWeather())) {
+///     if (['sunnyday', 'desolateland'].includes(attacker.effectiveWeather(undefined, true))) {
 ///         this.attrLastMove('[still]');
 ///         this.addMove('-anim', attacker, move.name, defender);
 ///         return;

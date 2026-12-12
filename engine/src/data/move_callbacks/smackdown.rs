@@ -13,9 +13,11 @@ pub mod condition {
 
     /// onStart(pokemon) {
     ///     let applies = false;
-    ///     if (pokemon.hasType('Flying') || pokemon.hasAbility('levitate')) applies = true;
+    ///     if (pokemon.hasType('Flying') || pokemon.hasAbility(['levitate', 'eelevate']))
+    ///         applies = true;
     ///     if (pokemon.hasItem('ironball') || pokemon.volatiles['ingrain'] ||
-    ///         this.field.getPseudoWeather('gravity')) applies = false;
+    ///         this.field.getPseudoWeather('gravity'))
+    ///         applies = false;
     ///     if (pokemon.removeVolatile('fly') || pokemon.removeVolatile('bounce')) {
     ///         applies = true;
     ///         this.queue.cancelMove(pokemon);
@@ -29,7 +31,8 @@ pub mod condition {
     ///         applies = true;
     ///         delete pokemon.volatiles['telekinesis'];
     ///     }
-    ///     if (!applies) return false;
+    ///     if (!applies)
+    ///         return false;
     ///     this.add('-start', pokemon, 'Smack Down');
     /// }
     pub fn on_start(

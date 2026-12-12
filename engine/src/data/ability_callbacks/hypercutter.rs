@@ -9,11 +9,12 @@ use crate::battle::Effect;
 use crate::event::EventResult;
 
 /// onTryBoost(boost, target, source, effect) {
-///     if (source && target === source) return;
+///     if (source && target === source)
+///         return;
 ///     if (boost.atk && boost.atk < 0) {
 ///         delete boost.atk;
-///         if (!(effect as ActiveMove).secondaries) {
-///             this.add("-fail", target, "unboost", "Attack", "[from] ability: Hyper Cutter", `[of] ${target}`);
+///         if (!effect.secondaries) {
+///             this.add('-fail', target, 'unboost', 'atk', '[from] ability: Hyper Cutter', `[of] ${target}`);
 ///         }
 ///     }
 /// }

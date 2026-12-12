@@ -232,18 +232,19 @@ pub fn on_check_show(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventR
 }
 
 /// onSwitchOut(pokemon) {
-///     if (!pokemon.status) return;
-///
+///     if (!pokemon.status)
+///         return;
 ///     // if pokemon.showCure is undefined, it was skipped because its ability
 ///     // is known
-///     if (pokemon.showCure === undefined) pokemon.showCure = true;
-///
-///     if (pokemon.showCure) this.add('-curestatus', pokemon, pokemon.status, '[from] ability: Natural Cure');
+///     if (pokemon.showCure === undefined)
+///         pokemon.showCure = true;
+///     if (pokemon.showCure)
+///         this.add('-curestatus', pokemon, pokemon.status, '[from] ability: Natural Cure', '[silent]');
 ///     pokemon.clearStatus();
-///
 ///     // only reset .showCure if it's false
 ///     // (once you know a Pokemon has Natural Cure, its cures are always known)
-///     if (!pokemon.showCure) pokemon.showCure = undefined;
+///     if (!pokemon.showCure)
+///         pokemon.showCure = undefined;
 /// }
 pub fn on_switch_out(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
     // if (!pokemon.status) return;

@@ -9,11 +9,12 @@ use crate::battle::Effect;
 use crate::event::EventResult;
 
 /// onTryBoost(boost, target, source, effect) {
-///     if (source && target === source) return;
+///     if (source && target === source)
+///         return;
 ///     if (boost.def && boost.def < 0) {
 ///         delete boost.def;
-///         if (!(effect as ActiveMove).secondaries && effect.id !== 'octolock') {
-///             this.add("-fail", target, "unboost", "Defense", "[from] ability: Big Pecks", `[of] ${target}`);
+///         if (!effect.secondaries && effect.id !== 'octolock') {
+///             this.add('-fail', target, 'unboost', 'def', '[from] ability: Big Pecks', `[of] ${target}`);
 ///         }
 ///     }
 /// }

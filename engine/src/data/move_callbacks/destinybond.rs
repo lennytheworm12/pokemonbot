@@ -61,7 +61,8 @@ pub mod condition {
     }
 
     /// onFaint(target, source, effect) {
-    ///     if (!source || !effect || target.isAlly(source)) return;
+    ///     if (!source?.hp || !effect || target.isAlly(source))
+    ///         return;
     ///     if (effect.effectType === 'Move' && !effect.flags['futuremove']) {
     ///         if (source.volatiles['dynamax']) {
     ///             this.add('-hint', "Dynamaxed Pokémon are immune to Destiny Bond.");
@@ -91,6 +92,11 @@ pub mod condition {
             Some(pos) => pos,
             None => return EventResult::Continue,
         };
+
+        // if (!source?.hp ...) return;
+        if battle.pokemon_at(source.0, source.1).map_or(true, |p| p.hp == 0) {
+            return EventResult::Continue;
+        }
 
         let _effect = match effect_id {
             Some(id) => id,

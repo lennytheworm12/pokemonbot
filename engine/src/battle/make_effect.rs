@@ -93,7 +93,9 @@ impl Battle {
     pub fn make_condition_effect(&self, id: &ID) -> Effect {
         let name = self.dex.conditions().get_by_id(id)
             .and_then(|c| c.name.as_ref().map(|n| Arc::from(n.as_str())))
-            .or_else(|| self.dex.moves().get(id.as_str()).map(|m| Arc::from(m.name.as_str())))
+            // JS Conditions.getByID: a move's embedded condition takes the move name; otherwise an
+            // unknown condition is named by its id (e.g. '[from] highjumpkick')
+            .or_else(|| self.dex.moves().get(id.as_str()).filter(|m| m.condition.is_some()).map(|m| Arc::from(m.name.as_str())))
             .unwrap_or_else(|| Arc::from(id.as_str()));
         Effect {
             id: id.clone(),

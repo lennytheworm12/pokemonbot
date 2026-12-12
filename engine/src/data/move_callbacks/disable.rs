@@ -8,7 +8,8 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onTryHit(target) {
-///     if (!target.lastMove || target.lastMove.isZOrMaxPowered || target.lastMove.isMax || target.lastMove.id === 'struggle') {
+///     if (target.lastMove === null || target.lastMove.isZOrMaxPowered ||
+///         target.lastMove.isMax || target.lastMove.id === 'struggle') {
 ///         return false;
 ///     }
 /// }

@@ -75,9 +75,10 @@ pub fn on_try(
 }
 
 /// onModifyType(move, pokemon) {
-///     if (pokemon.species_id.as_str() === 'Morpeko-Hangry') {
+///     if (pokemon.species.name === 'Morpeko-Hangry') {
 ///         move.type = 'Dark';
-///     } else {
+///     }
+///     else {
 ///         move.type = 'Electric';
 ///     }
 /// }

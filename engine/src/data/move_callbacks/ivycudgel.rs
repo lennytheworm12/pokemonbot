@@ -33,16 +33,19 @@ pub fn on_prepare_hit(
 }
 
 /// onModifyType(move, pokemon) {
-///     switch (pokemon.species_id.as_str()) {
-///     case 'Ogerpon-Wellspring': case 'Ogerpon-Wellspring-Tera':
-///         move.type = 'Water';
-///         break;
-///     case 'Ogerpon-Hearthflame': case 'Ogerpon-Hearthflame-Tera':
-///         move.type = 'Fire';
-///         break;
-///     case 'Ogerpon-Cornerstone': case 'Ogerpon-Cornerstone-Tera':
-///         move.type = 'Rock';
-///         break;
+///     switch (pokemon.species.name) {
+///         case 'Ogerpon-Wellspring':
+///         case 'Ogerpon-Wellspring-Tera':
+///             move.type = 'Water';
+///             break;
+///         case 'Ogerpon-Hearthflame':
+///         case 'Ogerpon-Hearthflame-Tera':
+///             move.type = 'Fire';
+///             break;
+///         case 'Ogerpon-Cornerstone':
+///         case 'Ogerpon-Cornerstone-Tera':
+///             move.type = 'Rock';
+///             break;
 ///     }
 /// }
 pub fn on_modify_type(

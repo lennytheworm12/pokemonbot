@@ -238,18 +238,20 @@ pub mod condition {
     ///         return null;
     ///     }
     ///     if (damage > target.volatiles['substitute'].hp) {
-    ///         damage = target.volatiles['substitute'].hp as number;
+    ///         damage = target.volatiles['substitute'].hp;
     ///     }
     ///     target.volatiles['substitute'].hp -= damage;
     ///     source.lastDamage = damage;
     ///     if (target.volatiles['substitute'].hp <= 0) {
-    ///         if (move.ohko) this.add('-ohko');
+    ///         if (move.ohko)
+    ///             this.add('-ohko');
     ///         target.removeVolatile('substitute');
-    ///     } else {
+    ///     }
+    ///     else {
     ///         this.add('-activate', target, 'move: Substitute', '[damage]');
     ///     }
-    ///     if (move.recoil || move.id === 'chloroblast') {
-    ///         this.damage(this.actions.calcRecoilDamage(damage, move, source), source, target, 'recoil');
+    ///     if (damage) {
+    ///         this.actions.applyRecoilDamage(damage, move, source);
     ///     }
     ///     if (move.drain) {
     ///         this.heal(Math.ceil(damage * move.drain[0] / move.drain[1]), source, target, 'drain');
