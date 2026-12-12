@@ -156,8 +156,7 @@ pub fn on_field_residual(
 ) -> EventResult {
     // Add weather upkeep message
     use crate::battle::Arg;
-    battle.add("weather", &[
-        Arg::from("-weather"),
+    battle.add("-weather", &[
         Arg::from("Sandstorm"),
         Arg::from("[upkeep]"),
     ]);

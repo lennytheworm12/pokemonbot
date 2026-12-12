@@ -120,7 +120,7 @@ pub fn on_after_hit(
                     "-sideend",
                     &[
                         side_id.into(),
-                        condition.into(),
+                        battle.condition_name(condition).into(),
                         "[from] move: Mortal Spin".into(),
                         format!("[of] {}", pokemon_ident).into(),
                     ],

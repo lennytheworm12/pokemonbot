@@ -101,6 +101,7 @@ impl Battle {
     // 		return success;
     // 	}
     //
+    /// JS boost() returns false (early exit), null (nothing changed) or true.
     pub fn boost(
         &mut self,
         boosts: &[(&str, i8)],
@@ -110,6 +111,18 @@ impl Battle {
         is_secondary: bool,
         is_self: bool,
     ) -> bool {
+        self.boost_ex(boosts, target, source, effect, is_secondary, is_self).unwrap_or(false)
+    }
+
+    pub fn boost_ex(
+        &mut self,
+        boosts: &[(&str, i8)],
+        target: (usize, usize),
+        source: Option<(usize, usize)>,
+        effect: Option<&str>,
+        is_secondary: bool,
+        is_self: bool,
+    ) -> Option<bool> {
         // JS: if (this.event) { target ||= event.target; source ||= event.source; effect ||= this.effect; }
         let mut source = source;
         let effect_obj: Option<Effect> = if let Some(e) = effect {
@@ -124,12 +137,12 @@ impl Battle {
         }
         let (ts, ti) = target;
         {
-            let Some(p) = self.sides.get(ts).and_then(|s| s.pokemon.get(ti)) else { return false };
-            if p.hp == 0 || !p.is_active { return false; }
+            let Some(p) = self.sides.get(ts).and_then(|s| s.pokemon.get(ti)) else { return Some(false) };
+            if p.hp == 0 || !p.is_active { return Some(false); }
         }
         if self.gen > 5 {
             let foe_left: usize = self.sides.iter().enumerate().filter(|(i, _)| *i != ts).map(|(_, s)| s.pokemon_left).sum();
-            if foe_left == 0 { return false; }
+            if foe_left == 0 { return Some(false); }
         }
 
         const NAMES: [&str; 7] = ["atk", "def", "spa", "spd", "spe", "accuracy", "evasion"];
@@ -178,7 +191,7 @@ impl Battle {
             EventResult::Boost(capped.clone()), false, false,
         ) {
             EventResult::Boost(b) => b,
-            EventResult::Null => return false,
+            EventResult::Null => return None,
             _ => capped.clone(),
         };
         for i in 0..7 {
@@ -259,6 +272,6 @@ impl Battle {
                 if lowered { p.stats_lowered_this_turn = true; }
             }
         }
-        success
+        if success { Some(true) } else { None }
     }
 }

@@ -195,7 +195,7 @@ pub fn run_move_effects<'a>(
                     let mut boosts_vec: Vec<(&str, i8)> = Vec::new();
                     boosts_vec.extend(boosts.ordered_pairs());
 
-                    let hit_result = battle.boost(
+                    let hit_result = battle.boost_ex(
                         &boosts_vec,
                         target_pos,
                         Some(source_pos),
@@ -205,10 +205,10 @@ pub fn run_move_effects<'a>(
                     );
 
                     // Convert bool to DamageResult
-                    let hit_result_dr = if hit_result {
-                        DamageResult::Success
-                    } else {
-                        DamageResult::Failed
+                    let hit_result_dr = match hit_result {
+                        Some(true) => DamageResult::Success,
+                        Some(false) => DamageResult::Failed,
+                        None => DamageResult::Null,
                     };
                     did_something = combine_results(did_something, hit_result_dr);
                 }
