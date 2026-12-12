@@ -95,11 +95,11 @@ pub fn on_hit(
         target_pokemon.ability.clone()
     };
 
-    let old_ability = Pokemon::set_ability(battle, source, target_ability, None, None, false, false);
+    let old_ability = Pokemon::set_ability(battle, source, target_ability, Some(target), None, false, false);
 
     // if (!oldAbility) return oldAbility as false | null;
     if old_ability == ID::from("") {
-        return EventResult::Boolean(false);
+        return if battle.set_ability_null { EventResult::Null } else { EventResult::Boolean(false) };
     }
 
     EventResult::Continue

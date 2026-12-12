@@ -102,7 +102,7 @@ pub fn on_hit(
     let old_ability = Pokemon::set_ability(battle, target, ID::from("insomnia"), None, None, false, false);
 
     if old_ability.is_empty() {
-        return EventResult::Stop; // return null/false
+        return if battle.set_ability_null { EventResult::Null } else { EventResult::Boolean(false) };
     }
 
     // if (target.status === 'slp') target.cureStatus();

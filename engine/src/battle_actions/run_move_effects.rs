@@ -384,7 +384,7 @@ pub fn run_move_effects<'a>(
                 let hit_result_dr = match hit_result {
                     Some(true) => DamageResult::Success,
                     Some(false) => DamageResult::Failed,
-                    None => DamageResult::Undefined,
+                    None => DamageResult::Null,
                 };
                 did_something = combine_results(did_something, hit_result_dr);
             }

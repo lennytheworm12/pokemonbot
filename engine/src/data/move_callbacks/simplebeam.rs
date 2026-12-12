@@ -78,7 +78,7 @@ pub fn on_hit(
 
     // if (!oldAbility) return oldAbility as false | null;
     if old_ability == ID::from("") {
-        return EventResult::Boolean(false);
+        return if battle.set_ability_null { EventResult::Null } else { EventResult::Boolean(false) };
     }
 
     EventResult::Continue

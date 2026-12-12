@@ -52,6 +52,7 @@ impl Pokemon {
         _is_from_forme_change: bool,
         is_transform: bool,
     ) -> ID {
+        battle.set_ability_null = false;
         // Phase 1: Extract HP and old ability info
         let (hp, old_ability_id) = {
             let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
@@ -121,6 +122,7 @@ impl Pokemon {
             let set_ability_result = battle.run_event("SetAbility", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), source_pos, source_effect_ref, EventResult::Continue, false, false);
             // runEvent returns Option<i32>, None or Some(0) means failure
             if matches!(set_ability_result, EventResult::Number(0) | EventResult::Null | EventResult::Boolean(false)) {
+                battle.set_ability_null = matches!(set_ability_result, EventResult::Null);
                 return ID::default();
             }
         }

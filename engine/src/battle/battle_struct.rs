@@ -226,6 +226,8 @@ pub struct Battle {
     /// JavaScript: residualPokemon (local variable in runAction)
     /// Stores (side_index, pokemon_index, original_hp) for all active pokemon before residual
     pub residual_pokemon: Vec<(usize, usize, i32)>,
+    /// Set by Pokemon::set_ability when the SetAbility event returned null (JS returns null, not false)
+    pub set_ability_null: bool,
 }
 
 impl Battle {

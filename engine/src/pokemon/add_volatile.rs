@@ -213,7 +213,7 @@ impl Pokemon {
                     // in combineResults, so combineResults(bool, null) returns the bool.
                     // Map to Some(false) so that combine_results(Success, Failed) returns Success
                     // and combine_results(Failed, Failed) returns Failed.
-                    EventResult::Null => return Some(false),
+                    EventResult::Null => return None, // JS null
                     // Callback returned undefined/Continue - JavaScript's singleEvent returns
                     // relayVar (which defaults to `true`) when callback returns undefined.
                     // So addVolatile returns true, meaning the restart succeeded.

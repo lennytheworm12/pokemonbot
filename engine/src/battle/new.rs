@@ -119,6 +119,7 @@ impl Battle {
             events: std::collections::HashMap::new(),
             faint_queue: Vec::new(),
             residual_pokemon: Vec::new(),
+            set_ability_null: false,
         };
 
         // JS: this.add('t:', Math.floor(Date.now() / 1000));

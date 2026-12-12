@@ -136,12 +136,11 @@ pub fn on_hit(
         source_pokemon.ability.clone()
     };
 
-    let old_ability = Pokemon::set_ability(battle, target, source_ability, None, None, false, false);
+    let old_ability = Pokemon::set_ability(battle, target, source_ability, Some(source), None, false, false);
 
     // if (!oldAbility) return oldAbility as false | null;
     if old_ability.as_str().is_empty() {
-        // oldAbility is empty (falsy in JS), return null
-        return EventResult::Null;
+        return if battle.set_ability_null { EventResult::Null } else { EventResult::Boolean(false) };
     }
 
     // if (!target.isAlly(source)) target.volatileStaleness = 'external';
