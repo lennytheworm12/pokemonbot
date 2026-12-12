@@ -76,7 +76,10 @@ fn dispatch_fling_effect(battle: &mut Battle, item_id: &ID, target: (usize, usiz
                 );
             }
         }
-        // TODO: Add other items with fling.effect as needed
+        "mentalherb" => {
+            crate::data::item_callbacks::mentalherb::fling_effect(battle, target);
+        }
+        // Only White Herb and Mental Herb have fling.effect in Gen 9 data
         // Common ones: Mental Herb (cure infatuation/taunt/etc),
         // Luminous Moss (+1 SpD if hit by Water), etc.
         _ => {

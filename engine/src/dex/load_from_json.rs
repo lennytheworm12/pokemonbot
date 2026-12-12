@@ -105,10 +105,31 @@ impl Dex {
         }
 
         // Convert string keys to ID keys
-        let species: HashMap<ID, SpeciesData> = species_raw
+        let mut species: HashMap<ID, SpeciesData> = species_raw
             .into_iter()
             .map(|(k, v)| (ID::new(&k), v))
             .collect();
+
+        // JS getByID: a Pokedex entry with isCosmeticForme becomes
+        // new Species({...baseSpecies, ...cosmeticForme, name: base + '-' + forme,
+        //   baseForme: "", otherFormes: null, cosmeticFormes: null})
+        let cosmetic_ids: Vec<ID> = species.iter().filter(|(_, s)| s.is_cosmetic_forme).map(|(id, _)| id.clone()).collect();
+        for id in cosmetic_ids {
+            let cos = species[&id].clone();
+            let base_id = match cos.base_species.as_deref() { Some(b) => ID::new(b), None => continue };
+            let base = match species.get(&base_id) { Some(b) => b.clone(), None => continue };
+            let forme = cos.forme.clone().unwrap_or_default();
+            let mut merged = base;
+            merged.name = format!("{}-{}", cos.base_species.as_deref().unwrap_or(""), forme);
+            merged.base_species = cos.base_species.clone();
+            merged.forme = cos.forme.clone();
+            if cos.color.is_some() { merged.color = cos.color.clone(); }
+            merged.is_cosmetic_forme = true;
+            merged.base_forme = None; // JS "" (falsy)
+            merged.other_formes = Vec::new();
+            merged.cosmetic_formes = Vec::new();
+            species.insert(id, merged);
+        }
 
         // Generate cosmetic forme entries
         // DISABLED: JavaScript doesn't auto-generate cosmetic forme entries,

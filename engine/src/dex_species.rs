@@ -41,8 +41,7 @@ impl<'a> DexSpecies<'a> {
             // If this is a cosmetic forme with no stats, we need to get base species
             // In JavaScript, this is handled by spreading base species then cosmetic forme
             // We detect this by checking if baseStats are all zero
-            if species.is_cosmetic_forme ||
-               (species.base_stats.hp == 0 && species.base_stats.atk == 0 &&
+            if (species.base_stats.hp == 0 && species.base_stats.atk == 0 &&
                 species.base_stats.def == 0 && species.base_stats.spa == 0 &&
                 species.base_stats.spd == 0 && species.base_stats.spe == 0) {
                 // JS: species = this.get(alias);

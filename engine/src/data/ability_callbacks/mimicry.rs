@@ -114,7 +114,9 @@ pub fn on_terrain_change(battle: &mut Battle, pokemon_pos: (usize, usize), _sour
         ]);
 
         // if (!this.field.terrain) this.hint("Transform Mimicry changes you to your original un-transformed types.");
-        // NOTE: battle.hint() not available - skipping hint message
+        if !terrain_active {
+            battle.hint("Transform Mimicry changes you to your original un-transformed types.", false, None);
+        }
     } else {
         // this.add('-activate', pokemon, 'ability: Mimicry');
         battle.add("-activate", &[
