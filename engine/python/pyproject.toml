@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "pokesim-native"
+version = "0.1.0"
+description = "Native Gen 9 Showdown battle engine (Rust) with Showdown-exact logs and requests"
+requires-python = ">=3.9"
+
+[tool.maturin]
+module-name = "pokesim_native"

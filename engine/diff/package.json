@@ -1,0 +1,10 @@
+{
+  "name": "pokebot-engine-diff",
+  "private": true,
+  "type": "module",
+  "description": "Differential testing of the native engine against @pkmn/sim (pinned to the same version as sim/)",
+  "dependencies": {
+    "@pkmn/randoms": "0.11.2",
+    "@pkmn/sim": "0.11.2"
+  }
+}

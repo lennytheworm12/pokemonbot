@@ -1,0 +1,83 @@
+//! Limber Ability
+//!
+//! Pokemon Showdown - http://pokemonshowdown.com/
+//!
+//! Generated from data/abilities.ts
+
+use crate::battle::Battle;
+use crate::battle::Effect;
+use crate::event::EventResult;
+use crate::Pokemon;
+
+/// onUpdate(pokemon) {
+///     if (pokemon.status === 'par') {
+///         this.add('-activate', pokemon, 'ability: Limber');
+///         pokemon.cureStatus();
+///     }
+/// }
+pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
+    let (is_paralyzed, pokemon_ident, pokemon_name) = {
+        let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
+            Some(p) => p,
+            None => return EventResult::Continue,
+        };
+        (pokemon.status == "par".into(), pokemon.to_string(), pokemon.name.clone())
+    };
+
+    if is_paralyzed {
+        battle.add(
+            "-activate",
+            &[
+                pokemon_ident.as_str().into(),
+                "ability: Limber".into(),
+            ],
+        );
+
+        // pokemon.cureStatus()
+        if let Some((status, removed_nightmare, _silent)) = Pokemon::cure_status(battle, pokemon_pos, false) {
+            let full_name = pokemon_ident.clone();
+        }
+    }
+
+    EventResult::Continue
+}
+
+/// onSetStatus(status, target, source, effect) {
+///     if (status.id !== 'par') return;
+///     if ((effect as Move)?.status) {
+///         this.add('-immune', target, '[from] ability: Limber');
+///     }
+///     return false;
+/// }
+pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, usize), _source_pos: Option<(usize, usize)>, effect: Option<&Effect>) -> EventResult {
+    let effect_id = effect.map(|e| e.id.as_str());
+    if status_id != "par" {
+        return EventResult::Continue;
+    }
+
+    // Check if effect is a move with status
+    if let Some(eff_id) = effect_id {
+        if let Some(move_data) = crate::battle::status_probe(battle, eff_id) {
+            if move_data.status.is_some() {
+                let target_ident = {
+                    let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
+                        Some(p) => p,
+                        None => return EventResult::Boolean(false),
+                    };
+                    target.to_string()
+                };
+
+                battle.add(
+                    "-immune",
+                    &[
+                        target_ident.as_str().into(),
+                        "[from] ability: Limber".into(),
+                    ],
+                );
+            }
+        }
+    }
+
+    EventResult::Boolean(false)
+}
+

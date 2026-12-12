@@ -1,0 +1,295 @@
+{
+  "brn": {
+    "name": "brn",
+    "effectType": "Status",
+    "onStart": true,
+    "onResidualOrder": 10,
+    "onResidual": true
+  },
+  "par": {
+    "name": "par",
+    "effectType": "Status",
+    "onStart": true,
+    "onModifySpePriority": -101,
+    "onModifySpe": true,
+    "onBeforeMovePriority": 1,
+    "onBeforeMove": true
+  },
+  "slp": {
+    "name": "slp",
+    "effectType": "Status",
+    "onStart": true,
+    "onBeforeMovePriority": 10,
+    "onBeforeMove": true
+  },
+  "frz": {
+    "name": "frz",
+    "effectType": "Status",
+    "onStart": true,
+    "onBeforeMovePriority": 10,
+    "onBeforeMove": true,
+    "onModifyMove": true,
+    "onAfterMoveSecondary": true,
+    "onDamagingHit": true
+  },
+  "psn": {
+    "name": "psn",
+    "effectType": "Status",
+    "onStart": true,
+    "onResidualOrder": 9,
+    "onResidual": true
+  },
+  "tox": {
+    "name": "tox",
+    "effectType": "Status",
+    "onStart": true,
+    "onSwitchIn": true,
+    "onResidualOrder": 9,
+    "onResidual": true
+  },
+  "confusion": {
+    "name": "confusion",
+    "onStart": true,
+    "onEnd": true,
+    "onBeforeMovePriority": 3,
+    "onBeforeMove": true
+  },
+  "flinch": {
+    "name": "flinch",
+    "duration": 1,
+    "onBeforeMovePriority": 8,
+    "onBeforeMove": true
+  },
+  "trapped": {
+    "name": "trapped",
+    "noCopy": true,
+    "onTrapPokemon": true,
+    "onStart": true
+  },
+  "trapper": {
+    "name": "trapper",
+    "noCopy": true
+  },
+  "partiallytrapped": {
+    "name": "partiallytrapped",
+    "duration": 5,
+    "durationCallback": true,
+    "onStart": true,
+    "onResidualOrder": 13,
+    "onResidual": true,
+    "onEnd": true,
+    "onTrapPokemon": true
+  },
+  "lockedmove": {
+    "name": "lockedmove",
+    "duration": 2,
+    "onResidual": true,
+    "onStart": true,
+    "onRestart": true,
+    "onAfterMove": true,
+    "onEnd": true,
+    "onLockMove": true
+  },
+  "twoturnmove": {
+    "name": "twoturnmove",
+    "duration": 2,
+    "onStart": true,
+    "onEnd": true,
+    "onLockMove": true,
+    "onMoveAborted": true
+  },
+  "choicelock": {
+    "name": "choicelock",
+    "noCopy": true,
+    "onStart": true,
+    "onBeforeMove": true,
+    "onDisableMove": true
+  },
+  "mustrecharge": {
+    "name": "mustrecharge",
+    "duration": 2,
+    "onBeforeMovePriority": 11,
+    "onBeforeMove": true,
+    "onStart": true,
+    "onLockMove": "recharge"
+  },
+  "futuremove": {
+    "name": "futuremove",
+    "onStart": true,
+    "onRestart": true,
+    "onResidualOrder": 3,
+    "onResidual": true,
+    "onEnd": true
+  },
+  "healreplacement": {
+    "name": "healreplacement",
+    "onStart": true,
+    "onSwitchIn": true
+  },
+  "stall": {
+    "name": "stall",
+    "duration": 2,
+    "counterMax": 729,
+    "onStart": true,
+    "onStallMove": true,
+    "onRestart": true
+  },
+  "gem": {
+    "name": "gem",
+    "duration": 1,
+    "affectsFainted": true,
+    "onBasePowerPriority": 14,
+    "onBasePower": true
+  },
+  "raindance": {
+    "name": "RainDance",
+    "effectType": "Weather",
+    "duration": 5,
+    "durationCallback": true,
+    "onWeatherModifyDamage": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "primordialsea": {
+    "name": "PrimordialSea",
+    "effectType": "Weather",
+    "duration": 0,
+    "onTryMovePriority": 1,
+    "onTryMove": true,
+    "onWeatherModifyDamage": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "sunnyday": {
+    "name": "SunnyDay",
+    "effectType": "Weather",
+    "duration": 5,
+    "durationCallback": true,
+    "onWeatherModifyDamage": true,
+    "onFieldStart": true,
+    "onImmunity": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "desolateland": {
+    "name": "DesolateLand",
+    "effectType": "Weather",
+    "duration": 0,
+    "onTryMovePriority": 1,
+    "onTryMove": true,
+    "onWeatherModifyDamage": true,
+    "onFieldStart": true,
+    "onImmunity": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "sandstorm": {
+    "name": "Sandstorm",
+    "effectType": "Weather",
+    "duration": 5,
+    "durationCallback": true,
+    "onModifySpDPriority": 10,
+    "onModifySpD": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onWeather": true,
+    "onFieldEnd": true
+  },
+  "hail": {
+    "name": "Hail",
+    "effectType": "Weather",
+    "duration": 5,
+    "durationCallback": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onWeather": true,
+    "onFieldEnd": true
+  },
+  "snowscape": {
+    "name": "Snowscape",
+    "effectType": "Weather",
+    "duration": 5,
+    "durationCallback": true,
+    "onModifyDefPriority": 10,
+    "onModifyDef": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "deltastream": {
+    "name": "DeltaStream",
+    "effectType": "Weather",
+    "duration": 0,
+    "onEffectivenessPriority": -1,
+    "onEffectiveness": true,
+    "onFieldStart": true,
+    "onFieldResidualOrder": 1,
+    "onFieldResidual": true,
+    "onFieldEnd": true
+  },
+  "dynamax": {
+    "name": "Dynamax",
+    "noCopy": true,
+    "onStart": true,
+    "onTryAddVolatile": true,
+    "onBeforeSwitchOutPriority": -1,
+    "onBeforeSwitchOut": true,
+    "onSourceModifyDamage": true,
+    "onDragOutPriority": 2,
+    "onDragOut": true,
+    "onResidualPriority": -100,
+    "onResidual": true,
+    "onEnd": true
+  },
+  "commanded": {
+    "name": "Commanded",
+    "noCopy": true,
+    "onStart": true,
+    "onDragOutPriority": 2,
+    "onDragOut": true,
+    "onTrapPokemonPriority": -11,
+    "onTrapPokemon": true
+  },
+  "commanding": {
+    "name": "Commanding",
+    "noCopy": true,
+    "onDragOutPriority": 2,
+    "onDragOut": true,
+    "onTrapPokemonPriority": -11,
+    "onTrapPokemon": true,
+    "onInvulnerability": false,
+    "onBeforeTurn": true
+  },
+  "arceus": {
+    "name": "Arceus",
+    "onTypePriority": 1,
+    "onType": true
+  },
+  "silvally": {
+    "name": "Silvally",
+    "onTypePriority": 1,
+    "onType": true
+  },
+  "zacian": {
+    "name": "Zacian",
+    "onBattleStart": true
+  },
+  "zamazenta": {
+    "name": "Zamazenta",
+    "onBattleStart": true
+  },
+  "rolloutstorage": {
+    "name": "rolloutstorage",
+    "duration": 2,
+    "onBasePower": true
+  }
+}

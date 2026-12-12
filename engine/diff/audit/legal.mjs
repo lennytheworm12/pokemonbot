@@ -1,0 +1,10 @@
+import {createRequire} from 'node:module';
+const require = createRequire('/home/claude/pokemonbot/engine/diff/package.json');
+const {Dex} = require('@pkmn/sim');
+const dex = Dex.forGen(9);
+const legal = x => x.exists && (!x.isNonstandard || x.isNonstandard === 'Unobtainable');
+const out = {move: [], ability: [], item: [], condition: []};
+for (const m of dex.moves.all()) if (legal(m)) out.move.push(m.id);
+for (const a of dex.abilities.all()) if (legal(a)) out.ability.push(a.id);
+for (const i of dex.items.all()) if (legal(i)) out.item.push(i.id);
+console.log(JSON.stringify(out));

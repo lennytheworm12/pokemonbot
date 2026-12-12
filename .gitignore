@@ -22,3 +22,12 @@ sim/node_modules/
 # Smogon usage stats and generated teams (downloaded / regenerated on demand)
 data/usage/
 data/variants/
+
+# Native engine build outputs
+engine/target/
+engine/python/target/
+engine/diff/node_modules/
+engine/diff/out/
+
+# macOS Finder metadata
+.DS_Store

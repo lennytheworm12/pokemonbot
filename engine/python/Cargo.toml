@@ -1,0 +1,19 @@
+[package]
+name = "pokesim-native"
+version = "0.1.0"
+edition = "2021"
+description = "Python bindings for the native Gen 9 Showdown engine"
+license = "MIT"
+
+[lib]
+name = "pokesim_native"
+crate-type = ["cdylib"]
+
+[dependencies]
+pokemon-showdown = { path = ".." }
+pyo3 = { version = "0.23", features = ["extension-module", "abi3-py39"] }
+serde_json = "1.0"
+
+[profile.release]
+lto = true
+codegen-units = 1

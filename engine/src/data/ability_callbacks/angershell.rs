@@ -1,0 +1,162 @@
+//! Anger Shell Ability
+//!
+//! Pokemon Showdown - http://pokemonshowdown.com/
+//!
+//! Generated from data/abilities.ts
+
+use crate::battle::Battle;
+use crate::battle::Effect;
+use crate::battle::EffectType;
+use crate::event::EventResult;
+
+/// onDamage(damage, target, source, effect) {
+///     this.effectState.checkedAngerShell = !(effect.effectType === "Move" && !effect.multihit &&
+///         !this.suppressingSecondaries());
+/// }
+pub fn on_damage(battle: &mut Battle, _damage: i32, _target_pos: (usize, usize), _source_pos: Option<(usize, usize)>, effect: Option<&Effect>) -> EventResult {
+    // this.effectState.checkedAngerShell = !(effect.effectType === 'Move' && !effect.multihit && !this.suppressingSecondaries());
+    let should_check = match effect {
+        Some(e) if e.effect_type == EffectType::Move => {
+            let multihit = match &battle.active_move {
+                Some(m) if m.borrow().id == e.id => m.borrow().multi_hit.is_some(),
+                _ => battle.dex.moves().get(e.id.as_str()).map_or(false, |md| md.multi_hit.is_some()),
+            };
+            !multihit && !battle.suppressing_secondaries()
+        }
+        _ => false,
+    };
+    battle.with_effect_state(|state| {
+        state.checked_anger_shell = Some(!should_check);
+    });
+    EventResult::Continue
+}
+
+/// onTryEatItem(item) {
+///     const healingItems = [
+///         'aguavberry', 'enigmaberry', 'figyberry', 'iapapaberry', 'magoberry', 'sitrusberry', 'wikiberry', 'oranberry', 'berryjuice',
+///     ];
+///     if (healingItems.includes(item.id)) {
+///         return this.effectState.checkedAngerShell;
+///     }
+///     return true;
+/// }
+pub fn on_try_eat_item(battle: &mut Battle, item_id: Option<&str>, _pokemon_pos: (usize, usize)) -> EventResult {
+    use crate::dex_data::ID;
+
+    // const healingItems = [...]
+    let healing_items = vec![
+        ID::from("aguavberry"),
+        ID::from("enigmaberry"),
+        ID::from("figyberry"),
+        ID::from("iapapaberry"),
+        ID::from("magoberry"),
+        ID::from("sitrusberry"),
+        ID::from("wikiberry"),
+        ID::from("oranberry"),
+        ID::from("berryjuice"),
+    ];
+
+    // if (healingItems.includes(item.id))
+    // JavaScript receives item as parameter (passed via relayVar in runEvent)
+    if let Some(item_id_str) = item_id {
+        let item_id_id = ID::from(item_id_str);
+        if healing_items.contains(&item_id_id) {
+            // return this.effectState.checkedAngerShell;
+            let checked_anger_shell = battle.with_effect_state_ref(|state| {
+                state.checked_anger_shell
+            }).flatten().unwrap_or(true);
+            return EventResult::Boolean(checked_anger_shell);
+        }
+    }
+
+    // return true;
+    EventResult::Boolean(true)
+}
+
+/// onAfterMoveSecondary(target, source, move) {
+///     this.effectState.checkedAngerShell = true;
+///     if (!source || source === target || !target.hp || !move.totalDamage) return;
+///     const lastAttackedBy = target.getLastAttackedBy();
+///     if (!lastAttackedBy) return;
+///     const damage = move.multihit ? move.totalDamage : lastAttackedBy.damage;
+///     if (target.hp <= target.maxhp / 2 && target.hp + damage > target.maxhp / 2) {
+///         this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, target, target);
+///     }
+/// }
+pub fn on_after_move_secondary(battle: &mut Battle, target_pos: (usize, usize), source_pos: (usize, usize), active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult {
+    // this.effectState.checkedAngerShell = true;
+    battle.with_effect_state(|state| {
+        state.checked_anger_shell = Some(true);
+    });
+
+    // if (!source || source === target || !target.hp || !move.totalDamage) return;
+    if source_pos == target_pos {
+        return EventResult::Continue;
+    }
+
+    let (target_hp, target_maxhp, total_damage, multihit) = {
+        let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
+            Some(p) => p,
+            None => return EventResult::Continue,
+        };
+
+        // if (!target.hp) return;
+        if target.hp <= 0 {
+            return EventResult::Continue;
+        }
+
+        let active_move_ref = match active_move {
+            Some(am) => am,
+            None => return EventResult::Continue,
+        };
+
+        // if (!move.totalDamage) return;
+        if active_move_ref.total_damage <= 0 {
+            return EventResult::Continue;
+        }
+
+        let active_move_data = (
+            active_move_ref.total_damage,
+            active_move_ref.multi_hit.is_some() || active_move_ref.multi_hit_type.is_some(),
+        );
+
+        (target.hp, target.maxhp, active_move_data.0, active_move_data.1)
+    };
+
+    // const lastAttackedBy = target.getLastAttackedBy();
+    // if (!lastAttackedBy) return;
+    let last_attacked_damage = {
+        let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
+            Some(p) => p,
+            None => return EventResult::Continue,
+        };
+
+        match target.get_last_attacked_by() {
+            Some(attacker) => attacker.damage,
+            None => return EventResult::Continue,
+        }
+    };
+
+    // const damage = move.multihit ? move.totalDamage : lastAttackedBy.damage;
+    let damage = if multihit {
+        total_damage
+    } else {
+        last_attacked_damage
+    };
+
+    // if (target.hp <= target.maxhp / 2 && target.hp + damage > target.maxhp / 2) {
+    if target_hp <= target_maxhp / 2 && target_hp + damage > target_maxhp / 2 {
+        // this.boost({ atk: 1, spa: 1, spe: 1, def: -1, spd: -1 }, target, target);
+        battle.boost(
+            &[("atk", 1), ("spa", 1), ("spe", 1), ("def", -1), ("spd", -1)],
+            target_pos,
+            Some(target_pos),
+            Some("angershell"),
+            false,
+            false,
+        );
+    }
+
+    EventResult::Continue
+}
+
