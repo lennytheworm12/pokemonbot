@@ -431,6 +431,32 @@ pub fn get_damage(
         }
     }
 
+    // JS: const dexMove = this.dex.moves.get(move.id);
+    // if (source.terastallized && (source.terastallized === 'Stellar' ?
+    //     !source.stellarBoostedTypes.includes(move.type) : source.hasType(move.type)) &&
+    //     basePower < 60 && dexMove.priority <= 0 && !dexMove.multihit &&
+    //     !((move.basePower === 0 || move.basePower === 150) && move.basePowerCallback)) basePower = 60;
+    if base_power < 60 {
+        let tera = battle.sides[source_pos.0].pokemon[source_pos.1].terastallized.clone();
+        if let Some(tera) = tera {
+            let type_ok = if tera == "Stellar" {
+                !battle.sides[source_pos.0].pokemon[source_pos.1].stellar_boosted_types.contains(&active_move.move_type)
+            } else {
+                battle.sides[source_pos.0].pokemon[source_pos.1].has_type(battle, &active_move.move_type)
+            };
+            if type_ok {
+                let (dex_priority, dex_multihit, has_bp_cb) = match battle.dex.moves().get(active_move.id.as_str()) {
+                    Some(m) => (m.priority, m.multi_hit.is_some(), m.extra.contains_key("basePowerCallback")),
+                    None => (active_move.priority, active_move.multi_hit.is_some(), false),
+                };
+                let variable_bp = (active_move.base_power == 0 || active_move.base_power == 150) && has_bp_cb;
+                if dex_priority <= 0 && !dex_multihit && !variable_bp {
+                    base_power = 60;
+                }
+            }
+        }
+    }
+
     // Get attacker level
     let level = if let Some(side) = battle.sides.get(source_pos.0) {
         if let Some(pokemon) = side.pokemon.get(source_pos.1) {
