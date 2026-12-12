@@ -340,15 +340,20 @@ function rolls(attacker, defender, moveId, field) {
 
 const BOOST_MULT = b => (b >= 0 ? (2 + b) / 2 : 2 / (2 - b));
 
+// @pkmn/client names weather and terrain like this ('Rain', 'Electric'), not by Showdown id.
+const RAIN = ['Rain', 'Heavy Rain'];
+const SUN = ['Sun', 'Harsh Sunshine'];
+
 /** Speed as the turn order sees it, from the raw stat and the battle state. */
 export function effectiveSpeed(stat, mon, item, ability, field, tailwind) {
   let s = Math.floor(stat * BOOST_MULT(mon.boosts.spe || 0));
-  const w = field.weather;
+  // Utility Umbrella hides sun and rain from its holder (Pokemon.effectiveWeather).
+  const w = item === 'utilityumbrella' && (RAIN.includes(field.weather) || SUN.includes(field.weather)) ? '' : field.weather;
   if (item === 'choicescarf') s = Math.floor(s * 1.5);
   if (item === 'ironball' || item === 'machobrace') s = Math.floor(s / 2);
-  if ((ability === 'swiftswim' && w === 'RainDance') || (ability === 'chlorophyll' && w === 'SunnyDay') ||
-      (ability === 'sandrush' && w === 'Sandstorm') || (ability === 'slushrush' && w === 'Snowscape') ||
-      (ability === 'surgesurfer' && field.terrain === 'electricterrain') ||
+  if ((ability === 'swiftswim' && RAIN.includes(w)) || (ability === 'chlorophyll' && SUN.includes(w)) ||
+      (ability === 'sandrush' && w === 'Sand') || (ability === 'slushrush' && (w === 'Snow' || w === 'Hail')) ||
+      (ability === 'surgesurfer' && field.terrain === 'Electric') ||
       (ability === 'unburden' && mon.volatiles.includes('unburden'))) s *= 2;
   if (mon.boostedStat === 'spe') s = Math.floor(s * 1.5);
   if (mon.status === 'par') s = ability === 'quickfeet' ? s : Math.floor(s / 2);
@@ -357,13 +362,13 @@ export function effectiveSpeed(stat, mon, item, ability, field, tailwind) {
   return s;
 }
 
-function priorityOf(moveId, mon, ability, field) {
+export function priorityOf(moveId, mon, ability, field) {
   const m = Dex.moves.get(moveId);
   let p = m.priority;
   if (ability === 'prankster' && m.category === 'Status') p += 1;
   if (ability === 'galewings' && m.type === 'Flying' && mon.hp === mon.maxhp) p += 1;
   if (ability === 'triage' && m.flags.heal) p += 3;
-  if (moveId === 'grassyglide' && field.terrain === 'grassyterrain') p += 1;
+  if (moveId === 'grassyglide' && field.terrain === 'Grassy') p += 1;
   return p;
 }
 
