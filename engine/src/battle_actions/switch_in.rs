@@ -180,25 +180,10 @@ pub fn switch_in(
             };
 
             // Run BeforeSwitchOut event (unless skipBeforeSwitchOutEventFlag or is_drag)
-            let skip_event =
-                battle.sides[side_index].pokemon[old_idx].skip_before_switch_out_event_flag;
-            if !skip_event && !is_drag {
-                battle.run_event(
-                "BeforeSwitchOut",
-                Some(crate::event::EventTarget::Pokemon((side_index, old_idx))),
-                    None,
-                    None,
-                    EventResult::Continue,
-                    false,
-                    false,
-                );
-                if battle.gen >= 5 {
-                    // JS: this.battle.eachEvent("Update");
-                    battle.each_event("Update", None, None);
-                }
+            // JS: if (!isDrag) this.runPursuitActivation(oldActive);
+            if !is_drag {
+                battle.run_pursuit_activation((side_index, old_idx));
             }
-
-            battle.sides[side_index].pokemon[old_idx].skip_before_switch_out_event_flag = false;
 
             // Clear switch_flag since we're now handling the switch
             // In JavaScript, switchFlag is cleared when processing the switch action
@@ -398,6 +383,7 @@ pub fn switch_in(
             old_pokemon.used_item_this_turn = false;
             old_pokemon.stats_raised_this_turn = false;
             old_pokemon.stats_lowered_this_turn = false;
+            old_pokemon.skip_pursuit = false;
             old_pokemon.position = old_position;
             if old_pokemon.fainted {
                 old_pokemon.status = ID::empty();

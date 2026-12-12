@@ -36,6 +36,7 @@ mod run_z_power;
 pub mod use_move;
 mod use_move_inner;
 mod switch_in;
+mod run_pursuit_activation;
 mod drag_in;
 mod run_switch;
 mod get_damage;

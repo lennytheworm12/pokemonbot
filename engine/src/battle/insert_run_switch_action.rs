@@ -32,13 +32,15 @@ impl Battle {
         // JS: if (choice.pokemon) { choice.pokemon.updateSpeed(); }
         let new_speed = self.get_pokemon_action_speed(side_index, pokemon_index);
         self.sides[side_index].pokemon[pokemon_index].speed = new_speed;
+        // JS: resolveAction -> this.battle.getActionSpeed(action) -> action.speed = pokemon.getActionSpeed()
+        let action_speed = self.get_pokemon_action_speed(side_index, pokemon_index);
 
         // Create the runSwitch action
         let action = Action::Pokemon(PokemonAction {
             choice: PokemonActionType::RunSwitch,
             order: 101,
             priority: 0,
-            speed: self.sides[side_index].pokemon[pokemon_index].speed as f64,
+            speed: action_speed as f64,
             sub_order: 0,
             effect_order: 0,
             pokemon_index,

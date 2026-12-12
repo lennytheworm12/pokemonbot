@@ -412,7 +412,7 @@ impl Pokemon {
             newly_switched: false,
             being_called_back: false,
             dragged_in: None,
-            skip_before_switch_out_event_flag: false,
+            skip_pursuit: false,
             stats_raised_this_turn: false,
             stats_lowered_this_turn: false,
             // JavaScript: this.subFainted = null;

@@ -312,6 +312,11 @@ impl Battle {
     //
     pub fn run_action(&mut self, action: &crate::battle_queue::Action) {
         use crate::battle_queue::{Action, FieldActionType, PokemonActionType};
+        static QTRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *QTRACE.get_or_init(|| crate::qtrace()) {
+            let q: Vec<String> = self.queue.list.iter().map(|a| format!("{:?}:{:?}:o{}:p{}:s{}", a.side_index(), a.pokemon_index(), a.order(), a.priority(), a.speed())).collect();
+            eprintln!("RUN t{} o{} {:?}/{:?} | queue: {}", self.turn, action.order(), action.side_index(), action.pokemon_index(), q.join(", "));
+        }
 
         match action {
             Action::Move(move_action) => {
@@ -977,83 +982,8 @@ impl Battle {
                             }
                         };
 
-                        // JS: const switchersIn = [pokemon];
-                        let mut switchers_in = vec![(poke_action.side_index, poke_action.pokemon_index)];
-
-                        // JS: while (this.battle.queue.peek()?.choice === "runSwitch") {
-                        //         const nextSwitch = this.battle.queue.shift();
-                        //         switchersIn.push(nextSwitch.pokemon);
-                        //     }
-                        // Collect all consecutive RunSwitch actions
-                        loop {
-                            let should_extract = if let Some(action) = self.queue.peek() {
-                                matches!(action, Action::Pokemon(p) if matches!(p.choice, PokemonActionType::RunSwitch))
-                            } else {
-                                false
-                            };
-
-                            if !should_extract {
-                                break;
-                            }
-
-                            if let Some(Action::Pokemon(next_poke)) = self.queue.shift() {
-                                switchers_in.push((next_poke.side_index, next_poke.pokemon_index));
-                            }
-                        }
-
-                        // JS: const allActive = this.battle.getAllActive(true);
-                        let all_active = self.get_all_active(true);
-
-                        // JS: this.battle.speedSort(allActive);
-                        // Extract Pokemon speeds first to avoid borrow checker issues
-                        // IMPORTANT: Use pokemon.speed (modified action speed) NOT stored_stats.spe (raw stat)
-                        // JS uses pokemon.speed which is updated by updateSpeed() to be getActionSpeed()
-                        let speeds: Vec<i32> = all_active
-                            .iter()
-                            .map(|(s_idx, p_idx)| self.sides[*s_idx].pokemon[*p_idx].speed)
-                            .collect();
-
-                        // Now sort using the pre-extracted speeds
-                        let mut all_active_with_speeds: Vec<_> = all_active
-                            .into_iter()
-                            .zip(speeds.iter())
-                            .collect();
-
-                        self.speed_sort_with_callsite(&mut all_active_with_speeds, |(_, speed)| PriorityItem {
-                            order: None,
-                            priority: 0,
-                            fractional_priority: 0.0,
-                            speed: **speed as f64,
-                            sub_order: 0,
-                            effect_order: 0,
-                            index: 0,
-                        }, "run_action:switch");
-
-                        // JS: this.battle.speedOrder = allActive.map((a) => a.side.n * a.battle.sides.length + a.position);
-                        self.speed_order = all_active_with_speeds
-                            .iter()
-                            .map(|((s_idx, p_idx), _speed)| {
-                                s_idx * self.sides.len() + p_idx
-                            })
-                            .collect();
-
-                        // JS: this.battle.fieldEvent("SwitchIn", switchersIn);
-                        self.field_event_switch_in(&switchers_in);
-
-                        // JS: for (const poke of switchersIn) {
-                        //         if (!poke.hp) continue;
-                        //         poke.isStarted = true;
-                        //         poke.draggedIn = null;
-                        //     }
-                        for (s_idx, p_idx) in switchers_in {
-                            if let Some(pokemon) = self.sides[s_idx].pokemon.get_mut(p_idx) {
-                                if pokemon.hp <= 0 {
-                                    continue;
-                                }
-                                pokemon.is_started = true;
-                                pokemon.dragged_in = None;
-                            }
-                        }
+                        // JS: this.actions.runSwitch(action.pokemon);
+                        crate::battle_actions::run_switch(self, poke_action.side_index, poke_action.pokemon_index);
 
                         // JS: if (action.choice === 'runSwitch') {
                         //         const pokemon = action.pokemon;
@@ -1306,18 +1236,12 @@ impl Battle {
                         let switch_flag_not_revival = pokemon.switch_flag.as_ref()
                             .map(|flag| flag != "revivalblessing")
                             .unwrap_or(false);
-                        pokemon.hp > 0 && switch_flag_not_revival && !pokemon.skip_before_switch_out_event_flag
+                        pokemon.hp > 0 && switch_flag_not_revival
                     };
 
                     if should_run_event {
-                        // Set the flag first
-                        self.sides[i].pokemon[poke_idx].skip_before_switch_out_event_flag = true;
-
-                        // Run BeforeSwitchOut event
-                        self.run_event("BeforeSwitchOut", Some(crate::event::EventTarget::Pokemon((i, poke_idx))), None, None, EventResult::Continue, false, false);
-
-                        // Check faint messages
-                        self.faint_messages(false, false, true);
+                        // JS: this.actions.runPursuitActivation(pokemon);
+                        self.run_pursuit_activation((i, poke_idx));
 
                         if self.ended {
                             return;
@@ -1401,6 +1325,10 @@ impl Battle {
 
                 // JS: this.queue.sort();
                 self.sort_action_queue();
+                if crate::qtrace() {
+                    let q: Vec<String> = self.queue.list.iter().map(|a| format!("{:?}:{:?}:s{}", a.side_index(), a.pokemon_index(), a.speed())).collect();
+                    eprintln!("RESORTED t{} | {}", self.turn, q.join(", "));
+                }
             }
         }
 

@@ -92,7 +92,7 @@ pub mod self_callbacks {
             None => return EventResult::Continue,
         };
 
-        source_pokemon.skip_before_switch_out_event_flag = true;
+        source_pokemon.skip_pursuit = true;
 
         EventResult::Continue
     }

@@ -56,6 +56,10 @@ impl BattleQueue {
 
         // let sorted = 0;
         let mut sorted = 0;
+        if crate::qtrace() {
+            let q: Vec<String> = self.list.iter().map(|a| format!("{:?}:{:?}:o{}:p{}:f{}:s{}", a.side_index(), a.pokemon_index(), a.order(), a.priority(), a.fractional_priority(), a.speed())).collect();
+            eprintln!("QSORT t{} | {}", battle.turn, q.join(", "));
+        }
 
         // while (sorted + 1 < list.length)
         while sorted + 1 < self.list.len() {

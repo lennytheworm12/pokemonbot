@@ -44,3 +44,9 @@ pub use dex::Dex;
 pub use dex_data::{GameType, Gender, SideID, ID};
 pub use pokemon::{Pokemon, PokemonSet, TrappedState};
 pub use prng::{PRNGSeed, PRNG};
+
+/// Debug: QTRACE env var prints action-queue state (cached lookup).
+pub fn qtrace() -> bool {
+    static Q: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *Q.get_or_init(|| std::env::var("QTRACE").is_ok())
+}

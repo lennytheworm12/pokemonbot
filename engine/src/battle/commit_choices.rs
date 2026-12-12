@@ -94,6 +94,10 @@ impl Battle {
         // Note: getActionSpeed is already called inside resolveAction (line 270 in battle-queue.ts)
         // during add_choice, so we don't need to call it again here - speeds are already set
         let mut list = std::mem::take(&mut self.queue.list);
+        if crate::qtrace() {
+            let q: Vec<String> = list.iter().map(|a| format!("{:?}:{:?}:o{}:p{}:f{}:s{}", a.side_index(), a.pokemon_index(), a.order(), a.priority(), a.fractional_priority(), a.speed())).collect();
+            eprintln!("CSORT t{} | {}", self.turn, q.join(", "));
+        }
 
         // VecDeque needs to be made contiguous before we can get a slice for sorting
         self.speed_sort_with_callsite(list.make_contiguous(), |action: &crate::battle_queue::Action| {

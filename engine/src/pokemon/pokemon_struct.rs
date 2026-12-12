@@ -243,7 +243,7 @@ pub struct Pokemon {
     pub dragged_in: Option<i32>,
     /// Skip BeforeSwitchOut event flag
     /// JavaScript: skipBeforeSwitchOutEventFlag: boolean
-    pub skip_before_switch_out_event_flag: bool,
+    pub skip_pursuit: bool,
     /// Stats were raised this turn
     /// JavaScript: statsRaisedThisTurn: boolean
     pub stats_raised_this_turn: bool,
