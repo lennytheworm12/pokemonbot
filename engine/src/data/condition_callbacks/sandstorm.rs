@@ -58,7 +58,7 @@ pub fn duration_callback(
 /// ```
 pub fn on_modify_sp_d(
     battle: &mut Battle,
-    _spd: i32,
+    spd: i32,
     pokemon_pos: (usize, usize),
     _target_pos: Option<(usize, usize)>,
     _source_pos: Option<(usize, usize)>,
@@ -77,7 +77,8 @@ pub fn on_modify_sp_d(
 
     if has_rock_type && is_sandstorm {
         // return this.modify(spd, 1.5);
-        battle.chain_modify(1.5); return EventResult::Continue;
+        // a direct modify (rounds now), not chainModify
+        return EventResult::Number(battle.modify(spd, 3, 2));
     }
 
     EventResult::Continue
