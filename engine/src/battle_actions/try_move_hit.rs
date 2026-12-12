@@ -84,31 +84,34 @@ pub fn try_move_hit(
         None,
     );
 
-    let prepare_hit_single = battle.single_event(
-        "PrepareHit",
-        &move_effect,
-        None,
-        Some(target),
-        Some(pokemon_pos),
-        Some(&move_effect),
-        None,
-    );
-
-    let prepare_hit_run = battle.run_event(
-                "PrepareHit",
-                Some(crate::event::EventTarget::Pokemon(pokemon_pos)),
-        Some(target),
-        Some(&move_effect),
-        crate::event::EventResult::Number(1),
-        false,
-        false,
-    ).is_truthy();
-
-    // JavaScript uses && operator which short-circuits on false
-    // Stop represents "return null" in JavaScript - should be treated as falsy
-    let mut hit_result = !matches!(try_result, EventResult::Boolean(false) | EventResult::NotFail | EventResult::Null | EventResult::Stop);
-    hit_result = hit_result && !matches!(prepare_hit_single, EventResult::Boolean(false) | EventResult::NotFail | EventResult::Null | EventResult::Stop);
-    hit_result = hit_result && prepare_hit_run;
+    // JS && short-circuits: PrepareHit only runs if Try passed (e.g. Aurora Veil without snow
+    // fails before Protean changes the type). `failed_with_false` is "hitResult === false".
+    let falsy = |r: &EventResult| matches!(r, EventResult::Boolean(false) | EventResult::NotFail | EventResult::Null | EventResult::Stop | EventResult::Number(0));
+    let mut last = try_result.clone();
+    if !falsy(&last) {
+        last = battle.single_event(
+            "PrepareHit",
+            &move_effect,
+            None,
+            Some(target),
+            Some(pokemon_pos),
+            Some(&move_effect),
+            None,
+        );
+    }
+    if !falsy(&last) {
+        last = battle.run_event(
+            "PrepareHit",
+            Some(crate::event::EventTarget::Pokemon(pokemon_pos)),
+            Some(target),
+            Some(&move_effect),
+            crate::event::EventResult::Number(1),
+            false,
+            false,
+        );
+    }
+    let mut hit_result = !falsy(&last);
+    let failed_with_false = matches!(last, EventResult::Boolean(false));
 
     // if (!hitResult) {
     //     if (hitResult === false) {
@@ -118,8 +121,7 @@ pub fn try_move_hit(
     //     return false;
     // }
     if !hit_result {
-        // Only add fail message if the result was exactly false, not null
-        if matches!(try_result, EventResult::Boolean(false)) {
+        if failed_with_false {
             let pokemon_ident = {
                 let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
                     Some(p) => p,

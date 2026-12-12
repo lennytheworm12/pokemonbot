@@ -426,6 +426,7 @@ impl Battle {
             });
         } else {
             // Speed sort (default)
+            debug_elog!("[RUN_EVENT_HANDLERS] event={} turn={} ids={:?}", event_id, self.turn, handlers.iter().map(|h| (h.effect.id.to_string(), format!("{:?}", h.effect.effect_type), h.effect_holder.clone())).collect::<Vec<_>>());
             self.speed_sort_with_callsite(&mut handlers, |listener| {
                 Self::event_listener_to_priority_item(listener)
             }, &format!("run_event:{}", event_id));
@@ -715,7 +716,7 @@ impl Battle {
                     // JavaScript: this.effectState.target = effectHolder modifies the original state
                     // because JS uses references. In Rust we cloned, so we need to update the original.
                     // This affects future resolve_priority calls which check state.target instanceof Field.
-                    if handler.effect.effect_type == EffectType::Condition && handler.effect_holder.is_none() {
+                    if handler.effect.effect_type == EffectType::Condition && matches!(handler.effect_holder, None | Some(crate::battle::EffectHolder::Field)) {
                         if let Some(pw_state) = self.field.pseudo_weather.get_mut(&effect_id) {
                             pw_state.borrow_mut().target_is_field = true;
                         }

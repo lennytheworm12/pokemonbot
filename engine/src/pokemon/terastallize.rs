@@ -6,7 +6,7 @@ impl Pokemon {
 
     /// Terastallize the Pokemon
     pub fn terastallize(&mut self) {
-        if let Some(ref tera_type) = self.can_terastallize {
+        if let Some(ref tera_type) = self.can_terastallize.clone().filter(|t| t != "false") {
             self.terastallized = Some(tera_type.clone());
             self.can_terastallize = None;
         }

@@ -44,8 +44,9 @@ impl Battle {
                     // JS: if (announcePads)
                     if announce_pads {
                         // Get effect name for first message
-                        let effect_name = self.current_effect_id()
-                            .map(|e| e.to_string())
+                        // JS: this.effect.fullname
+                        let effect_name = self.effect.clone()
+                            .map(|e| self.effect_fullname(&e))
                             .unwrap_or_default();
 
                         // Get identifiers for logging

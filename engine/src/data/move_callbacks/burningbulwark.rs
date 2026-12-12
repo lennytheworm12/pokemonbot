@@ -203,7 +203,7 @@ pub mod condition {
         };
 
         if should_remove_lockedmove {
-            Pokemon::remove_volatile(battle, source_pos, &lockedmove_id);
+            Pokemon::delete_volatile(battle, source_pos, &lockedmove_id);
         }
 
         // if (this.checkMoveMakesContact(move, source, target)) {

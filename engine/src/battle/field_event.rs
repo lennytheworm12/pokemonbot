@@ -660,6 +660,14 @@ impl Battle {
                         }
                     };
 
+                    // JS: handler.end is pokemon.removeVolatile, which does nothing at 0 HP
+                    // (e.g. Perish Song fainted the holder earlier in this same Residual).
+                    let holder_hp_zero = self.sides.get(side_idx)
+                        .and_then(|s| s.pokemon.get(poke_idx))
+                        .map_or(false, |p| p.hp == 0 && p.volatiles.contains_key(&handler.effect_id));
+                    if should_remove && holder_hp_zero {
+                        continue;
+                    }
                     // Remove expired volatile
                     if should_remove {
                         // Call End event before removing (this is what faints Pokemon for Perish Song, etc.)

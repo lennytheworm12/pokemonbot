@@ -181,7 +181,7 @@ pub fn on_hit(
 
     // if (!result) return result;
     if !result {
-        return EventResult::Boolean(false);
+        return if battle.last_set_status_null { EventResult::Null } else { EventResult::Boolean(false) };
     }
 
     // target.statusState.time = 3;

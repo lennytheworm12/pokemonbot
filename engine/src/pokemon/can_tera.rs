@@ -6,6 +6,6 @@ impl Pokemon {
 
     /// Check if Pokemon can terastallize
     pub fn can_tera(&self) -> bool {
-        self.terastallized.is_none() && self.can_terastallize.is_some()
+        self.terastallized.is_none() && self.can_terastallize.as_deref().map_or(false, |t| t != "false")
     }
 }

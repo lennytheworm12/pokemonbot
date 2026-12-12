@@ -260,7 +260,7 @@ pub mod condition {
             // if (source.canMegaEvo || source.canUltraBurst || source.canTerastallize) {
             let (can_mega, can_tera) = {
                 if let Some(source_pokemon) = battle.pokemon_at(source_pos.0, source_pos.1) {
-                    (source_pokemon.can_mega_evo.is_some(), source_pokemon.can_terastallize.is_some())
+                    (source_pokemon.can_mega_evo.is_some(), source_pokemon.can_terastallize.as_deref().map_or(false, |t| t != "false"))
                 } else {
                     (false, false)
                 }

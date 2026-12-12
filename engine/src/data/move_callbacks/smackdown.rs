@@ -145,7 +145,7 @@ pub mod condition {
         if has_magnetrise {
             applies = true;
             {
-                Pokemon::remove_volatile(battle, pokemon, &ID::from("magnetrise"));
+                Pokemon::delete_volatile(battle, pokemon, &ID::from("magnetrise"));
             }
         }
 
@@ -166,7 +166,7 @@ pub mod condition {
         if has_telekinesis {
             applies = true;
             {
-                Pokemon::remove_volatile(battle, pokemon, &ID::from("telekinesis"));
+                Pokemon::delete_volatile(battle, pokemon, &ID::from("telekinesis"));
             }
         }
 

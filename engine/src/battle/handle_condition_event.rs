@@ -517,11 +517,13 @@ impl Battle {
                         EventResult::String(s) => Some(s.clone()),
                         _ => None,
                     });
+                // JS onAnySetStatus(status, pokemon): pokemon is the event target, not the holder
+                let event_target = self.event.as_ref().and_then(|e| e.target).unwrap_or(pokemon_pos);
                 crate::data::move_callbacks::dispatch_condition_on_any_set_status(
                     self,
                     condition_id,
                     status_owned.as_deref(),
-                    pokemon_pos,
+                    event_target,
                 )
             }
             "Swap" => {

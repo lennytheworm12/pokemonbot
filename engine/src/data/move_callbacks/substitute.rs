@@ -207,7 +207,7 @@ pub mod condition {
         if let Some((source_effect_opt,)) = partially_trapped_info {
             // this.add('-end', target, target.volatiles['partiallytrapped'].sourceEffect, '[partiallytrapped]', '[silent]');
             let source_effect_str = source_effect_opt
-                .map(|id| id.to_string())
+                .map(|e| e.name.to_string())
                 .unwrap_or_else(|| "partially trapped".to_string());
 
             battle.add(
@@ -220,8 +220,10 @@ pub mod condition {
                 ],
             );
 
-            // delete target.volatiles['partiallytrapped'];
-            Pokemon::remove_volatile(battle, target, &ID::from("partiallytrapped"));
+            // delete target.volatiles['partiallytrapped'];  (no End event)
+            if let Some(p) = battle.pokemon_at_mut(target.0, target.1) {
+                p.volatiles.shift_remove(&ID::from("partiallytrapped"));
+            }
         }
 
         EventResult::Continue

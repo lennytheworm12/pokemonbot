@@ -127,7 +127,7 @@ pub fn hit_step_break_protect(
 
             //             if (this.battle.gen >= 6) delete target.volatiles['stall'];
             if battle.gen >= 6 {
-                Pokemon::remove_volatile(battle, target_pos, &ID::from("stall"));
+                Pokemon::delete_volatile(battle, target_pos, &ID::from("stall"));
             }
         }
     }

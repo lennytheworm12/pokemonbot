@@ -49,7 +49,7 @@ pub fn can_terastallize(
 
     // Check generation and other conditions
     // JS: (pokemon.baseSpecies.id === 'terapagos' && this.battle.ruleTable.has('terapagosterastallizationclause'))
-    let terapagos_clause = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map_or(false, |p| p.base_species.as_str() == "terapagos")
+    let terapagos_clause = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map_or(false, |p| crate::dex_data::to_id(p.base_species.as_str()) == "terapagos")
         && battle.rule_table.as_ref().map_or(false, |rt| rt.has("terapagosterastallizationclause"));
     if item_is_z_move || can_mega_evo || gen != 9 || terapagos_clause {
         return None;

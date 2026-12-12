@@ -130,6 +130,8 @@ pub struct Battle {
     pub last_successful_move_this_turn: Option<ID>,
     /// Set when useMoveInner returned null (JS) rather than false; read by use_move.
     pub use_move_inner_null: bool,
+    /// Set when the last Pokemon::set_status was blocked by a SetStatus handler returning null.
+    pub last_set_status_null: bool,
     /// Last move log line index (for attrLastMove)
     /// JavaScript: lastMoveLine: number
     pub last_move_line: i32,

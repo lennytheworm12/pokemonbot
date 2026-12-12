@@ -520,7 +520,17 @@ impl Pokemon {
 
         // JS: if (['Ogerpon', 'Terapagos'].includes(this.species.baseSpecies) && this.canTerastallize)
         // JS:     this.canTerastallize = false;
-        // Note: Missing Ogerpon/Terapagos canTerastallize blocking
+        {
+            let species_id = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map(|p| p.species_id.clone());
+            let base = species_id.and_then(|id| battle.dex.species().get_by_id(&id).map(|sp| crate::dex_data::to_id(sp.base_species.as_deref().unwrap_or(&sp.name))));
+            if matches!(base.as_deref(), Some("ogerpon") | Some("terapagos")) {
+                if let Some(p) = battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) {
+                    if p.can_terastallize.as_deref().map_or(false, |t| t != "false") {
+                        p.can_terastallize = Some("false".to_string());
+                    }
+                }
+            }
+        }
 
         // JS: return true;
         debug_elog!("[TRANSFORM_INTO] SUCCESS: pokemon={:?}, new species={:?}", pokemon_pos, battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map(|p| (&p.species_id, p.speed)));

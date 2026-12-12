@@ -292,6 +292,16 @@ pub fn on_end_with_data(
             }
         }
 
+        // if (data.source.hasAbility('infiltrator') && this.gen >= 6) data.moveData.infiltrates = true;
+        // if (data.source.hasAbility('normalize') && this.gen >= 6) data.moveData.type = 'Normal';
+        let (src_infiltrator, src_normalize) = battle.pokemon_at(src.0, src.1)
+            .map(|p| (p.has_ability(battle, &["infiltrator"]), p.has_ability(battle, &["normalize"])))
+            .unwrap_or((false, false));
+        if battle.gen >= 6 {
+            if src_infiltrator { active_move.infiltrates = true; }
+            if src_normalize { active_move.move_type = "Normal".to_string(); }
+        }
+
         // Call trySpreadMoveHit directly, not use_move
         let targets = vec![pokemon_pos];
 

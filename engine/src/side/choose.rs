@@ -312,7 +312,7 @@ impl Side {
         }
 
         let terastallize = event == "terastallize";
-        if terastallize && self.pokemon[poke_idx].can_terastallize.is_none() {
+        if terastallize && self.pokemon[poke_idx].can_terastallize.as_deref().map_or(true, |t| t == "false") {
             return self.choice_error(battle, &format!("Can't move: {} can't Terastallize.", name));
         }
         if terastallize && self.choice.terastallize {

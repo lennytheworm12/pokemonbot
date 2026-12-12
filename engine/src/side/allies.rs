@@ -15,7 +15,7 @@ impl Side {
         let mut allies = Vec::new();
         for idx in self.active.iter().flatten() {
             if let Some(pokemon) = self.pokemon.get(*idx) {
-                if include_fainted || !pokemon.is_fainted() {
+                if include_fainted || pokemon.hp > 0 { // JS: filter(ally => !!ally.hp)
                     allies.push(*idx);
                 }
             }

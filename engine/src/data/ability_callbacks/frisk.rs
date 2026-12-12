@@ -33,11 +33,12 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
 
     // for (const target of pokemon.foes())
     // Iterate through all active pokemon on the opposing side
+    // JS: for (const target of pokemon.foes())  (foes with HP; a foe fainting right now is excluded)
+    let _ = foe_side_index;
     let foe_positions: Vec<(usize, usize)> = battle
-        .get_all_active(false)
-        .into_iter()
-        .filter(|&pos| pos.0 == foe_side_index)
-        .collect();
+        .pokemon_at(pokemon_pos.0, pokemon_pos.1)
+        .map(|p| p.foes(battle, false))
+        .unwrap_or_default();
 
     for foe_pos in foe_positions {
         // if (target.item)

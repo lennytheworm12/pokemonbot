@@ -41,7 +41,7 @@ pub fn on_residual(
     if is_asleep {
         // delete target.volatiles['lockedmove'];
         let lockedmove_id = ID::from("lockedmove");
-        crate::pokemon::Pokemon::remove_volatile(battle, pokemon_pos, &lockedmove_id);
+        crate::pokemon::Pokemon::delete_volatile(battle, pokemon_pos, &lockedmove_id);
         return EventResult::Continue;
     }
 

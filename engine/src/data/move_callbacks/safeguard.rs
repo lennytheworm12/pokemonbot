@@ -106,7 +106,8 @@ pub mod condition {
 
         // if (effect.effectType === 'Move' && effect.infiltrates && !target.isAlly(source)) return;
         // Check if the effect is a move with infiltrates
-        let is_infiltrating_move = {
+        let is_move_effect = effect.map_or(false, |e| matches!(e.effect_type, crate::battle::EffectType::Move));
+        let is_infiltrating_move = is_move_effect && {
             if let Some(ref active_move) = battle.active_move {
                 if active_move.borrow().id == ID::from(effect_id) {
                     active_move.borrow().infiltrates
@@ -138,8 +139,10 @@ pub mod condition {
                 // Check if effect is Synchronize ability or a move without secondaries
                 if effect_id == "synchronize" {
                     true
-                } else if battle.dex.moves().get_by_id(&ID::from(effect_id)).is_some() {
-                    !battle.effect_has_secondaries(Some(&crate::battle::Effect::new(ID::from(effect_id), crate::battle::EffectType::Move)))
+                } else if effect.map_or(false, |e| matches!(e.effect_type, crate::battle::EffectType::Move)) {
+                    // JS: effect.effectType === 'Move' && !effect.secondaries (a move's condition,
+                    // e.g. Beak Blast or Toxic Spikes, is a Condition and shows nothing)
+                    !battle.effect_has_secondaries(effect)
                 } else {
                     false
                 }

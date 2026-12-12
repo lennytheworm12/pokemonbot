@@ -22,27 +22,19 @@ pub fn on_set_ability(battle: &mut Battle, target_pos: Option<(usize, usize)>, s
     // if (effect && effect.effectType === 'Ability' && effect.name !== 'Trace') {
     //     this.add('-ability', source, effect);
     // }
-    if let (Some(effect_type), Some(effect_id)) = (battle.current_effect_type(), battle.current_effect_id()) {
-        if effect_type == EffectType::Ability && effect_id.as_str() != "trace" {
-            if let Some(source_pos) = source_pos {
-                let source_str = if let Some(source) = battle.pokemon_at(source_pos.0, source_pos.1) {
-                    source.to_string()
-                } else {
-                    String::new()
-                };
-
-                if !source_str.is_empty() {
-                    let effect_name = effect_id.to_string();
-                    battle.add("-ability", &[
-                        Arg::String(source_str),
-                        Arg::String(effect_name),
-                    ]);
-                }
-            }
+    // JS: if (effect?.effectType === 'Ability' && effect.name !== 'Trace') this.add('-ability', source, effect);
+    // (effect is the SetAbility sourceEffect, e.g. Lingering Aroma, not the item itself)
+    if let Some(effect) = _effect {
+        if effect.effect_type == EffectType::Ability && &*effect.name != "Trace" {
+            let source_str = source_pos
+                .and_then(|p| battle.pokemon_at(p.0, p.1))
+                .map(|s| s.to_string())
+                .unwrap_or_default();
+            let effect_name = effect.name.to_string();
+            battle.add("-ability", &[Arg::String(source_str), Arg::String(effect_name)]);
         }
     }
 
-    // this.add('-block', target, 'item: Ability Shield');
     if let Some(target_pos) = target_pos {
         let target_str = if let Some(target) = battle.pokemon_at(target_pos.0, target_pos.1) {
             target.to_string()

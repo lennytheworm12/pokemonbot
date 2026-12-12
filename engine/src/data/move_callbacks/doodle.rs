@@ -59,6 +59,7 @@ pub fn on_hit(
         None => return EventResult::Continue,
     };
 
+    let target_cantsuppress = target_ability.flags.contains_key("cantsuppress");
     if !target_ability.flags.contains_key("failroleplay") {
         // for (const pokemon of source.alliesAndSelf()) {
         let allies_and_self = {
@@ -99,9 +100,14 @@ pub fn on_hit(
             // } else if (!success && oldAbility === null) {
             //     success = null;
             // }
+            // Rust set_ability returns "" for both JS false and null. It returns false when the
+            // holder has no HP or the new ability is cantsuppress (ally's own was checked above).
+            let returned_false = old_ability.is_empty()
+                && (target_cantsuppress
+                    || battle.pokemon_at(ally_pos.0, ally_pos.1).map_or(true, |p| p.hp == 0));
             if !old_ability.is_empty() {
                 success = Some(true);
-            } else if success == Some(false) {
+            } else if success == Some(false) && !returned_false {
                 // oldAbility === null case
                 success = None;
             }

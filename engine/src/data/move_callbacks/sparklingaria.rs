@@ -71,7 +71,7 @@ pub fn on_after_move(
         // for (const pokemon of this.getAllActive()) delete pokemon.volatiles['sparklingaria'];
         let all_active = battle.get_all_active(false);
         for pokemon_pos in all_active {
-            Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("sparklingaria"));
+            Pokemon::delete_volatile(battle, pokemon_pos, &ID::from("sparklingaria"));
         }
 
         // return;

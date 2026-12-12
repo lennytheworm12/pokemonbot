@@ -113,7 +113,7 @@ pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
     }
 
     // delete pokemon.volatiles['zenmode'];
-    Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("zenmode"));
+    Pokemon::delete_volatile(battle, pokemon_pos, &ID::from("zenmode"));
 
     // if (pokemon.species.baseSpecies === 'Darmanitan' && pokemon.species.battleOnly)
     if base_species.as_deref() == Some("Darmanitan") {

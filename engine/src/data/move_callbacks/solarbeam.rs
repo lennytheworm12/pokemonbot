@@ -115,12 +115,9 @@ pub fn on_try_move(
                 defender_pokemon.to_string()
             };
 
-            battle.add(
-                "-anim",
-                &[attacker_arg.into(), move_name.into(), defender_arg.into()],
-            );
+            battle.add_move(&["-anim", &attacker_arg, &move_name, &defender_arg]);
         } else {
-            battle.add("-anim", &[attacker_arg.into(), move_name.into()]);
+            battle.add_move(&["-anim", &attacker_arg, &move_name]);
         }
 
         // return;

@@ -69,7 +69,8 @@ pub fn on_try(
     };
 
     if !is_berry {
-        return EventResult::NotFail;
+        // JS returns isBerry, which is false (not undefined) for no item
+        return EventResult::Boolean(false);
     }
 
     EventResult::Continue

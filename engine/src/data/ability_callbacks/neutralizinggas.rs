@@ -123,7 +123,7 @@ pub fn on_switch_in(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventRe
 
         if has_slowstart {
             // delete target.volatiles['slowstart'];
-            Pokemon::remove_volatile(battle, target_pos, &ID::from("slowstart"));
+            Pokemon::delete_volatile(battle, target_pos, &ID::from("slowstart"));
 
             // this.add('-end', target, 'Slow Start', '[silent]');
             let target_slot = {

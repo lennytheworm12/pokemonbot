@@ -117,7 +117,7 @@ pub mod condition {
             if !is_active || hp <= 0 || active_turns == 0 {
                 // delete pokemon.volatiles['octolock'];
                 {
-                    Pokemon::remove_volatile(battle, pokemon, &ID::from("octolock"));
+                    Pokemon::delete_volatile(battle, pokemon, &ID::from("octolock"));
                 }
 
                 // this.add('-end', pokemon, 'Octolock', '[partiallytrapped]', '[silent]');

@@ -330,7 +330,7 @@ pub mod condition {
         _target_pos: Option<(usize, usize)>,
         active_move: Option<&crate::battle_actions::ActiveMove>,
     ) -> EventResult {
-        let move_id = active_move.map(|m| m.id.to_string()).unwrap_or_default();
+        let move_id = active_move.map(|m| m.name.to_string()).unwrap_or_default();
         let pokemon = pokemon_pos;
 
         // if (move.flags['gravity'] && !move.isZ) {
@@ -400,7 +400,7 @@ pub mod condition {
         let move_id = battle
             .active_move
             .as_ref()
-            .map(|m| m.borrow().id.to_string())
+            .map(|m| m.borrow().name.to_string())
             .unwrap_or_default();
 
         if has_gravity_flag && !is_z_move {

@@ -36,7 +36,9 @@ pub mod condition {
         // if (effect.effectType === 'Move' && effect.infiltrates && !target.isAlly(source)) return;
         if let (Some(source), Some(target)) = (source_pos, target_pos) {
             // Check if the effect is a Move with infiltrates property
-            let has_infiltrates = battle.active_move.as_ref()
+            // JS: effect.effectType === 'Move' && (effect as ActiveMove).infiltrates
+            let has_infiltrates = _effect.map_or(false, |e| matches!(e.effect_type, crate::battle::EffectType::Move))
+                && battle.active_move.as_ref()
                 .map(|m| m.borrow().infiltrates)
                 .unwrap_or(false);
 
@@ -83,9 +85,8 @@ pub mod condition {
             //     this.add('-activate', target, 'move: Mist');
             // }
             if show_msg {
-                let has_secondaries = battle.active_move.as_ref()
-                    .map(|m| !m.borrow().secondaries.is_empty())
-                    .unwrap_or(false);
+                // JS: !(effect as ActiveMove).secondaries
+                let has_secondaries = battle.effect_has_secondaries(_effect);
 
                 if !has_secondaries {
                     let target_arg = {

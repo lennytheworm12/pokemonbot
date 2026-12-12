@@ -84,3 +84,19 @@ def test_bad_choice_is_reported():
     b.take_updates()
     assert b.choose("p1", "move 9") is False
     assert b.take_updates()["errors"]
+
+
+def test_regression_cases():
+    """Battles that once diverged from Showdown (engine/diff/regression/cases.jsonl), rebuilt with @pkmn/sim."""
+    cases = DIFF / "regression" / "cases.jsonl"
+    if not shutil.which("node") or not (DIFF / "node_modules").exists():
+        pytest.skip("node or engine/diff/node_modules missing (run npm ci in engine/diff)")
+    out = subprocess.run(["node", str(DIFF / "regen.mjs"), str(cases)], check=True, capture_output=True, text=True).stdout
+    recs = [json.loads(l) for l in out.splitlines() if l.strip()]
+    assert len(recs) >= 27
+    for rec in recs:
+        b, reqs = _replay(rec)
+        js_log = [l for l in rec["log"] if not l.startswith("|t:|")]
+        rs_log = [l for l in b.log if not l.startswith("|t:|")]
+        assert rs_log == js_log, f"regression {rec['id']} ({rec.get('note')}): log differs"
+        assert reqs == [tuple(x) for x in rec["requests"]], f"regression {rec['id']} ({rec.get('note')}): requests differ"

@@ -219,7 +219,7 @@ pub mod condition {
 
             if duration_is_2 {
                 // delete source.volatiles['lockedmove'];
-                Pokemon::remove_volatile(battle, source, &ID::from("lockedmove"));
+                Pokemon::delete_volatile(battle, source, &ID::from("lockedmove"));
             }
         }
 

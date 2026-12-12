@@ -166,16 +166,18 @@ pub mod condition {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                let move_effect = battle.make_move_effect(&ID::from("toxicspikes"));
-                Pokemon::try_set_status(battle, pokemon_pos, ID::from("tox"), foe_source, Some(&move_effect));
+                // JS passes no sourceEffect: setStatus uses this.battle.effect (the side condition)
+                let cur_effect = battle.effect.clone();
+                Pokemon::try_set_status(battle, pokemon_pos, ID::from("tox"), foe_source, cur_effect.as_ref());
             } else {
                 // pokemon.trySetStatus('psn', pokemon.side.foe.active[0]);
                 let _pokemon_mut = match battle.pokemon_at_mut(pokemon.0, pokemon.1) {
                     Some(p) => p,
                     None => return EventResult::Continue,
                 };
-                let move_effect = battle.make_move_effect(&ID::from("toxicspikes"));
-                Pokemon::try_set_status(battle, pokemon_pos, ID::from("psn"), foe_source, Some(&move_effect));
+                // JS passes no sourceEffect: setStatus uses this.battle.effect (the side condition)
+                let cur_effect = battle.effect.clone();
+                Pokemon::try_set_status(battle, pokemon_pos, ID::from("psn"), foe_source, cur_effect.as_ref());
             }
         }
 

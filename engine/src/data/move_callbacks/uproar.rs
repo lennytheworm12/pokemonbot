@@ -169,7 +169,7 @@ pub mod condition {
 
         if last_move_is_struggle {
             // delete target.volatiles['uproar'];
-            Pokemon::remove_volatile(battle, target, &ID::from("uproar"));
+            Pokemon::delete_volatile(battle, target, &ID::from("uproar"));
         }
 
         // this.add('-start', target, 'Uproar', '[upkeep]');

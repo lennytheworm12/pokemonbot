@@ -84,6 +84,7 @@ impl Pokemon {
         source_effect: Option<&Effect>,
         _ignore_immunities: bool,
     ) -> bool {
+        battle.last_set_status_null = false;
         // Phase 1: Extract HP and previous status info
         let (hp, prev_status, prev_status_state) = {
             let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
@@ -224,6 +225,8 @@ impl Pokemon {
                 EventResult::Number(0) | EventResult::Boolean(false) | EventResult::Null
             );
             if is_blocked {
+                // JS returns the event result itself (null vs false); callers like Rest need it
+                battle.last_set_status_null = matches!(set_status_result, EventResult::Null);
                 return false;
             }
         }

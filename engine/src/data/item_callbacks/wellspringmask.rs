@@ -45,7 +45,9 @@ pub fn on_take_item(battle: &mut Battle, _item_pos: Option<(usize, usize)>, poke
     // is the name of the base species (or the species name itself if it's the base form).
 
     // Get source position - in the TakeItem callback, source is the Pokemon holding the item
-    let source = source_pos.unwrap_or(pokemon_pos);
+    // JS onTakeItem(item, source): that second parameter is the holder (item callbacks get (item, pokemon, source))
+    let _ = source_pos;
+    let source = pokemon_pos;
 
     let base_species_is_ogerpon = {
         let source_pokemon = match battle.pokemon_at(source.0, source.1) {

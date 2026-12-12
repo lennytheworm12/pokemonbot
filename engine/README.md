@@ -16,6 +16,11 @@ inputs, the full log and every request. `examples/replay_corpus.rs` replays them
 | rand (0-999) | gen9randombattle | 1000/1000 |
 | chaos (0-999) | random sets from all Gen 9 legal data | 1000/1000 |
 | ou2 / rand2 / chaos2 (1000-1999, held out) | same | 3000/3000 |
+| chaos 90000-92999, 95000-96999 (fresh) | chaos | 5000/5000 |
+| `diff/regression/cases.jsonl` | every battle that ever diverged (27) | 27/27 |
+
+Regression cases are stored slim (teams, seed, inputs) and rebuilt with `node diff/regen.mjs
+diff/regression/cases.jsonl > /tmp/regress.jsonl`; the Python tests run them too.
 
 ```
 cd engine/diff && npm ci

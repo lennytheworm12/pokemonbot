@@ -210,7 +210,7 @@ pub mod condition {
 
         if is_gengar_mega {
             // delete pokemon.volatiles['telekinesis'];
-            Pokemon::remove_volatile(battle, pokemon, &ID::from("telekinesis"));
+            Pokemon::delete_volatile(battle, pokemon, &ID::from("telekinesis"));
 
             // this.add('-end', pokemon, 'Telekinesis', '[silent]');
             battle.add(

@@ -28,3 +28,6 @@ engine/target/
 engine/python/target/
 engine/diff/node_modules/
 engine/diff/out/
+
+# macOS Finder metadata
+.DS_Store

@@ -131,7 +131,7 @@ impl Pokemon {
         if locked_move.is_none() {
             let (cme, cmx, cmy, cub, ctera, dyn_vol) = {
                 let p = &battle.sides[side_idx].pokemon[poke_idx];
-                (p.can_mega_evo.clone(), p.can_mega_evo_x.clone(), p.can_mega_evo_y.clone(), p.can_ultra_burst.clone(), p.can_terastallize.clone(), p.has_volatile(&ID::from("dynamax")))
+                (p.can_mega_evo.clone(), p.can_mega_evo_x.clone(), p.can_mega_evo_y.clone(), p.can_ultra_burst.clone(), p.can_terastallize.clone().filter(|t| t != "false"), p.has_volatile(&ID::from("dynamax")))
             };
             if cme.is_some() { data["canMegaEvo"] = serde_json::json!(true); }
             if cmx.is_some() { data["canMegaEvoX"] = serde_json::json!(true); }

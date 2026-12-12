@@ -91,3 +91,13 @@ impl Pokemon {
         true
     }
 }
+
+impl Pokemon {
+    /// JS `delete pokemon.volatiles[id]`: drops the volatile without running its End handler
+    /// (unlike removeVolatile). Returns whether it was present.
+    pub fn delete_volatile(battle: &mut Battle, pokemon_pos: (usize, usize), id: &ID) -> bool {
+        battle
+            .pokemon_at_mut(pokemon_pos.0, pokemon_pos.1)
+            .map_or(false, |p| p.volatiles.shift_remove(id).is_some())
+    }
+}

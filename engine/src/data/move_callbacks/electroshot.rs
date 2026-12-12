@@ -113,14 +113,7 @@ pub fn on_try_move(
                 attacker_pokemon.to_string()
             };
 
-            battle.add(
-                "-anim",
-                &[
-                    attacker_ident2.as_str().into(),
-                    move_name.into(),
-                    defender_ident.as_str().into(),
-                ],
-            );
+            battle.add_move(&["-anim", &attacker_ident2.as_str(), &move_name, &defender_ident.as_str()]);
         } else {
             // Need to recreate attacker_ident since it was moved
             let attacker_ident2 = {
@@ -131,10 +124,7 @@ pub fn on_try_move(
                 attacker_pokemon.to_string()
             };
 
-            battle.add(
-                "-anim",
-                &[attacker_ident2.as_str().into(), move_name.into()],
-            );
+            battle.add_move(&["-anim", &attacker_ident2.as_str(), &move_name]);
         }
 
         // return;
