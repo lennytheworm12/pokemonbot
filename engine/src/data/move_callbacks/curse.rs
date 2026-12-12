@@ -9,8 +9,9 @@ use crate::event::EventResult;
 
 /// onModifyMove(move, source, target) {
 ///     if (!source.hasType('Ghost')) {
-///         move.target = move.nonGhostTarget!;
-///     } else if (source.isAlly(target)) {
+///         move.target = 'self';
+///     }
+///     else if (!target || source.isAlly(target)) {
 ///         move.target = 'randomNormal';
 ///     }
 /// }
@@ -41,6 +42,11 @@ pub fn on_modify_move(
         if let Some(ref mut active_move) = battle.active_move {
             // The nonGhostTarget for Curse is "self" (targets the user, not an opponent)
             active_move.borrow_mut().target = "self".to_string();
+        }
+    } else if target_pos.is_none() {
+        // else if (!target || source.isAlly(target)) move.target = 'randomNormal';
+        if let Some(ref mut active_move) = battle.active_move {
+            active_move.borrow_mut().target = "randomNormal".to_string();
         }
     } else if let Some(target) = target_pos {
         // else if (source.isAlly(target)) {

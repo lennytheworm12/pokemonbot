@@ -240,6 +240,9 @@ pub struct MoveData {
     /// JavaScript: hasSheerForce?: boolean
     #[serde(rename = "hasSheerForce", default)]
     pub has_sheer_force: bool,
+    /// JavaScript: hasSheerForceBoost?: boolean (Electro Shot, Order Up)
+    #[serde(rename = "hasSheerForceBoost", default)]
+    pub has_sheer_force_boost: bool,
     /// Override offensive stat (use SpA for physical move, etc.)
     /// JavaScript: overrideOffensiveStat?: StatID
     #[serde(rename = "overrideOffensiveStat", default)]

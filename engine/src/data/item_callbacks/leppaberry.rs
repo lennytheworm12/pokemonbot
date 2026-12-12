@@ -45,9 +45,10 @@ pub fn on_update(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResul
 /// onEat(pokemon) {
 ///     const moveSlot = pokemon.moveSlots.find(move => move.pp === 0) ||
 ///         pokemon.moveSlots.find(move => move.pp < move.maxpp);
-///     if (!moveSlot) return;
-///     moveSlot.pp += 10;
-///     if (moveSlot.pp > moveSlot.maxpp) moveSlot.pp = moveSlot.maxpp;
+///     if (!moveSlot)
+///         return;
+///     const addedPP = pokemon.hasAbility('ripen') ? 20 : 10;
+///     moveSlot.pp = Math.min(moveSlot.pp + addedPP, moveSlot.maxpp);
 ///     this.add('-activate', pokemon, 'item: Leppa Berry', moveSlot.move, '[consumed]');
 /// }
 pub fn on_eat(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
@@ -83,13 +84,15 @@ pub fn on_eat(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
     // moveSlot.pp += 10;
     // if (moveSlot.pp > moveSlot.maxpp) moveSlot.pp = moveSlot.maxpp;
     {
+        // const addedPP = pokemon.hasAbility('ripen') ? 20 : 10;
+        let added_pp = if battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map_or(false, |p| p.has_ability(battle, &["ripen"])) { 20 } else { 10 };
         let pokemon_mut = match battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) {
             Some(p) => p,
             None => return EventResult::Continue,
         };
 
         let move_slot = &mut pokemon_mut.move_slots[move_slot_index];
-        let new_pp = move_slot.pp.saturating_add(10).min(move_slot.maxpp);
+        let new_pp = move_slot.pp.saturating_add(added_pp).min(move_slot.maxpp);
         let move_id = move_slot.id.clone();
         move_slot.pp = new_pp;
 

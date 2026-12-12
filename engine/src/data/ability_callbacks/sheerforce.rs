@@ -8,11 +8,12 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onModifyMove(move, pokemon) {
-///     if (move.secondaries) {
+///     if (move.secondaries && !move.hasSheerForceBoost) {
 ///         delete move.secondaries;
 ///         // Technically not a secondary effect, but it is negated
 ///         delete move.self;
-///         if (move.id === 'clangoroussoulblaze') delete move.selfBoost;
+///         if (move.id === 'clangoroussoulblaze')
+///             delete move.selfBoost;
 ///         // Actual negation of `AfterMoveSecondary` effects implemented in scripts.js
 ///         move.hasSheerForce = true;
 ///     }
@@ -22,7 +23,7 @@ pub fn on_modify_move(_battle: &mut Battle, active_move: Option<&mut crate::batt
     if let Some(active_move) = active_move {
         let move_id = active_move.id.as_str();
         // Check if secondaries exist (not empty)
-        if !active_move.secondaries.is_empty() {
+        if !active_move.secondaries.is_empty() && !active_move.has_sheer_force_boost {
             // delete move.secondaries;
             active_move.secondaries.clear();
 
@@ -45,12 +46,13 @@ pub fn on_modify_move(_battle: &mut Battle, active_move: Option<&mut crate::batt
 }
 
 /// onBasePower(basePower, pokemon, target, move) {
-///     if (move.hasSheerForce) return this.chainModify([5325, 4096]);
+///     if (move.hasSheerForce || move.hasSheerForceBoost)
+///         return this.chainModify([5325, 4096]);
 /// }
 pub fn on_base_power(battle: &mut Battle, _base_power: i32, _attacker_pos: (usize, usize), _defender_pos: (usize, usize), active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult {
     // if (move.hasSheerForce) return this.chainModify([5325, 4096]);
     let has_sheer_force = if let Some(active_move) = active_move {
-        active_move.has_sheer_force
+        active_move.has_sheer_force || active_move.has_sheer_force_boost
     } else {
         return EventResult::Continue;
     };

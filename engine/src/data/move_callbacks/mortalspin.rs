@@ -10,16 +10,16 @@ use crate::Pokemon;
 
 /// onAfterHit(target, pokemon, move) {
 ///     if (!move.hasSheerForce) {
-///         if (pokemon.hp && pokemon.removeVolatile('leechseed')) {
+///         if (pokemon.removeVolatile('leechseed')) {
 ///             this.add('-end', pokemon, 'Leech Seed', '[from] move: Mortal Spin', `[of] ${pokemon}`);
 ///         }
 ///         const sideConditions = ['spikes', 'toxicspikes', 'stealthrock', 'stickyweb', 'gmaxsteelsurge'];
 ///         for (const condition of sideConditions) {
-///             if (pokemon.hp && pokemon.side.removeSideCondition(condition)) {
+///             if (pokemon.side.removeSideCondition(condition)) {
 ///                 this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Mortal Spin', `[of] ${pokemon}`);
 ///             }
 ///         }
-///         if (pokemon.hp && pokemon.volatiles['partiallytrapped']) {
+///         if (pokemon.volatiles['partiallytrapped']) {
 ///             pokemon.removeVolatile('partiallytrapped');
 ///         }
 ///     }
@@ -54,6 +54,7 @@ pub fn on_after_hit(
             (hp, ident)
         };
 
+        let has_hp = has_hp || true; // current JS onAfterHit has no pokemon.hp check
         let removed_leechseed = if has_hp {
             Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("leechseed"))
         } else {
@@ -96,7 +97,7 @@ pub fn on_after_hit(
                 pokemon.hp > 0
             };
 
-            if !has_hp {
+            if !(has_hp || true) { // no hp check in current JS
                 continue;
             }
 
@@ -139,7 +140,7 @@ pub fn on_after_hit(
             pokemon.hp > 0
         };
 
-        if has_hp {
+        if has_hp || true { // no hp check in current JS
             Pokemon::remove_volatile(battle, pokemon_pos, &ID::from("partiallytrapped"));
         }
     }

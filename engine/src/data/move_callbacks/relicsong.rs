@@ -62,9 +62,9 @@ pub fn on_hit(
     EventResult::Continue
 }
 
-/// onAfterMoveSecondarySelf(pokemon, target, move) {
-///     if (move.willChangeForme) {
-///         const meloettaForme = pokemon.species_id.id === 'meloettapirouette' ? '' : '-Pirouette';
+/// onAfterMoveSecondarySelf(pokemon) {
+///     if (pokemon.baseSpecies.baseSpecies === 'Meloetta' && !pokemon.transformed) {
+///         const meloettaForme = pokemon.species.id === 'meloettapirouette' ? '' : '-Pirouette';
 ///         pokemon.formeChange('Meloetta' + meloettaForme, this.effect, false, '0', '[msg]');
 ///     }
 /// }
@@ -84,8 +84,18 @@ pub fn on_after_move_secondary_self(
         None => return EventResult::Continue,
     };
 
-    // if (move.willChangeForme) {
-    if !active_move_ref.will_change_forme {
+    // if (pokemon.baseSpecies.baseSpecies === 'Meloetta' && !pokemon.transformed) {
+    let _ = active_move_ref.will_change_forme;
+    let is_meloetta = match battle.pokemon_at(pokemon.0, pokemon.1) {
+        Some(p) => {
+            let bs = battle.dex.species().get(p.base_species.as_str())
+                .map(|sd| sd.base_species.clone().unwrap_or_else(|| sd.name.clone()))
+                .unwrap_or_default();
+            bs == "Meloetta" && !p.transformed
+        }
+        None => false,
+    };
+    if !is_meloetta {
         return EventResult::Continue;
     }
 

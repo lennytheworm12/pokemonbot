@@ -9,9 +9,7 @@ use crate::event::EventResult;
 use crate::Pokemon;
 
 /// onHit(target, pokemon) {
-///     if (!pokemon.transformInto(target)) {
-///         return false;
-///     }
+///     return pokemon.transformInto(target);
 /// }
 pub fn on_hit(
     battle: &mut Battle,

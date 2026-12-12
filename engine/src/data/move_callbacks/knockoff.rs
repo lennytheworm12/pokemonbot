@@ -64,11 +64,9 @@ pub fn on_base_power(
 }
 
 /// onAfterHit(target, source) {
-///     if (source.hp) {
-///         const item = target.takeItem();
-///         if (item) {
-///             this.add('-enditem', target, item.name, '[from] move: Knock Off', `[of] ${source}`);
-///         }
+///     const item = target.takeItem();
+///     if (item) {
+///         this.add('-enditem', target, item.name, '[from] move: Knock Off', `[of] ${source}`);
 ///     }
 /// }
 pub fn on_after_hit(
@@ -90,7 +88,7 @@ pub fn on_after_hit(
         source_pokemon.hp > 0
     };
 
-    if !source_has_hp {
+    if !source_has_hp && false { // current JS onAfterHit has no source.hp check
         return EventResult::Continue;
     }
 

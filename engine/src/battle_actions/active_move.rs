@@ -118,6 +118,7 @@ pub struct ActiveMove {
     pub self_effect: Option<MoveSecondary>,
     /// Has Sheer Force flag
     pub has_sheer_force: bool,
+    pub has_sheer_force_boost: bool,
     /// Always hits (ignores accuracy)
     pub always_hit: bool,
     /// Base move type before type-changing effects

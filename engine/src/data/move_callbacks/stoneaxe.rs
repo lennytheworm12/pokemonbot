@@ -8,7 +8,7 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onAfterHit(target, source, move) {
-///     if (!move.hasSheerForce && source.hp) {
+///     if (!move.hasSheerForce) {
 ///         for (const side of source.side.foeSidesWithConditions()) {
 ///             side.addSideCondition('stealthrock');
 ///         }
@@ -41,7 +41,7 @@ pub fn on_after_hit(
         (source_pokemon.side_index, source_pokemon.hp)
     };
 
-    if source_hp == 0 {
+    if source_hp < 0 { // current JS onAfterHit has no source.hp check
         return EventResult::Continue;
     }
 

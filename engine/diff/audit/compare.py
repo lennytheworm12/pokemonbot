@@ -13,6 +13,10 @@ def norm(s):
     s=re.sub(r'\(\s*(\w+)\s*:\s*[A-Z][\w<>\[\]| ]*\)',r'(\1)',s)
     s=re.sub(r'(\w+)\s*:\s*(Pokemon|Side|Field|Battle|ActiveMove|Move|Effect|Condition|Item|Ability|Species|string|number|boolean|any|ID|SparseBoostsTable|BoostsTable|PokemonSlot)(\[\])?(?=[,)=])',r'\1',s)
     s=re.sub(r'\s+','',s)
+    s=re.sub(r'\(\(this\.effect\)\.(\w+)as\(\w*\)=>void\)',r'this.effect.\1',s)
+    s=re.sub(r':(BoostID|SparseBoostsTable|StatIDExceptHP|ID|string|number)(\[\])?(?=[=)\]])',r'',s)
+    s=re.sub(r'(\w+(?:\.\w+)*)&&\1\.',r'\1?.',s)
+    s=re.sub(r'\((\w+)\)=>',r'\1=>',s)
     s=s.replace(';','').replace(',}','}').replace(',)',')').replace(',]',']')
     s=s.replace('"',"'")
     return s

@@ -10,16 +10,16 @@ use crate::Pokemon;
 
 /// onAfterHit(target, pokemon, move) {
 ///     if (!move.hasSheerForce) {
-///         if (pokemon.hp && pokemon.removeVolatile('leechseed')) {
+///         if (pokemon.removeVolatile('leechseed')) {
 ///             this.add('-end', pokemon, 'Leech Seed', '[from] move: Rapid Spin', `[of] ${pokemon}`);
 ///         }
 ///         const sideConditions = ['spikes', 'toxicspikes', 'stealthrock', 'stickyweb', 'gmaxsteelsurge'];
 ///         for (const condition of sideConditions) {
-///             if (pokemon.hp && pokemon.side.removeSideCondition(condition)) {
+///             if (pokemon.side.removeSideCondition(condition)) {
 ///                 this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Rapid Spin', `[of] ${pokemon}`);
 ///             }
 ///         }
-///         if (pokemon.hp && pokemon.volatiles['partiallytrapped']) {
+///         if (pokemon.volatiles['partiallytrapped']) {
 ///             pokemon.removeVolatile('partiallytrapped');
 ///         }
 ///     }
@@ -52,7 +52,7 @@ pub fn on_after_hit(
         (pokemon_ref.hp, pokemon_ref.to_string(), pokemon_ref.side_index)
     };
 
-    if pokemon_hp > 0 {
+    if pokemon_hp >= 0 { // current JS onAfterHit has no pokemon.hp check
         let has_leechseed = {
             let pokemon_ref = match battle.pokemon_at(pokemon.0, pokemon.1) {
                 Some(p) => p,
@@ -101,7 +101,7 @@ pub fn on_after_hit(
             pokemon_ref.hp
         };
 
-        if pokemon_hp > 0 {
+        if pokemon_hp >= 0 { // current JS onAfterHit has no pokemon.hp check
             let removed = battle.sides[pokemon_side].remove_side_condition(&ID::from(*condition_id));
 
             if removed {
@@ -141,7 +141,7 @@ pub fn on_after_hit(
         pokemon_ref.hp
     };
 
-    if pokemon_hp > 0 {
+    if pokemon_hp >= 0 { // current JS onAfterHit has no pokemon.hp check
         let has_partiallytrapped = {
             let pokemon_ref = match battle.pokemon_at(pokemon.0, pokemon.1) {
                 Some(p) => p,

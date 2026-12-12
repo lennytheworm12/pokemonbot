@@ -94,6 +94,7 @@ impl Dex {
             },
             self_effect: move_data.self_effect.clone(),
             has_sheer_force: move_data.has_sheer_force,
+            has_sheer_force_boost: move_data.has_sheer_force_boost,
             // JavaScript: alwaysHit?: boolean; // currently unused (dex-moves.ts:216)
             // IMPORTANT: `accuracy: true` is DIFFERENT from `alwaysHit: true`:
             //   - accuracy: true -> The move has 100% accuracy, but Accuracy event still runs

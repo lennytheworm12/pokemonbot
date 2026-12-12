@@ -9,7 +9,7 @@ use crate::dex_data::ID;
 use crate::event::EventResult;
 
 /// onAfterHit(target, source, move) {
-///     if (!move.hasSheerForce && source.hp) {
+///     if (!move.hasSheerForce) {
 ///         for (const side of source.side.foeSidesWithConditions()) {
 ///             side.addSideCondition('spikes');
 ///         }
@@ -36,7 +36,7 @@ pub fn on_after_hit(
         source.hp
     };
 
-    if !has_sheer_force && source_hp > 0 {
+    if !has_sheer_force && source_hp >= 0 { // current JS onAfterHit has no source.hp check
         // for (const side of source.side.foeSidesWithConditions()) {
         //     side.addSideCondition('spikes');
         // }
