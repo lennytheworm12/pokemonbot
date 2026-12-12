@@ -109,3 +109,56 @@ def test_unknown_op_is_reported():
         with pytest.raises(SimError) as e:
             w.request({"op": "nope"})
         assert e.value.kind == "bad_op"
+
+
+class _Recorder:
+    """Wraps an agent and keeps every observation and features dict it was shown."""
+
+    def __init__(self, inner):
+        self.inner = inner
+        self.needs_features = True
+        self.needs_belief = True
+        self.needs_protocol = False
+        self.seen = {}
+
+    def act_many(self, items):
+        for d, _ in items:
+            self.seen.setdefault((d.battle[1], d.side), []).append((d.obs, d.features))
+        return self.inner.act_many(items)
+
+    def end_battle(self, battle):
+        pass
+
+    def protocol_end(self, battle, side, lines):
+        pass
+
+
+def test_belief_dedup_gives_identical_observations_and_encodings(pool, packed):
+    # The worker sends unchanged belief entries as {"same": ident}; the runner must rebuild the
+    # exact observation, and the encoder (whose belief rows are cached by entry) must not change.
+    import json
+
+    import numpy as np
+
+    from pokebot.belief import BeliefFeatures
+    from pokebot.encoding.encoder import StateEncoder
+
+    runs = {}
+    for dedup in (False, True):
+        rec = _Recorder(AGENTS["heuristic"]())
+        play_battles(specs(packed, 6, seed=3, p1="r", p2="r"), {"r": rec}, pool, per_worker=3, dedup_belief=dedup)
+        runs[dedup] = rec.seen
+    assert runs[False].keys() == runs[True].keys()
+    enc_plain, enc_cached = StateEncoder(belief=BeliefFeatures()), StateEncoder(belief=BeliefFeatures())
+    n = 0
+    for key in runs[False]:
+        a, b = runs[False][key], runs[True][key]
+        assert len(a) == len(b)
+        for (oa, fa), (ob, fb) in zip(a, b):
+            assert json.dumps(oa) == json.dumps(ob) and json.dumps(fa) == json.dumps(fb)
+            ea = enc_plain.encode(json.loads(json.dumps(oa)), fa).as_dict()  # fresh dicts: no cache hits
+            eb = enc_cached.encode(ob, fb).as_dict()
+            for k in ea:
+                assert ea[k].dtype == eb[k].dtype and ea[k].tobytes() == eb[k].tobytes(), k
+            n += 1
+    assert n > 100

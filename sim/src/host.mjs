@@ -72,8 +72,13 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, belief, keepLog, protocol}) {
+  constructor({id, format, seed, p1, p2, features, belief, keepLog, protocol, dedupBelief}) {
     this.id = id;
+    // With dedupBelief, a belief entry that is unchanged since this side's last decision is sent
+    // as {"same": ident}; the caller substitutes what it received last time (runner.py does).
+    // Most entries are unchanged on most turns, and they were most of the reply.
+    this.dedupBelief = !!dedupBelief;
+    this.sentBelief = {p1: new Map(), p2: new Map()};
     // Sides that get the raw protocol (what a Showdown client would receive), for external bots
     // such as Foul Play that read the protocol themselves: true, or {p1, p2}.
     this.protocol = {};
@@ -153,7 +158,18 @@ class HostedBattle {
       if (!req || req.wait || this.sim.getSide(side).isChoiceDone()) continue;
       const decision = {side, obs: buildObservation(this.views[side], side, req)};
       const tracker = this.beliefs[side];
-      if (tracker) decision.obs.belief = tracker.summary(this.views[side]);
+      if (tracker) {
+        let summary = tracker.summary(this.views[side]);
+        if (this.dedupBelief) {
+          const sent = this.sentBelief[side];
+          summary = summary.map(e => {
+            if (sent.get(e.ident) === e) return {same: e.ident};
+            sent.set(e.ident, e);
+            return e;
+          });
+        }
+        decision.obs.belief = summary;
+      }
       if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side], tracker);
       if (this.protocol[side]) decision.protocol = this.drainProtocol(side, true);
       out.push(decision);
