@@ -25,6 +25,7 @@ mod battle_actions;
 mod new;
 mod get_boost_modifier;
 mod calc_recoil_damage;
+mod apply_recoil_damage;
 mod combine_results;
 mod target_type_choices;
 mod can_mega_evo;
@@ -118,6 +119,7 @@ pub use hit_step_try_immunity::hit_step_try_immunity;
 pub use hit_step_type_immunity::hit_step_type_immunity;
 pub use try_primary_hit_event::try_primary_hit_event;
 pub use self_drops::self_drops;
+pub use apply_recoil_damage::apply_recoil_damage;
 pub use secondaries::secondaries;
 pub use hit_step_move_hit_loop::hit_step_move_hit_loop;
 

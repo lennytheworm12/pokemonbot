@@ -312,6 +312,8 @@ impl Battle {
     //
     pub fn run_action(&mut self, action: &crate::battle_queue::Action) {
         use crate::battle_queue::{Action, FieldActionType, PokemonActionType};
+        let mut run_switch_ee: Option<((usize, usize), i32)> = None;
+        self.residual_pokemon.clear();
         static QTRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
         if *QTRACE.get_or_init(|| crate::qtrace()) {
             let q: Vec<String> = self.queue.list.iter().map(|a| format!("{:?}:{:?}:o{}:p{}:s{}", a.side_index(), a.pokemon_index(), a.order(), a.priority(), a.speed())).collect();
@@ -708,7 +710,7 @@ impl Battle {
                             for &opt_idx in &side.active {
                                 if let Some(poke_idx) = opt_idx {
                                     if let Some(pokemon) = side.pokemon.get(poke_idx) {
-                                        if pokemon.hp > 0 {
+                                        if !pokemon.fainted {
                                             self.residual_pokemon.push((side_idx, poke_idx, pokemon.hp));
                                         }
                                     }
@@ -985,32 +987,8 @@ impl Battle {
                         // JS: this.actions.runSwitch(action.pokemon);
                         crate::battle_actions::run_switch(self, poke_action.side_index, poke_action.pokemon_index);
 
-                        // JS: if (action.choice === 'runSwitch') {
-                        //         const pokemon = action.pokemon;
-                        //         if (pokemon.hp && pokemon.hp <= pokemon.maxhp / 2 && pokemonOriginalHP! > pokemon.maxhp / 2) {
-                        //             this.runEvent('EmergencyExit', pokemon);
-                        //         }
-                        //     }
-                        // Check if original action.pokemon dropped below 50% HP from entry hazards
-                        let (current_hp, max_hp) = {
-                            if let Some(pokemon) = self.pokemon_at(poke_action.side_index, poke_action.pokemon_index) {
-                                (pokemon.hp, pokemon.maxhp)
-                            } else {
-                                (0, 0)
-                            }
-                        };
-
-                        if current_hp > 0 && current_hp <= max_hp / 2 && pokemon_original_hp > max_hp / 2 {
-                            self.run_event(
-                                "EmergencyExit",
-                                Some(crate::event::EventTarget::Pokemon((poke_action.side_index, poke_action.pokemon_index))),
-                                None,
-                                None,
-                                EventResult::Continue,
-                                false,
-                                false,
-                            );
-                        }
+                        // EmergencyExit for runSwitch runs after the Update/residual block (see below).
+                        run_switch_ee = Some(((poke_action.side_index, poke_action.pokemon_index), pokemon_original_hp));
                     }
                     PokemonActionType::Terastallize => {
                         // JS: case 'terastallize': this.actions.terastallize(action.pokemon);
@@ -1063,7 +1041,8 @@ impl Battle {
         // JS: // fainting
         // JS: this.faintMessages();
         // JS: if (this.ended) return true;
-        self.faint_messages(false, false, true);
+        // JS (gen>=5): this.resolveFaints({ checkWinIfNoFaints: true, checkWin: true });
+        self.faint_messages(false, true, true);
         if self.ended {
             return;
         }
@@ -1096,13 +1075,8 @@ impl Battle {
         // JS: } else if (this.queue.peek()?.choice === 'instaswitch') {
         //         return false;
         //     }
-        // Check for instaswitch: if next action is instaswitch, return early
-        if let Some(Action::Switch(switch_action)) = self.queue.peek() {
-            if switch_action.choice == crate::battle_queue::SwitchActionType::InstaSwitch {
-                debug_elog!("[RUN_ACTION] Next action is instaswitch, returning early");
-                return;
-            }
-        }
+        // JS: nextAction?.choice !== 'instaswitch' gates the gen>=5 Update/EmergencyExit block below.
+        let next_is_instaswitch = matches!(self.queue.peek(), Some(Action::Switch(sa)) if sa.choice == crate::battle_queue::SwitchActionType::InstaSwitch);
 
         // JS: if (this.gen >= 5 && action.choice !== "start") {
         //         this.eachEvent("Update");
@@ -1114,34 +1088,37 @@ impl Battle {
         //         }
         //     }
         // Call Update event for all actions except "start" in Gen 5+
-        if self.gen >= 5 && !is_start_action {
+        if self.gen >= 5 && !is_start_action && !next_is_instaswitch {
             self.each_event("Update", None, None);
 
             // Check if any residual pokemon dropped below 50% HP and trigger Emergency Exit
             // Take ownership of residual_pokemon to avoid borrow issues
             let residual_pokemon = std::mem::take(&mut self.residual_pokemon);
             for (side_idx, poke_idx, original_hp) in residual_pokemon {
-                let (current_hp, max_hp) = {
-                    if let Some(pokemon) = self.pokemon_at(side_idx, poke_idx) {
-                        (pokemon.hp, pokemon.maxhp)
-                    } else {
-                        continue;
-                    }
-                };
-
-                // JS: if (pokemon.hp && pokemon.getUndynamaxedHP() <= maxhp / 2 && originalHP > maxhp / 2)
-                if current_hp > 0 && current_hp <= max_hp / 2 && original_hp > max_hp / 2 {
-                    self.run_event(
-                        "EmergencyExit",
-                        Some(crate::event::EventTarget::Pokemon((side_idx, poke_idx))),
-                        None,
-                        None,
-                        EventResult::Continue,
-                        false,
-                        false,
-                    );
-                }
+                // JS: this.runEvent('EmergencyExit', pokemon, undefined, undefined, originalHP);
+                self.run_event(
+                    "EmergencyExit",
+                    Some(crate::event::EventTarget::Pokemon((side_idx, poke_idx))),
+                    None,
+                    None,
+                    EventResult::Number(original_hp),
+                    false,
+                    false,
+                );
             }
+        }
+
+        // JS: if (action.choice === 'runSwitch') this.runEvent('EmergencyExit', action.pokemon, undefined, undefined, pokemonOriginalHP);
+        if let Some((pos, hp)) = run_switch_ee {
+            self.run_event(
+                "EmergencyExit",
+                Some(crate::event::EventTarget::Pokemon(pos)),
+                None,
+                None,
+                EventResult::Number(hp),
+                false,
+                false,
+            );
         }
 
         // JS: const switches = this.sides.map(side => side.active.some(pokemon => pokemon && !!pokemon.switchFlag));
@@ -1199,15 +1176,6 @@ impl Battle {
                 }
 
                 if !revive_switch {
-                    debug_elog!("[RUN_ACTION] No revive switch, checking win");
-                    // When a side has fainted Pokemon but no Pokemon to switch to,
-                    // we need to check if the battle should end
-                    // JavaScript handles this through faintMessages() which calls checkWin()
-                    if self.check_win(None) {
-                        debug_elog!("[RUN_ACTION] check_win returned true, battle ended");
-                        return;
-                    }
-                    debug_elog!("[RUN_ACTION] check_win returned false, continuing");
                     switches[i] = false;
                 } else {
                     debug_elog!("[RUN_ACTION] revive_switch is true, keeping switches[{}] = true for revivalblessing", i);

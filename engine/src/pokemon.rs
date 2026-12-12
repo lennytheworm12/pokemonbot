@@ -117,6 +117,7 @@ mod eat_item;
 mod run_effectiveness;
 mod run_immunity;
 mod run_status_immunity;
+mod run_trapping_immunity;
 mod remove_linked_volatiles;
 mod clear_volatile;
 mod get_nature;

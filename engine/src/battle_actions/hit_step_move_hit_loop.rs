@@ -509,48 +509,6 @@ pub fn hit_step_move_hit_loop(
             active_move.total_damage += dmg;
         }
 
-        // if (move.mindBlownRecoil) {
-        //     const hpBeforeRecoil = pokemon.hp;
-        //     this.battle.damage(...);
-        //     move.mindBlownRecoil = false;
-        //     if (pokemon.hp <= pokemon.maxhp / 2 && hpBeforeRecoil > pokemon.maxhp / 2) {
-        //         this.battle.runEvent('EmergencyExit', pokemon, pokemon);
-        //     }
-        // }
-        if active_move.mindblown_recoil {
-            let (hp_before_recoil, maxhp) = {
-                let pokemon = match battle.pokemon_at(attacker_pos.0, attacker_pos.1) {
-                    Some(p) => p,
-                    None => {
-                        hit += 1;
-                        continue;
-                    }
-                };
-                (pokemon.hp, pokemon.maxhp)
-            };
-
-            let recoil_damage = (maxhp as f64 / 2.0).round() as i32;
-            // JS: this.battle.damage(Math.round(pokemon.maxhp / 2), pokemon, pokemon, this.dex.conditions.get(move.id), true);
-            // Note: JS uses this.dex.conditions.get(move.id) which creates a Condition effect,
-            // NOT a Move effect. This is important because Disguise only blocks damage from Move effects.
-            // Note: instafaint=true is critical here - it causes faint_messages to run immediately,
-            // which sets pokemon.fainted=true before the subsequent eachEvent('Update') call.
-            let condition_effect = battle.make_condition_effect(&active_move.id);
-            battle.damage(recoil_damage, Some(attacker_pos), Some(attacker_pos), Some(&condition_effect), true);
-            active_move.mindblown_recoil = false;
-            // Also update battle.active_move since callbacks read from there, not the local active_move
-            if let Some(ref am) = battle.active_move {
-                am.borrow_mut().mindblown_recoil = false;
-            }
-
-            let hp_after = battle.pokemon_at(attacker_pos.0, attacker_pos.1)
-                .map(|p| p.hp)
-                .unwrap_or(0);
-            if hp_after <= maxhp / 2 && hp_before_recoil > maxhp / 2 {
-                battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(attacker_pos)), Some(attacker_pos), None, EventResult::Continue, false, false);
-            }
-        }
-
         // this.battle.eachEvent('Update');
         debug_elog!("[HIT_LOOP] About to call each_event:Update (inside loop): move={}, hit={}, turn={}", active_move.id, hit, battle.turn);
         battle.each_event("Update", None, None);
@@ -602,88 +560,15 @@ pub fn hit_step_move_hit_loop(
         }
     }
 
-    // if ((move.recoil || move.id === 'chloroblast') && move.totalDamage) {
-    //     const hpBeforeRecoil = pokemon.hp;
-    //     this.battle.damage(this.calcRecoilDamage(move.totalDamage, move, pokemon), ...);
-    //     if (pokemon.hp <= pokemon.maxhp / 2 && hpBeforeRecoil > pokemon.maxhp / 2) {
-    //         this.battle.runEvent('EmergencyExit', pokemon, pokemon);
-    //     }
+    // if (move.totalDamage || (move.struggleRecoil && damage.some((val, i) => val === 0 && !!targetsCopy[i]))) {
+    //     this.applyRecoilDamage(move.totalDamage, move, pokemon);
     // }
-    if (active_move.recoil.is_some() || active_move.id.as_str() == "chloroblast") && active_move.total_damage > 0 {
-        let (hp_before_recoil, max_hp, recoil_damage, _pokemon_name) = match battle.pokemon_at(attacker_pos.0, attacker_pos.1) {
-            Some(pokemon) => {
-                let recoil = battle_actions::BattleActions::calc_recoil_damage(
-                    active_move.total_damage,
-                    active_move,
-                    pokemon.maxhp,
-                );
-                (pokemon.hp, pokemon.maxhp, recoil, pokemon.name.clone())
-            }
-            None => (0, 0, 0, String::new()),
-        };
-
-        if battle.turn >= 64 && battle.turn <= 66 {
-            debug_elog!("[RECOIL] turn={}, pokemon={}, move={}, total_damage={}, recoil_fraction={:?}, calculated_recoil={}",
-                battle.turn, _pokemon_name, active_move.id.as_str(), active_move.total_damage,
-                active_move.recoil, recoil_damage);
-        }
-
-        if recoil_damage > 0 {
-            if battle.turn >= 64 && battle.turn <= 66 {
-                debug_elog!("[RECOIL] Applying {} recoil damage to {} on turn {}", recoil_damage, _pokemon_name, battle.turn);
-            }
-            let recoil_effect = battle.make_condition_effect(&ID::from("recoil"));
-            battle.damage(recoil_damage, Some(attacker_pos), Some(attacker_pos), Some(&recoil_effect), false);
-
-            let hp_after = battle.pokemon_at(attacker_pos.0, attacker_pos.1)
-                .map(|p| p.hp)
-                .unwrap_or(0);
-            if hp_after <= max_hp / 2 && hp_before_recoil > max_hp / 2 {
-                battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(attacker_pos)), Some(attacker_pos), None, EventResult::Continue, false, false);
-            }
-        }
-    }
-
-    // if (move.struggleRecoil) {
-    //     const hpBeforeRecoil = pokemon.hp;
-    //     let recoilDamage;
-    //     if (this.dex.gen >= 5) {
-    //         recoilDamage = this.battle.clampIntRange(Math.round(pokemon.baseMaxhp / 4), 1);
-    //     } else {
-    //         recoilDamage = this.battle.clampIntRange(this.battle.trunc(pokemon.maxhp / 4), 1);
-    //     }
-    //     this.battle.directDamage(recoilDamage, pokemon, pokemon, ...);
-    //     if (pokemon.hp <= pokemon.maxhp / 2 && hpBeforeRecoil > pokemon.maxhp / 2) {
-    //         this.battle.runEvent('EmergencyExit', pokemon, pokemon);
-    //     }
-    // }
-    debug_elog!("[STRUGGLE_RECOIL_CHECK] turn={}, move_id={}, struggle_recoil={}",
-        battle.turn, active_move.id.as_str(), active_move.struggle_recoil);
-    if active_move.struggle_recoil {
-        let (hp_before_recoil, max_hp, base_max_hp) = match battle.pokemon_at(attacker_pos.0, attacker_pos.1) {
-            Some(pokemon) => (pokemon.hp, pokemon.maxhp, pokemon.base_maxhp),
-            None => (0, 0, 0),
-        };
-
-        let recoil_damage = if battle.gen >= 5 {
-            ((base_max_hp as f64 / 4.0).round() as i32).max(1)
-        } else {
-            ((max_hp / 4) as i32).max(1)
-        };
-
-        debug_elog!("[STRUGGLE_RECOIL] turn={}, attacker={:?}, hp_before={}, max_hp={}, base_max_hp={}, recoil_damage={}",
-            battle.turn, attacker_pos, hp_before_recoil, max_hp, base_max_hp, recoil_damage);
-
-        let strugglerecoil_effect = battle.make_condition_effect(&ID::from("strugglerecoil"));
-        battle.direct_damage(recoil_damage, Some(attacker_pos), Some(attacker_pos), Some(&strugglerecoil_effect));
-
-        let hp_after = battle.pokemon_at(attacker_pos.0, attacker_pos.1)
-            .map(|p| p.hp)
-            .unwrap_or(0);
-        debug_elog!("[STRUGGLE_RECOIL] hp_after={}", hp_after);
-        if hp_after <= max_hp / 2 && hp_before_recoil > max_hp / 2 {
-            battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(attacker_pos)), Some(attacker_pos), None, EventResult::Continue, false, false);
-        }
+    let struggle_zero = active_move.struggle_recoil && damage.iter().enumerate().any(|(i, d)| {
+        matches!(d, DamageResult::Damage(0)) && targets_copy.get(i).map_or(false, |t| matches!(t, SpreadMoveTarget::Target(_)))
+    });
+    if active_move.total_damage != 0 || struggle_zero {
+        let td = active_move.total_damage;
+        crate::battle_actions::apply_recoil_damage(battle, td, active_move, attacker_pos);
     }
 
     // smartTarget messes up targetsCopy, but smartTarget should in theory ensure that targets will never fail, anyway
@@ -755,65 +640,47 @@ pub fn hit_step_move_hit_loop(
     debug_elog!("[HIT_LOOP] About to call each_event:Update (after loop): move={}, turn={}", active_move.id, battle.turn);
     battle.each_event("Update", None, None);
 
-    // this.afterMoveSecondaryEvent(targetsCopy.filter(val => !!val), pokemon, move);
-    let valid_targets: Vec<(usize, usize)> = targets_copy.iter()
-        .filter_map(|t| match t {
-            SpreadMoveTarget::Target(pos) => Some(*pos),
-            _ => None,
-        })
-        .collect();
-    // Sync battle.active_move with local active_move before calling after_move_secondary_event
-    // In JS, move is passed by reference so totalDamage is immediately visible.
-    // In Rust, we clone, so we need to sync before callbacks read from battle.active_move.
-    if let Some(ref battle_active_move) = battle.active_move {
-        battle_active_move.borrow_mut().total_damage = active_move.total_damage;
-    }
-    crate::battle_actions::after_move_secondary_event(battle, &valid_targets, attacker_pos, active_move);
-
-    // if (!(move.hasSheerForce && pokemon.hasAbility('sheerforce'))) {
+    // if (!this.battle.suppressingSecondaries()) {
+    //     this.afterMoveSecondaryEvent(targetsCopy.filter(val => !!val), pokemon, move);
     //     for (const [i, d] of damage.entries()) {
     //         const curDamage = targets.length === 1 ? move.totalDamage : d;
     //         if (typeof curDamage === 'number' && targets[i].hp) {
     //             const targetHPBeforeDamage = (targets[i].hurtThisTurn || 0) + curDamage;
-    //             if (targets[i].hp <= targets[i].maxhp / 2 && targetHPBeforeDamage > targets[i].maxhp / 2) {
-    //                 this.battle.runEvent('EmergencyExit', targets[i], pokemon);
-    //             }
+    //             this.battle.runEvent('EmergencyExit', targets[i], pokemon, undefined, targetHPBeforeDamage);
     //         }
     //     }
     // }
-    let sheer_force_active = {
-        active_move.has_sheer_force && battle.pokemon_at(attacker_pos.0, attacker_pos.1)
-            .map(|p| p.has_ability(battle, &["sheerforce"]))
-            .unwrap_or(false)
-    };
+    if !battle.suppressing_secondaries() {
+        let valid_targets: Vec<(usize, usize)> = targets_copy.iter()
+            .filter_map(|t| match t {
+                SpreadMoveTarget::Target(pos) => Some(*pos),
+                _ => None,
+            })
+            .collect();
+        // Sync battle.active_move with local active_move (JS passes move by reference).
+        if let Some(ref battle_active_move) = battle.active_move {
+            battle_active_move.borrow_mut().total_damage = active_move.total_damage;
+        }
+        crate::battle_actions::after_move_secondary_event(battle, &valid_targets, attacker_pos, active_move);
 
-    if !sheer_force_active {
         for (i, d) in damage.iter().enumerate() {
             let cur_damage = if targets.len() == 1 {
                 active_move.total_damage
             } else {
                 match d {
                     DamageResult::Damage(dmg) => *dmg,
-                    _ => 0,
+                    DamageResult::HitSubstitute => 0,
+                    _ => continue,
                 }
             };
-
-            // EmergencyExit check - JS uses `typeof curDamage === 'number'` which is always true for numbers including 0
-            // So we don't gate on cur_damage > 0, we always check if the target crossed the 50% HP threshold
             if let Some(SpreadMoveTarget::Target(target_pos)) = targets.get(i) {
-                let (target_hp, target_max_hp, hurt_this_turn) = {
-                    let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
-                        Some(p) => p,
-                        None => continue,
-                    };
-                    (target.hp, target.maxhp, target.hurt_this_turn)
+                let (target_hp, hurt_this_turn) = match battle.pokemon_at(target_pos.0, target_pos.1) {
+                    Some(p) => (p.hp, p.hurt_this_turn),
+                    None => continue,
                 };
-
                 if target_hp > 0 {
                     let target_hp_before_damage = hurt_this_turn.unwrap_or(0) + cur_damage;
-                    if target_hp <= target_max_hp / 2 && target_hp_before_damage > target_max_hp / 2 {
-                        battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(*target_pos)), Some(attacker_pos), None, EventResult::Continue, false, false);
-                    }
+                    battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(*target_pos)), Some(attacker_pos), None, EventResult::Number(target_hp_before_damage), false, false);
                 }
             }
         }

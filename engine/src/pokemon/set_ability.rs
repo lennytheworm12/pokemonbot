@@ -120,7 +120,7 @@ impl Pokemon {
         if !_is_from_forme_change && !is_transform {
             let set_ability_result = battle.run_event("SetAbility", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), source_pos, source_effect_ref, EventResult::Continue, false, false);
             // runEvent returns Option<i32>, None or Some(0) means failure
-            if matches!(set_ability_result, EventResult::Number(0)) || matches!(set_ability_result, EventResult::Null) {
+            if matches!(set_ability_result, EventResult::Number(0) | EventResult::Null | EventResult::Boolean(false)) {
                 return ID::default();
             }
         }
@@ -202,7 +202,16 @@ impl Pokemon {
                     pokemon.to_string()
                 };
 
-                if let Some(src_pos) = source_pos {
+                if src_effect.id.as_str() == "mummy" || src_effect.id.as_str() == "lingeringaroma" {
+                    // JS: this.battle.add('-activate', source, sourceEffect.fullname, this, '[ability] ' + oldAbility.name);
+                    let source_ident = source_pos.map(|sp| battle.ident(sp)).unwrap_or_default();
+                    battle.add("-activate", &[
+                        source_ident.as_str().into(),
+                        source_effect_fullname.as_str().into(),
+                        pokemon_ident.as_str().into(),
+                        format!("[ability] {}", old_ability_name).into(),
+                    ]);
+                } else if let Some(src_pos) = source_pos {
                     let source_ident = {
                         let source = match battle.pokemon_at(src_pos.0, src_pos.1) {
                             Some(p) => p,

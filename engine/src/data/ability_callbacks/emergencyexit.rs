@@ -27,6 +27,20 @@ pub fn on_emergency_exit(battle: &mut Battle, target_pos: Option<(usize, usize)>
     };
 
     // if (!this.canSwitch(target.side) || target.forceSwitchFlag || target.switchFlag) return;
+    // JS: onEmergencyExit(originalHp, target) {
+    //     if (!target.hp || target.hp > target.maxhp / 2 || originalHp <= target.maxhp / 2) return;
+    let original_hp = match battle.event.as_ref().and_then(|e| e.relay_var.clone()) {
+        Some(crate::event::EventResult::Number(n)) => n as f64,
+        _ => f64::NAN,
+    };
+    {
+        let t = match battle.pokemon_at(target_pos.0, target_pos.1) { Some(p) => p, None => return EventResult::Continue };
+        let half = t.maxhp as f64 / 2.0;
+        // NaN (undefined originalHp) compares false like JS, so `originalHp <= half` is false.
+        if t.hp == 0 || t.hp as f64 > half || original_hp <= half {
+            return EventResult::Continue;
+        }
+    }
     let (force_switch_flag, switch_flag) = {
         let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
             Some(p) => p,

@@ -594,11 +594,9 @@ pub fn dispatch_on_after_move(
     let move_id = active_move.map(|m| m.id.as_str()).unwrap_or(""); match move_id {
         "beakblast" => beakblast::on_after_move(battle, source_pos, target_pos),
         "iceball" => iceball::on_after_move(battle, source_pos, target_pos),
-        "mindblown" => mindblown::on_after_move(battle, source_pos, target_pos),
         "rollout" => rollout::on_after_move(battle, source_pos, target_pos),
         "sparklingaria" => sparklingaria::on_after_move(battle, source_pos, target_pos),
         "spitup" => spitup::on_after_move(battle, source_pos, target_pos),
-        "steelbeam" => steelbeam::on_after_move(battle, source_pos, target_pos),
         _ => EventResult::Continue,
     }
 }
@@ -1235,6 +1233,8 @@ pub fn dispatch_on_move_fail(
         "axekick" => axekick::on_move_fail(battle, target_pos, source_pos, active_move),
         "highjumpkick" => highjumpkick::on_move_fail(battle, target_pos, source_pos, active_move),
         "jumpkick" => jumpkick::on_move_fail(battle, target_pos, source_pos, active_move),
+        "mindblown" => mindblown::on_move_fail(battle, target_pos, source_pos, active_move),
+        "steelbeam" => steelbeam::on_move_fail(battle, target_pos, source_pos, active_move),
         "skydrop" => skydrop::on_move_fail(battle, target_pos, source_pos),
         "supercellslam" => supercellslam::on_move_fail(battle, target_pos, source_pos, active_move),
         _ => EventResult::Continue,

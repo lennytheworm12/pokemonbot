@@ -5,77 +5,32 @@
 //! Generated from data/moves.ts
 
 use crate::battle::Battle;
+use crate::battle_actions::ActiveMove;
 use crate::event::EventResult;
 
-/// onAfterMove(pokemon, target, move) {
-///     if (move.mindBlownRecoil && !move.multihit) {
-///         const hpBeforeRecoil = pokemon.hp;
-///         this.damage(Math.round(pokemon.maxhp / 2), pokemon, pokemon, this.dex.conditions.get("Mind Blown"), true);
-///         if (pokemon.hp <= pokemon.maxhp / 2 && hpBeforeRecoil > pokemon.maxhp / 2) {
-///             this.runEvent("EmergencyExit", pokemon, pokemon);
-///         }
-///     }
+/// onMoveFail(target, source, move) {
+///     if (move.multihit) return;
+///     this.damage(Math.round(source.maxhp / 2), source, source, this.dex.conditions.get('Mind Blown'));
 /// }
-pub fn on_after_move(
+pub fn on_move_fail(
     battle: &mut Battle,
-    source_pos: (usize, usize),
     _target_pos: Option<(usize, usize)>,
+    source_pos: Option<(usize, usize)>,
+    active_move: Option<&ActiveMove>,
 ) -> EventResult {
     use crate::dex_data::ID;
-
-    let pokemon = source_pos;
-
-    // Get the current move data from active_move (NOT dex - the flag may have been cleared)
-    let (mind_blown_recoil, is_multihit) = {
-        let active_move = match &battle.active_move {
-            Some(active_move) => active_move,
-            None => return EventResult::Continue,
-        };
-        // JS: if (move.mindBlownRecoil && !move.multihit)
-        // In JS, "move" is the active move, which may have mindBlownRecoil set to false
-        // if the hit loop already applied recoil.
-        (active_move.borrow().mindblown_recoil, active_move.borrow().multi_hit.is_some())
-    };
-
-    // if (move.mindBlownRecoil && !move.multihit) {
-    if mind_blown_recoil && !is_multihit {
-        // const hpBeforeRecoil = pokemon.hp;
-        let (hp_before_recoil, max_hp) = {
-            let pokemon_pokemon = match battle.pokemon_at(pokemon.0, pokemon.1) {
-                Some(p) => p,
-                None => return EventResult::Continue,
-            };
-            (pokemon_pokemon.hp, pokemon_pokemon.maxhp)
-        };
-
-        // this.damage(Math.round(pokemon.maxhp / 2), pokemon, pokemon, this.dex.conditions.get("Mind Blown"), true);
-        // Note: JS uses this.dex.conditions.get("Mind Blown") which creates a Condition effect,
-        // NOT a Move effect. This is important because Disguise only blocks damage from Move effects.
-        let damage_amount = (max_hp as f64 / 2.0).round() as i32;
-        let condition_effect = battle.make_condition_effect(&ID::from("mindblown"));
-        battle.damage(
-            damage_amount,
-            Some(pokemon),
-            Some(pokemon),
-            Some(&condition_effect),
-            true, // ignoreability
-        );
-
-        // if (pokemon.hp <= pokemon.maxhp / 2 && hpBeforeRecoil > pokemon.maxhp / 2) {
-        let hp_after_recoil = {
-            let pokemon_pokemon = match battle.pokemon_at(pokemon.0, pokemon.1) {
-                Some(p) => p,
-                None => return EventResult::Continue,
-            };
-            pokemon_pokemon.hp
-        };
-
-        let half_hp = max_hp / 2;
-        if hp_after_recoil <= half_hp && hp_before_recoil > half_hp {
-            // this.runEvent("EmergencyExit", pokemon, pokemon);
-            battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(pokemon)), Some(pokemon), None, EventResult::Continue, false, false);
-        }
+    if active_move.map_or(false, |m| m.multi_hit.is_some()) {
+        return EventResult::Continue;
     }
-
+    let source = match source_pos {
+        Some(p) => p,
+        None => return EventResult::Continue,
+    };
+    let max_hp = match battle.pokemon_at(source.0, source.1) {
+        Some(p) => p.maxhp,
+        None => return EventResult::Continue,
+    };
+    let eff = battle.make_condition_effect(&ID::from("mindblown"));
+    battle.damage((max_hp as f64 / 2.0).round() as i32, Some(source), Some(source), Some(&eff), false);
     EventResult::Continue
 }

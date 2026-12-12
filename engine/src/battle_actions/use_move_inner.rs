@@ -962,6 +962,7 @@ pub fn use_move_inner(
     //     return false;
     // }
     if !move_result.is_success() {
+        let original_hp = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].hp;
         battle.single_event(
             "MoveFail",
             &move_effect,
@@ -971,6 +972,10 @@ pub fn use_move_inner(
             Some(&move_effect),
             None,
         );
+        // if (pokemon && pokemon !== target && move.category !== 'Status') runEvent('EmergencyExit', pokemon, pokemon, undefined, originalHp);
+        if pokemon_pos != final_target && active_move.category != "Status" {
+            battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), Some(pokemon_pos), None, EventResult::Number(original_hp), false, false);
+        }
         debug_elog!("[USE_MOVE_INNER] Move failed, returning false");
         return false;
     }
@@ -1005,13 +1010,8 @@ pub fn use_move_inner(
 
         battle.run_event("AfterMoveSecondarySelf", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), Some(final_target), Some(&move_effect), EventResult::Continue, false, false);
 
-        let current_hp = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].hp;
-        let max_hp = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].maxhp;
-
         if pokemon_pos != final_target && active_move.category != "Status" {
-            if current_hp <= max_hp / 2 && original_hp > max_hp / 2 {
-                battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), Some(pokemon_pos), None, EventResult::Continue, false, false);
-            }
+            battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), Some(pokemon_pos), None, EventResult::Number(original_hp), false, false);
         }
     }
 

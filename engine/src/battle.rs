@@ -191,6 +191,7 @@ mod hp_fraction;
 mod make_effect;
 mod log_helpers;
 mod request_data;
+mod suppressing_secondaries;
 
 // Re-export types from submodules
 pub use split_message::SplitMessage;

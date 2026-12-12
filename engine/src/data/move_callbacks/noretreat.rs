@@ -43,21 +43,6 @@ pub fn on_try(
     }
 
     // if (source.volatiles['trapped']) {
-    let has_trapped = {
-        let source_pokemon = match battle.pokemon_at(source.0, source.1) {
-            Some(p) => p,
-            None => return EventResult::Continue,
-        };
-        source_pokemon.volatiles.contains_key(&ID::from("trapped"))
-    };
-
-    if has_trapped {
-        // delete move.volatileStatus;
-        if let Some(ref mut active_move) = battle.active_move {
-            active_move.borrow_mut().volatile_status = None;
-        }
-    }
-
     EventResult::Continue
 }
 

@@ -718,8 +718,8 @@ impl Battle {
                     // Remove expired side condition
                     if should_remove {
                         // Call SideEnd event before removing
-                        let end_event = format!("SideEnd");
-                        self.single_event(&end_event, &crate::battle::Effect::side_condition(handler.effect_id.clone()), None, None, None, None, None);
+                        // JS: side.removeSideCondition(id) -> singleEvent('SideEnd', status, state, side)
+                        self.single_event_side("SideEnd", &handler.effect_id, side_idx, None, None, None);
 
                         // Actually remove the side condition
                         if let Some(side) = self.sides.get_mut(side_idx) {

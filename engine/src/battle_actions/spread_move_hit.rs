@@ -540,16 +540,8 @@ pub fn spread_move_hit<'a>(
             }
         }
 
-        // Emergency Exit check
-        // JS: if (pokemon.hp && pokemon.hp <= pokemon.maxhp / 2 && pokemonOriginalHP > pokemon.maxhp / 2) { this.battle.runEvent('EmergencyExit', pokemon); }
-        let (pokemon_hp, pokemon_maxhp) = {
-            let pokemon = battle.pokemon_at(source_pos.0, source_pos.1);
-            pokemon.map(|p| (p.hp, p.maxhp)).unwrap_or((0, 1))
-        };
-
-        if pokemon_hp > 0 && pokemon_hp <= pokemon_maxhp / 2 && pokemon_original_hp > pokemon_maxhp / 2 {
-            battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(source_pos)), None, None, EventResult::Continue, false, false);
-        }
+        // this.battle.runEvent('EmergencyExit', pokemon, undefined, undefined, pokemonOriginalHP);
+        battle.run_event("EmergencyExit", Some(crate::event::EventTarget::Pokemon(source_pos)), None, None, EventResult::Number(pokemon_original_hp), false, false);
     }
 
     // JS: return [damage, targets];

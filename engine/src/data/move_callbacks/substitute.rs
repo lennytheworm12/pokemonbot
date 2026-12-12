@@ -385,28 +385,15 @@ pub mod condition {
             );
         }
 
-        // if (move.recoil || move.id === 'chloroblast')
-        if recoil.is_some() || move_id.as_str() == "chloroblast" {
-            // this.damage(this.actions.calcRecoilDamage(damage, move, source), source, target, 'recoil');
-            let source_max_hp = {
-                let source_pokemon = match battle.pokemon_at(source.0, source.1) {
-                    Some(p) => p,
-                    None => return EventResult::Continue,
-                };
-                source_pokemon.maxhp
-            };
-
-            let recoil_damage =
-                BattleActions::calc_recoil_damage(actual_damage, active_move_ref, source_max_hp);
-
-            let recoil_effect = battle.make_move_effect(&ID::from("recoil"));
-            battle.damage(recoil_damage, Some(source), Some(target), Some(&recoil_effect), false);
+        // if (damage) this.actions.applyRecoilDamage(damage, move, source);
+        if actual_damage != 0 {
+            crate::battle_actions::apply_recoil_damage(battle, actual_damage, active_move_ref, source);
         }
 
         // if (move.drain)
         if let Some((drain_num, drain_denom)) = drain {
             // this.heal(Math.ceil(damage * move.drain[0] / move.drain[1]), source, target, 'drain');
-            let heal_amount = ((actual_damage * drain_num + drain_denom - 1) / drain_denom).max(1);
+            let heal_amount = (actual_damage as f64 * drain_num as f64 / drain_denom as f64).ceil() as i32;
             let drain_effect = battle.make_move_effect(&ID::from("drain"));
             battle.heal(heal_amount, Some(source), Some(target), Some(&drain_effect));
         }

@@ -133,7 +133,7 @@ pub fn on_try_boost(
             &[
                 crate::battle::Arg::from(target_slot.clone()),
                 crate::battle::Arg::from("unboost"),
-                crate::battle::Arg::from("Attack"),
+                crate::battle::Arg::from("atk"),
                 crate::battle::Arg::from("[from] ability: Own Tempo"),
                 crate::battle::Arg::from(format!("[of] {}", target_slot)),
             ],

@@ -76,33 +76,8 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
         );
 
         // if (oldAbility)
-        if !old_ability.is_empty() {
-            // this.add('-activate', target, 'ability: Lingering Aroma', this.dex.abilities.get(oldAbility).name, `[of] ${source}`);
-            let (target_slot, source_slot, old_ability_name) = {
-                let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
-                    Some(p) => p,
-                    None => return EventResult::Continue,
-                };
-                let source = match battle.pokemon_at(source_pos.0, source_pos.1) {
-                    Some(p) => p,
-                    None => return EventResult::Continue,
-                };
-
-                let old_ability_name = battle.dex.abilities()
-                    .get_by_id(&old_ability)
-                    .map(|a| a.name.clone())
-                    .unwrap_or_else(|| old_ability.to_string());
-
-                (target.to_string(), source.to_string(), old_ability_name)
-            };
-
-            battle.add("-activate", &[
-                Arg::String(target_slot),
-                Arg::Str("ability: Lingering Aroma"),
-                Arg::String(old_ability_name),
-                Arg::String(format!("[of] {}", source_slot)),
-            ]);
-        }
+        // JS: setAbility logs the -activate itself (mummy/lingeringaroma case).
+        let _ = old_ability;
     }
 
     EventResult::Continue

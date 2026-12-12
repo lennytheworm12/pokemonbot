@@ -64,7 +64,7 @@ pub fn on_try_boost(
                 &[
                     crate::battle::Arg::from(target_slot.clone()),
                     crate::battle::Arg::from("unboost"),
-                    crate::battle::Arg::from("Defense"),
+                    crate::battle::Arg::from("def"),
                     crate::battle::Arg::from("[from] ability: Big Pecks"),
                     crate::battle::Arg::from(format!("[of] {}", target_slot)),
                 ],
