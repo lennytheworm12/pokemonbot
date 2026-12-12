@@ -164,7 +164,7 @@ pub fn on_residual(
 
         let effect_name = state.source_effect
             .as_ref()
-            .map(|id| id.as_str().to_string())
+            .map(|e| e.name.to_string())
             .unwrap_or_else(|| "[partiallytrapped]".to_string());
 
         (source, divisor, gmax, effect_name)
@@ -255,7 +255,7 @@ pub fn on_end(
     let source_effect_name = battle.with_effect_state_ref(|state| {
         state.source_effect
             .as_ref()
-            .map(|id| id.as_str().to_string())
+            .map(|e| e.name.to_string())
             .unwrap_or_else(|| "[partiallytrapped]".to_string())
     }).unwrap_or_else(|| "[partiallytrapped]".to_string());
 

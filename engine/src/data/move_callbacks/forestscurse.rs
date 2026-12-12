@@ -40,7 +40,9 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target_pokemon.add_type(String::from("Grass"));
+        if !target_pokemon.add_type(String::from("Grass")) {
+            return EventResult::Boolean(false);
+        }
     }
 
     // this.add('-start', target, 'typeadd', 'Grass', '[from] move: Forest\'s Curse');

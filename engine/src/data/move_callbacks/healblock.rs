@@ -398,10 +398,10 @@ pub mod condition {
                     // effect.name === "Pollen Puff"
                     if let Some(eff_id) = effect_id {
                         let effect_id_obj = ID::from(eff_id);
-                        if let Some(move_data) = battle.dex.moves().get_by_id(&effect_id_obj) {
+                        if let Some(move_data) = battle.dex.moves().get_by_id(&effect_id_obj).cloned() {
                             if move_data.name == "Pollen Puff" {
                                 // this.attrLastMove('[still]');
-                                // NOTE: attrLastMove not implemented yet (see FIXME comment in TypeScript)
+                                battle.attr_last_move(&["[still]"]);
 
                                 // this.add('cant', source, 'move: Heal Block', effect);
                                 let source_slot = {

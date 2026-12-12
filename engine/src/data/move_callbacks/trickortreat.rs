@@ -51,7 +51,9 @@ pub fn on_hit(
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        target_pokemon.add_type("Ghost".to_string());
+        if !target_pokemon.add_type("Ghost".to_string()) {
+            return EventResult::Boolean(false);
+        }
     }
 
     // this.add('-start', target, 'typeadd', 'Ghost', '[from] move: Trick-or-Treat');

@@ -50,7 +50,7 @@ pub fn on_foe_try_move(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
 
     if (source_is_ally || move_target == "all") && move_priority as f32 > 0.1 {
         // this.attrLastMove('[still]');
-        // Skip: attrLastMove is for animation and not critical for battle logic
+        battle.attr_last_move(&["[still]"]);
 
         // this.add('cant', dazzlingHolder, 'ability: Dazzling', move, `[of] ${target}`);
         let dazzling_slot = {
@@ -74,7 +74,7 @@ pub fn on_foe_try_move(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
         battle.add("cant", &[
             Arg::String(dazzling_slot),
             Arg::Str("ability: Dazzling"),
-            Arg::String(move_id.to_string()),
+            Arg::String(battle.dex.moves().get(move_id.as_str()).map(|m| m.name.clone()).unwrap_or_else(|| move_id.to_string())),
             Arg::String(format!("[of] {}", target_slot)),
         ]);
 
