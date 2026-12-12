@@ -18,27 +18,11 @@ impl Pokemon {
         source_effect: Option<&Effect>
     ) -> bool {
         // JS: return this.setStatus(this.status || status, source, sourceEffect);
-        //
-        // If already has a status, setStatus will be called with the current status
-        // and should return false. Otherwise, setStatus is called with the new status.
-        //
-        // Note: The JavaScript version passes (this.status || status) which evaluates to
-        // the current status if it exists, or the new status if not. Then setStatus
-        // checks if it's the same status and fails. This is functionally equivalent to
-        // checking if we already have a status and returning false.
-        let has_status = {
-            let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
-                Some(p) => p,
-                None => return false,
-            };
-            !pokemon.status.is_empty()
+        let current = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
+            Some(p) => p.status.clone(),
+            None => return false,
         };
-
-        if has_status {
-            return false;
-        }
-
-        // Call setStatus which will handle all immunity checks and events
-        Pokemon::set_status(battle, pokemon_pos, status_id, source_pos, source_effect, false)
+        let s = if current.is_empty() { status_id } else { current };
+        Pokemon::set_status(battle, pokemon_pos, s, source_pos, source_effect, false)
     }
 }

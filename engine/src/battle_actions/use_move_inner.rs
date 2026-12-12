@@ -546,7 +546,7 @@ pub fn use_move_inner(
     }
 
     // this.battle.addMove('move', pokemon, movename, `${target}${attrs}`);
-    let target_str = if let Some(tp) = target_pos { battle.ident(tp) } else { "undefined".to_string() };
+    let target_str = if let Some(tp) = target_pos { battle.ident(tp) } else { "null".to_string() };
     let user_str = battle.ident(pokemon_pos);
     battle.add_move(&["move", &user_str, &movename, &format!("{}{}", target_str, attrs)]);
 

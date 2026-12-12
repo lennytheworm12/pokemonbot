@@ -458,7 +458,7 @@ impl Pokemon {
 
             if let Some(effect) = effect_id {
                 // Add transform message with [from] effect
-                let from_str = format!("[from] ability: {}", effect.to_string());
+                let from_str = format!("[from] ability: {}", battle.dex.abilities().get_by_id(&ID::new(&effect.to_string())).map(|a| a.name.clone()).unwrap_or_else(|| effect.to_string()));
                 battle.add(
                     "-transform",
                     &[

@@ -94,7 +94,7 @@ pub fn on_hit(
                     None => continue,
                 };
 
-                let condition_name = condition_id.to_string();
+                let condition_name = battle.condition_name(&condition_id.to_string());
                 let foe_side_id = if foe_side_index == 0 { "p1" } else { "p2" };
 
                 (
@@ -141,7 +141,7 @@ pub fn on_hit(
                     None => continue,
                 };
 
-                let condition_name = condition_id.to_string();
+                let condition_name = battle.condition_name(&condition_id.to_string());
                 let source_side_id = if source_side_index == 0 { "p1" } else { "p2" };
 
                 (
@@ -254,7 +254,7 @@ pub mod self_callbacks {
                         None => return EventResult::Continue,
                     };
 
-                    let condition_name = condition_id.to_string();
+                    let condition_name = battle.condition_name(&condition_id.to_string());
                     let foe_side_id = if foe_side_idx == 0 { "p1" } else { "p2" };
 
                     (
@@ -293,7 +293,7 @@ pub mod self_callbacks {
                         None => return EventResult::Continue,
                     };
 
-                    let condition_name = condition_id.to_string();
+                    let condition_name = battle.condition_name(&condition_id.to_string());
                     let source_side_id = if source_side_idx == 0 { "p1" } else { "p2" };
 
                     (

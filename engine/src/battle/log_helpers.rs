@@ -90,7 +90,6 @@ impl Battle {
         if let Some(r) = dex.rulesets.get(&iid) { return r.name.clone(); }
         if let Some(c) = dex.conditions.get(&iid) {
             if let Some(n) = &c.name { return n.clone(); }
-            return id.to_string();
         }
         if let Some(m) = dex.moves().get_by_id(&iid) {
             if m.condition.is_some() { return m.name.clone(); }

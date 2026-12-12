@@ -484,37 +484,6 @@ impl PRNG {
     // 	}
     //
     pub fn random(&mut self, from: Option<i32>, to: Option<i32>) -> f64 {
-        // Log parameters before calling next_raw() for TRACE_PRNG
-        if let Ok(trace_spec) = std::env::var("TRACE_PRNG") {
-            // Check if we should trace the next call
-            let next_call = self.call_count + 1;
-            let should_trace = trace_spec.split(',').any(|part| {
-                if part.contains('-') {
-                    let parts: Vec<&str> = part.split('-').collect();
-                    if parts.len() == 2 {
-                        if let (Ok(start), Ok(end)) = (parts[0].parse::<usize>(), parts[1].parse::<usize>()) {
-                            return next_call >= start && next_call <= end;
-                        }
-                    }
-                    false
-                } else {
-                    part.parse::<usize>().ok() == Some(next_call)
-                }
-            });
-
-            if should_trace {
-                let _from_val = match from {
-                    Some(f) => format!("{}", f),
-                    None => "None".to_string(),
-                };
-                let _to_val = match to {
-                    Some(t) => format!("{}", t),
-                    None => "None".to_string(),
-                };
-                debug_elog!("  [random(from={}, to={})]", _from_val, _to_val);
-            }
-        }
-
         let result = self.next_raw();
 
         let value = match (from, to) {
@@ -527,7 +496,10 @@ impl PRNG {
             }
             (None, Some(_)) => (result as f64) / (2f64.powi(32)), // Invalid case, treat as random()
         };
-
+        static TRACE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        if *TRACE.get_or_init(|| std::env::var("PRNGTRACE").is_ok()) {
+            eprintln!("R {:?} {:?} -> {}", from, to, value);
+        }
         value
     }
 

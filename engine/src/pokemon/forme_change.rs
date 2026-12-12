@@ -157,9 +157,7 @@ impl Pokemon {
                         Arg::String(pokemon_slot),
                         Arg::String(species_name.clone()),
                     ];
-                    if let Some(msg) = message {
-                        args.push(Arg::Str(msg));
-                    }
+                    args.push(Arg::Str(message.unwrap_or("")));
                     args.push(Arg::String(format!("[from] ability: {}", ability_name)));
 
                     battle.add("-formechange", &args);
@@ -169,9 +167,7 @@ impl Pokemon {
                         Arg::String(pokemon_slot),
                         Arg::String(apparent_species.clone()),
                     ];
-                    if let Some(msg) = message {
-                        args.push(Arg::Str(msg));
-                    }
+                    args.push(Arg::Str(message.unwrap_or("")));
 
                     battle.add("-formechange", &args);
                 }
@@ -184,9 +180,7 @@ impl Pokemon {
                     Arg::String(pokemon_slot),
                     Arg::String(apparent_species),
                 ];
-                if let Some(msg) = message {
-                    args.push(Arg::Str(msg));
-                }
+                args.push(Arg::Str(message.unwrap_or("")));
 
                 battle.add("-formechange", &args);
             }
@@ -222,7 +216,7 @@ impl Pokemon {
             // Add detailschange message
             let pokemon_slot = battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].to_string();
             battle.add(
-                "-detailschange",
+                "detailschange",
                 &[
                     pokemon_slot.as_str().into(),
                     details_with_tera.as_str().into(),
@@ -306,9 +300,7 @@ impl Pokemon {
                         pokemon_slot.as_str().into(),
                         species_name.clone().into(),
                     ];
-                    if let Some(msg) = message {
-                        args.push(msg.into());
-                    }
+                    args.push(message.unwrap_or("").into());
                     battle.add("-formechange", &args);
                 }
             }

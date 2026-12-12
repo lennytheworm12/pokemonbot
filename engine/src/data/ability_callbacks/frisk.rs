@@ -47,7 +47,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 None => continue,
             };
             let has_item = foe.item.as_str() != "";
-            let item_name = foe.item.to_string();
+            let item_name = battle.dex.items().get_by_id(&foe.item).map(|i| i.name.clone()).unwrap_or_else(|| foe.item.to_string());
             (has_item, item_name)
         };
 

@@ -94,7 +94,7 @@ pub fn on_hit(
             if removed {
                 // this.add('-sideend', side, this.dex.conditions.get(sideCondition).name);
                 let side_id_owned = battle.side_ident(side_index); let side_id = side_id_owned.as_str();
-                let condition_name = condition_id.to_string();
+                let condition_name = battle.condition_name(&condition_id.to_string());
 
                 battle.add(
                     "-sideend",

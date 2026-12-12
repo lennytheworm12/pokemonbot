@@ -69,7 +69,7 @@ pub fn on_start(
         let source = state.source;
         let effect_name = state.source_effect
             .as_ref()
-            .map(|id| id.as_str().to_string())
+            .map(|e| e.name.to_string())
             .unwrap_or_else(|| "unknown".to_string());
         (source, effect_name)
     }) {
