@@ -15,7 +15,11 @@ One iteration:
        command resumes where it stopped (PC asleep, crash, reboot)
 
 Outputs in `out_dir`: state.pt (resume), snapshots/itNNNNN.pt (loadable like any BC checkpoint,
-so scripts/rate.py and eval_policy.py take them), best.pt, metrics.jsonl, eval.jsonl, run.log.
+so scripts/rate.py and eval_policy.py take them), best.pt, metrics.jsonl, eval.jsonl, run.log;
+with ema_decay > 0 also ema.pt and snapshots/emaNNNNN.pt (the averaged weights).
+
+The KL reference is `ref_ckpt` (default: the init checkpoint), so a run can start from an RL
+checkpoint and still be pulled towards the BC policy.
 Create a file named STOP in `out_dir` to end the run cleanly after the current iteration.
 """
 from __future__ import annotations
@@ -65,6 +69,9 @@ class RLConfig:
     eval_vs: str = "bc2,heuristic_belief"
     gate: str = "bc2"                 # rollback if the greedy policy scores below gate_min vs this
     gate_min: float = 0.45
+    ema_decay: float = 0.0            # >0: keep an exponential moving average of the weights too
+                                      # (saved as ema.pt and snapshots/emaNNNNN.pt)
+    eval_ema: bool = False            # also run the gate evals with the EMA weights ("ema/<opp>")
     anchors: str = "bc2"              # name=path or names resolved from --anchor-ckpt
     baselines: str = "heuristic_belief,heuristic,maxdmg"
     snapshot_cache: int = 12          # past snapshots kept loaded at once
@@ -96,7 +103,7 @@ def _atomic_save(obj: Any, path: Path) -> None:
 
 class Trainer:
     def __init__(self, out_dir: Path, cfg: RLConfig, init_ckpt: str, anchor_ckpts: dict[str, str],
-                 log=print):
+                 log=print, ref_ckpt: str | None = None):
         self.out = Path(out_dir)
         self.out.mkdir(parents=True, exist_ok=True)
         (self.out / "snapshots").mkdir(exist_ok=True)
@@ -109,11 +116,13 @@ class Trainer:
             cfg = RLConfig.from_dict(state["cfg"])  # a resumed run keeps its own settings
             init_ckpt = state["init_ckpt"]
             anchor_ckpts = state["anchor_ckpts"]
+            ref_ckpt = state.get("ref_ckpt")
         self.cfg = cfg
         self.init_ckpt = init_ckpt
+        self.ref_ckpt = ref_ckpt or init_ckpt
         self.anchor_ckpts = anchor_ckpts
         self.model, self.encoder, self.meta = load_policy(init_ckpt, self.dev)
-        self.ref, _, _ = load_policy(init_ckpt, self.dev)
+        self.ref, _, _ = load_policy(self.ref_ckpt, self.dev)
         for p in self.ref.parameters():
             p.requires_grad_(False)
         self.opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.ppo.lr, weight_decay=0.0)
@@ -124,8 +133,15 @@ class Trainer:
         self.lr_scale = 1.0
         self.gate_fails = 0
         self.best: dict[str, Any] = {"score": -1.0, "iter": None}
+        self.ema = None
+        if cfg.ema_decay > 0:
+            self.ema = copy.deepcopy(self.model)
+            for p in self.ema.parameters():
+                p.requires_grad_(False)
         if state is not None:
             self.model.load_state_dict(state["model"])
+            if self.ema is not None:
+                self.ema.load_state_dict(state.get("ema") or state["model"])
             self.opt.load_state_dict(state["opt"])
             self.league = League.from_dict(state["league"])
             self.rng.setstate(state["rng"])
@@ -140,7 +156,8 @@ class Trainer:
                 self.league.add(Member(name, "anchor", ckpt=path))
             for b in filter(None, cfg.baselines.split(",")):
                 self.league.add(Member(b, "baseline", agent=b))
-            self.log(f"new run from {init_ckpt}; league: {', '.join(self.league.members)}")
+            ref = "" if self.ref_ckpt == init_ckpt else f" (KL reference {self.ref_ckpt})"
+            self.log(f"new run from {init_ckpt}{ref}; league: {', '.join(self.league.members)}")
         self._set_lr()
         self._loaded: OrderedDict[str, PolicyAgent] = OrderedDict()
         self.meta_teams = load_dir(TEAMS_DIR / cfg.fmt)
@@ -186,16 +203,25 @@ class Trainer:
     def _learner_team(self) -> Team:
         return self.rng.choice(self.ours) if self.rng.random() < self.cfg.ours_share else self._opp_team()
 
-    def _save_policy(self, path: Path, extra: dict[str, Any] | None = None) -> None:
+    def _save_policy(self, path: Path, extra: dict[str, Any] | None = None, model=None) -> None:
         meta = dict(self.meta)
-        meta["rl"] = {"iter": self.iter, "init": self.init_ckpt, **(extra or {})}
-        save_checkpoint(path, self.model, meta)
+        meta["rl"] = {"iter": self.iter, "init": self.init_ckpt, "ref": self.ref_ckpt, **(extra or {})}
+        save_checkpoint(path, model if model is not None else self.model, meta)
+
+    @torch.no_grad()
+    def _update_ema(self) -> None:
+        d = self.cfg.ema_decay
+        for e, p in zip(self.ema.parameters(), self.model.parameters()):
+            e.mul_(d).add_(p.detach(), alpha=1 - d)
+        for e, b in zip(self.ema.buffers(), self.model.buffers()):
+            e.copy_(b)
 
     def _save_state(self) -> None:
         _atomic_save({
             "model": self.model.state_dict(), "opt": self.opt.state_dict(), "league": self.league.to_dict(),
             "rng": self.rng.getstate(), "iter": self.iter, "cfg": self.cfg.to_dict(),
-            "init_ckpt": self.init_ckpt, "anchor_ckpts": self.anchor_ckpts,
+            "init_ckpt": self.init_ckpt, "anchor_ckpts": self.anchor_ckpts, "ref_ckpt": self.ref_ckpt,
+            "ema": self.ema.state_dict() if self.ema is not None else None,
             "lr_scale": self.lr_scale, "gate_fails": self.gate_fails, "best": self.best,
         }, self.out / "state.pt")
 
@@ -271,11 +297,12 @@ class Trainer:
                 "n_vs": {k: v[1] for k, v in by_opp.items()}}
         return trajs, info
 
-    def evaluate(self, pool: WorkerPool) -> dict[str, float]:
+    def evaluate(self, pool: WorkerPool, model=None) -> dict[str, float]:
         """Greedy paired games (same teams and seed from both sides) on the whole team pool,
         the same setup as scripts/eval_policy.py, so numbers compare with BC's."""
         cfg = self.cfg
-        me = PolicyAgent(copy.deepcopy(self.model), self.encoder, window=self.window, device=cfg.device)
+        me = PolicyAgent(copy.deepcopy(model if model is not None else self.model), self.encoder,
+                         window=self.window, device=cfg.device)
         teams = list(self.meta_teams.teams)
         packed = self._pack(pool, teams)
         rng = random.Random(10_000 + self.iter)
@@ -305,6 +332,11 @@ class Trainer:
         warm = self.iter < cfg.value_warmup_iters
         upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
                          beta=beta, shaping=shaping, train_policy=not warm)
+        if self.ema is not None:
+            if warm:
+                self.ema.load_state_dict(self.model.state_dict())  # policy unchanged; keep value head in step
+            else:
+                self._update_ema()
         self.iter += 1
         rec = {"iter": self.iter, "time": time.strftime("%Y-%m-%d %H:%M:%S"), **info,
                "beta": beta, "shaping": shaping, "value_only": warm, "lr": self.opt.param_groups[0]["lr"],
@@ -321,8 +353,13 @@ class Trainer:
             path = self.out / "snapshots" / f"it{self.iter:05d}.pt"
             self._save_policy(path)
             self.league.add(Member(f"it{self.iter:05d}", "past", ckpt=str(path), added_iter=self.iter))
+            if self.ema is not None:
+                self._save_policy(self.out / "snapshots" / f"ema{self.iter:05d}.pt", {"ema": cfg.ema_decay}, self.ema)
+                self._save_policy(self.out / "ema.pt", {"ema": cfg.ema_decay}, self.ema)
         if self.iter % cfg.eval_every == 0:
             ev = self.evaluate(pool)
+            if self.ema is not None and cfg.eval_ema:
+                ev.update({f"ema/{k}": v for k, v in self.evaluate(pool, self.ema).items()})
             self._append("eval.jsonl", {"iter": self.iter, **ev})
             self.log(f"  eval (greedy, paired, {cfg.eval_games}/opp): {ev}")
             g = ev.get(cfg.gate)
