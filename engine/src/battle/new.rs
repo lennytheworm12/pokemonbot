@@ -90,6 +90,7 @@ impl Battle {
             winner: None,
             last_move: None,
             last_successful_move_this_turn: None,
+            use_move_inner_null: false,
             last_move_line: -1,
             last_damage: 0,
             quick_claw_roll: false,

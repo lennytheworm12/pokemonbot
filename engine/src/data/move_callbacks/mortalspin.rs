@@ -102,7 +102,7 @@ pub fn on_after_hit(
             }
 
             let removed = if side_idx < battle.sides.len() {
-                battle.sides[side_idx].remove_side_condition(&ID::from(condition))
+                battle.remove_side_condition(side_idx, &ID::from(condition))
             } else {
                 false
             };

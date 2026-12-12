@@ -75,11 +75,7 @@ pub fn on_hit(
     // }
     for target_condition in &remove_target {
         let condition_id = ID::from(*target_condition);
-        let removed = if let Some(foe_side) = battle.sides.get_mut(foe_side_index) {
-            foe_side.remove_side_condition(&condition_id)
-        } else {
-            false
-        };
+        let removed = battle.remove_side_condition(foe_side_index, &condition_id);
 
         if removed {
             // if (!removeAll.includes(targetCondition)) continue;
@@ -127,11 +123,7 @@ pub fn on_hit(
     // }
     for side_condition in &remove_all {
         let condition_id = ID::from(*side_condition);
-        let removed = if let Some(source_side) = battle.sides.get_mut(source_side_index) {
-            source_side.remove_side_condition(&condition_id)
-        } else {
-            false
-        };
+        let removed = battle.remove_side_condition(source_side_index, &condition_id);
 
         if removed {
             // this.add('-sideend', source.side, this.dex.conditions.get(sideCondition).name, '[from] move: G-Max Wind Rage', `[of] ${source}`);
@@ -242,7 +234,7 @@ pub mod self_callbacks {
         // }
         for target_condition in &remove_target {
             let condition_id = ID::new(target_condition);
-            if battle.sides[foe_side_idx].remove_side_condition(&condition_id) {
+            if battle.remove_side_condition(foe_side_idx, &condition_id) {
                 if !remove_all.contains(target_condition) {
                     continue;
                 }
@@ -285,7 +277,7 @@ pub mod self_callbacks {
         // }
         for side_condition in &remove_all {
             let condition_id = ID::new(side_condition);
-            if battle.sides[source_side_idx].remove_side_condition(&condition_id) {
+            if battle.remove_side_condition(source_side_idx, &condition_id) {
                 // this.add("-sideend", source.side, this.dex.conditions.get(sideCondition).name, "[from] move: G-Max Wind Rage", `[of] ${source}`);
                 let (source_side_arg, source_ident, condition_name) = {
                     let source_pokemon = match battle.pokemon_at(source_pos.0, source_pos.1) {

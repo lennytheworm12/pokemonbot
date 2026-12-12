@@ -148,7 +148,7 @@ pub fn on_try_hit(
         target_pokemon.side_index
     };
 
-    battle.sides[target_side].remove_side_condition(&ID::from("pursuit"));
+    battle.remove_side_condition(target_side, &ID::from("pursuit"));
 
     EventResult::Continue
 }

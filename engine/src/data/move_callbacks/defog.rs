@@ -92,11 +92,7 @@ pub fn on_hit(
     let target_side_index = target.0;
     for target_condition in &remove_target {
         let condition_id = ID::from(*target_condition);
-        let removed = if let Some(target_side) = battle.sides.get_mut(target_side_index) {
-            target_side.remove_side_condition(&condition_id)
-        } else {
-            false
-        };
+        let removed = battle.remove_side_condition(target_side_index, &condition_id);
 
         if removed {
             // if (!removeAll.includes(targetCondition)) continue;
@@ -151,11 +147,7 @@ pub fn on_hit(
     let source_side_index = source.0;
     for side_condition in &remove_all {
         let condition_id = ID::from(*side_condition);
-        let removed = if let Some(source_side) = battle.sides.get_mut(source_side_index) {
-            source_side.remove_side_condition(&condition_id)
-        } else {
-            false
-        };
+        let removed = battle.remove_side_condition(source_side_index, &condition_id);
 
         if removed {
             // this.add('-sideend', source.side, this.dex.conditions.get(sideCondition).name, '[from] move: Defog', `[of] ${source}`);

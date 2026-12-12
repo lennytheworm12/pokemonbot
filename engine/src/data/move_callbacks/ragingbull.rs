@@ -34,9 +34,9 @@ pub fn on_try_hit(
         target_pokemon.side_index
     };
 
-    battle.sides[target_side].remove_side_condition(&ID::from("reflect"));
-    battle.sides[target_side].remove_side_condition(&ID::from("lightscreen"));
-    battle.sides[target_side].remove_side_condition(&ID::from("auroraveil"));
+    battle.remove_side_condition(target_side, &ID::from("reflect"));
+    battle.remove_side_condition(target_side, &ID::from("lightscreen"));
+    battle.remove_side_condition(target_side, &ID::from("auroraveil"));
 
     EventResult::Continue
 }

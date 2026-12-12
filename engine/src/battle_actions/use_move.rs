@@ -56,6 +56,7 @@ pub fn use_move(
 
     // const moveResult = this.useMoveInner(move, pokemon, options);
     debug_elog!("[USE_MOVE] About to call use_move_inner, PRNG={}", battle.prng.call_count);
+    battle.use_move_inner_null = false;
     let move_result = use_move_inner(
         battle,
         move_data,
@@ -68,9 +69,10 @@ pub fn use_move(
     debug_elog!("[USE_MOVE] use_move_inner returned {}, PRNG={}", move_result, battle.prng.call_count);
 
     // if (oldMoveResult === pokemon.moveThisTurnResult) pokemon.moveThisTurnResult = moveResult;
+    let inner_null = std::mem::replace(&mut battle.use_move_inner_null, false);
     let current_move_result = battle.sides[side_idx].pokemon[poke_idx].move_this_turn_result;
     if old_move_result == current_move_result {
-        let new_result = if move_result { MoveResult::Success } else { MoveResult::Failed };
+        let new_result = if move_result { MoveResult::Success } else if inner_null { MoveResult::Null } else { MoveResult::Failed };
         battle.sides[side_idx].pokemon[poke_idx].move_this_turn_result = new_result;
     }
 

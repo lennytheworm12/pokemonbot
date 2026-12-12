@@ -89,7 +89,7 @@ pub fn on_hit(
         // for (const sideCondition of removeAll) {
         for condition_id in remove_all.iter() {
             // if (side.removeSideCondition(sideCondition)) {
-            let removed = battle.sides[side_index].remove_side_condition(&ID::from(*condition_id));
+            let removed = battle.remove_side_condition(side_index, &ID::from(*condition_id));
 
             if removed {
                 // this.add('-sideend', side, this.dex.conditions.get(sideCondition).name);

@@ -102,7 +102,7 @@ pub fn on_after_hit(
         };
 
         if pokemon_hp >= 0 { // current JS onAfterHit has no pokemon.hp check
-            let removed = battle.sides[pokemon_side].remove_side_condition(&ID::from(*condition_id));
+            let removed = battle.remove_side_condition(pokemon_side, &ID::from(*condition_id));
 
             if removed {
                 // this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Rapid Spin', `[of] ${pokemon}`);
@@ -255,7 +255,7 @@ pub fn on_after_sub_damage(
         };
 
         if pokemon_hp > 0 {
-            let removed = battle.sides[pokemon_side].remove_side_condition(&ID::from(*condition_id));
+            let removed = battle.remove_side_condition(pokemon_side, &ID::from(*condition_id));
 
             if removed {
                 // this.add('-sideend', pokemon.side, this.dex.conditions.get(condition).name, '[from] move: Rapid Spin', `[of] ${pokemon}`);

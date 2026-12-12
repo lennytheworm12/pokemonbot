@@ -773,35 +773,27 @@ pub fn use_move_inner(
         None,
     );
 
-    // Check if singleEvent succeeded (is truthy)
-    let try_move_single_success = !matches!(try_move_single, crate::event::EventResult::Boolean(false) |
-                                                              crate::event::EventResult::Null |
-                                                              crate::event::EventResult::Stop);
-
-    // Only call runEvent if singleEvent succeeded - matching JavaScript short-circuit behavior
-    let try_move_run = if try_move_single_success {
-        battle.run_event(
+    // JS: let tryMoveResult = singleEvent(...); if (tryMoveResult) tryMoveResult = runEvent(...);
+    //     if (!tryMoveResult) return tryMoveResult;   (null vs false matters for Stomping Tantrum)
+    use crate::event::EventResult as ER;
+    let single_null = matches!(try_move_single, ER::Null);
+    let try_move_single_success = !matches!(try_move_single, ER::Boolean(false) | ER::Null | ER::Stop);
+    let (try_move_success, run_null) = if try_move_single_success {
+        let r = battle.run_event(
             "TryMove",
             Some(crate::event::EventTarget::Pokemon(pokemon_pos)),
             Some(final_target),
             Some(&move_effect),
-            crate::event::EventResult::Number(1),
+            ER::Number(1),
             false,
             false,
-        ).is_truthy()
+        );
+        (r.is_truthy(), matches!(r, ER::Null))
     } else {
-        // singleEvent failed, so the overall result will be false anyway
-        // We skip runEvent to match JavaScript's short-circuit behavior
-        true
+        (false, false)
     };
-
-    let try_move_success = try_move_single_success && try_move_run;
-
     if !try_move_success {
-        if let Some(ref am) = battle.active_move {
-            am.borrow_mut().mindblown_recoil = false;
-        }
-        debug_elog!("[USE_MOVE_INNER] TryMove failed, returning false");
+        battle.use_move_inner_null = if try_move_single_success { run_null } else { single_null };
         return false;
     }
 

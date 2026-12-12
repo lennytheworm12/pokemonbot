@@ -91,7 +91,7 @@ pub fn hit_step_break_protect(
         if battle.gen >= 6 || !is_ally {
             let side_effects = ["craftyshield", "matblock", "quickguard", "wideguard"];
             for &effectid in &side_effects {
-                if battle.sides[target_pos.0].remove_side_condition(&ID::from(effectid)) {
+                if battle.remove_side_condition(target_pos.0, &ID::from(effectid)) {
                     broke = true;
                 }
             }

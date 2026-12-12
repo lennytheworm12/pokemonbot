@@ -125,8 +125,7 @@ pub mod condition {
             );
 
             // pokemon.side.removeSideCondition('toxicspikes');
-            let side = &mut battle.sides[pokemon.0];
-            side.remove_side_condition(&ID::from("toxicspikes"));
+            battle.remove_side_condition(pokemon.0, &ID::from("toxicspikes"));
         } else {
             // else if (pokemon.hasType('Steel') || pokemon.hasItem('heavydutyboots'))
             let (has_steel_type, has_heavy_duty_boots) = {

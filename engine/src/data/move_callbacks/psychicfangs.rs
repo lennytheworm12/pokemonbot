@@ -27,9 +27,9 @@ pub fn on_try_hit(
     // pokemon.side.removeSideCondition('lightscreen');
     // pokemon.side.removeSideCondition('auroraveil');
     if side_idx < battle.sides.len() {
-        battle.sides[side_idx].remove_side_condition(&ID::from("reflect"));
-        battle.sides[side_idx].remove_side_condition(&ID::from("lightscreen"));
-        battle.sides[side_idx].remove_side_condition(&ID::from("auroraveil"));
+        battle.remove_side_condition(side_idx, &ID::from("reflect"));
+        battle.remove_side_condition(side_idx, &ID::from("lightscreen"));
+        battle.remove_side_condition(side_idx, &ID::from("auroraveil"));
     }
 
     EventResult::Continue

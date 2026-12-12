@@ -81,7 +81,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 }
 
                 // side.removeSideCondition(sideCondition);
-                battle.sides[side_index].remove_side_condition(&condition_id);
+                battle.remove_side_condition(side_index, &condition_id);
             }
         }
     }

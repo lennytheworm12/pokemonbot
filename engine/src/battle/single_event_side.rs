@@ -165,3 +165,18 @@ impl Battle {
         }
     }
 }
+
+impl Battle {
+    /// JS: side.removeSideCondition(status) — fires SideEnd before deleting.
+    pub fn remove_side_condition(&mut self, side_idx: usize, id: &ID) -> bool {
+        let present = self.sides.get(side_idx).map_or(false, |s| s.side_conditions.contains_key(id));
+        if !present {
+            return false;
+        }
+        self.single_event_side("SideEnd", id, side_idx, None, None, None);
+        if let Some(side) = self.sides.get_mut(side_idx) {
+            side.side_conditions.shift_remove(id);
+        }
+        true
+    }
+}
