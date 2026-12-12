@@ -133,7 +133,15 @@ impl Pokemon {
         if !is_permanent {
             // const apparentSpecies = this.illusion ? this.illusion.species.name : species.baseSpecies;
             // Note: Illusion not implemented yet, use actual species
-            let apparent_species = species_base_species.unwrap_or_else(|| species_name.clone());
+            // JS (non-permanent): this.illusion ? this.illusion.species.name : species.name
+            let _ = &species_base_species;
+            let apparent_species = {
+                let p = &battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1];
+                match p.illusion {
+                    Some(ill) => { let sid = battle.sides[pokemon_pos.0].pokemon[ill].species_id.clone(); battle.dex.species().get(sid.as_str()).map(|sp| sp.name.clone()).unwrap_or_else(|| sid.to_string()) }
+                    None => species_name.clone(),
+                }
+            };
 
             // if (source?.effectType === 'Ability')
             if let Some(ref src) = source {

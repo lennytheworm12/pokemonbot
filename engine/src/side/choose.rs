@@ -470,7 +470,7 @@ impl Side {
                     }
                     updated
                 });
-            } else if self.pokemon[poke_idx].maybe_locked.unwrap_or(false) {
+            } else if self.pokemon[poke_idx].maybe_trapped {
                 self.choice.cant_undo = true;
             }
         } else if self.request_state == RequestState::Switch {

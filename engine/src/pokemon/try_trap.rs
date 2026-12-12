@@ -13,7 +13,7 @@ impl Pokemon {
     //
     pub fn try_trap(battle: &mut Battle, pokemon_pos: (usize, usize), is_hidden: bool) -> bool {
         // JS: if (!this.runStatusImmunity('trapped')) return false;
-        let can_be_trapped = Pokemon::run_status_immunity(battle, pokemon_pos, "trapped", false);
+        let can_be_trapped = Pokemon::run_trapping_immunity(battle, pokemon_pos, false);
 
         if !can_be_trapped {
             return false;

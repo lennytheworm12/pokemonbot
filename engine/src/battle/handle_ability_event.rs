@@ -583,17 +583,17 @@ impl Battle {
             "FoeAfterBoost" => ability_callbacks::dispatch_on_foe_after_boost(
                 self,
                 ability_id.as_str(),
-                Some(pokemon_pos), event_source_pos, event_effect.as_ref()
+                Some(event_target_pos.unwrap_or(pokemon_pos)), event_source_pos, event_effect.as_ref()
             ),
             "FoeMaybeTrapPokemon" => ability_callbacks::dispatch_on_foe_maybe_trap_pokemon(
                 self,
                 ability_id.as_str(),
-                pokemon_pos, event_source_pos
+                event_target_pos.unwrap_or(pokemon_pos), event_source_pos
             ),
             "FoeTrapPokemon" => ability_callbacks::dispatch_on_foe_trap_pokemon(
                 self,
                 ability_id.as_str(),
-                pokemon_pos,
+                event_target_pos.unwrap_or(pokemon_pos),
             ),
             "FoeTryEatItem" => ability_callbacks::dispatch_on_foe_try_eat_item(
                 self,
