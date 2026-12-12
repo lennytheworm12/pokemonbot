@@ -50,3 +50,6 @@ pub fn qtrace() -> bool {
     static Q: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *Q.get_or_init(|| std::env::var("QTRACE").is_ok())
 }
+
+#[global_allocator]
+static GLOBAL_ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;

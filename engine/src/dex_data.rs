@@ -56,6 +56,17 @@ pub fn to_id(text: &str) -> String {
     // Normalize to NFD (decomposed form) to match JSON data format
     // This ensures "é" (U+00E9) becomes "e" + "́" (U+0301)
     // Then we filter for ASCII characters, keeping the base letter
+    if text.is_ascii() {
+        // Fast path: NFD is the identity on ASCII.
+        let b = text.as_bytes();
+        let mut out = String::with_capacity(b.len());
+        for &c in b {
+            if c.is_ascii_alphanumeric() {
+                out.push(c.to_ascii_lowercase() as char);
+            }
+        }
+        return out;
+    }
     text.nfd()
         .filter(|c| c.is_ascii_alphanumeric())
         .map(|c| c.to_ascii_lowercase())

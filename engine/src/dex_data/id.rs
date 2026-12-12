@@ -18,6 +18,10 @@ pub struct ID(Arc<str>);
 impl ID {
     /// Create a new ID from a string, converting to lowercase and removing non-alphanumeric chars
     pub fn new(text: &str) -> Self {
+        // Already an ID (common case): skip the intermediate String.
+        if text.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()) {
+            return ID(Arc::from(text));
+        }
         let normalized = to_id(text);
         ID(Arc::from(normalized))
     }

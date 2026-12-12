@@ -49,7 +49,7 @@ pub struct Battle {
     /// Dex for accessing Pokemon data
     /// JavaScript: readonly dex: ModdedDex
     #[serde(skip)]
-    pub dex: crate::dex::Dex,
+    pub dex: crate::dex::global_dex::DexRef,
     /// Rule table for format rules
     /// JavaScript: readonly ruleTable: Map<string, string>
     #[serde(skip)]

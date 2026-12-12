@@ -65,7 +65,135 @@ fn extra_has_callback(extra: &std::collections::HashMap<String, serde_json::Valu
     false
 }
 
+
+thread_local! {
+    /// event id -> effect id -> per-kind result (0 unknown, 1 false, 2 true). Callback presence only
+    /// depends on the static Gen 9 dex, so it is shared across battles on this thread.
+    static HAS_CALLBACK_CACHE: std::cell::RefCell<rustc_hash::FxHashMap<Box<str>, rustc_hash::FxHashMap<Box<str>, [u8; 17]>>> =
+        std::cell::RefCell::new(Default::default());
+}
+
+#[inline]
+fn cached_has_callback(kind: u8, id: &str, event_id: &str, compute: impl FnOnce() -> bool) -> bool {
+    let hit = HAS_CALLBACK_CACHE.with(|c| {
+        c.borrow().get(event_id).and_then(|m| m.get(id)).map_or(0, |a| a[kind as usize])
+    });
+    if hit != 0 {
+        return hit == 2;
+    }
+    let v = compute();
+    HAS_CALLBACK_CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        let m = match c.get_mut(event_id) { Some(m) => m, None => c.entry(Box::from(event_id)).or_default() };
+        let a = match m.get_mut(id) { Some(a) => a, None => m.entry(Box::from(id)).or_insert([0; 17]) };
+        a[kind as usize] = if v { 2 } else { 1 };
+    });
+    v
+}
+
 impl Battle {
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_status_callback(&self, status_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(0, status_id.as_str(), event_id, || self.has_status_callback_uncached(status_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_volatile_callback(&self, volatile_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(1, volatile_id.as_str(), event_id, || self.has_volatile_callback_uncached(volatile_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_slot_condition_callback(&self, slot_cond_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(2, slot_cond_id.as_str(), event_id, || self.has_slot_condition_callback_uncached(slot_cond_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_side_condition_callback(&self, side_cond_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(3, side_cond_id.as_str(), event_id, || self.has_side_condition_callback_uncached(side_cond_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_weather_callback(&self, weather_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(4, weather_id.as_str(), event_id, || self.has_weather_callback_uncached(weather_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_terrain_callback(&self, terrain_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(5, terrain_id.as_str(), event_id, || self.has_terrain_callback_uncached(terrain_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_pseudo_weather_callback(&self, pw_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(6, pw_id.as_str(), event_id, || self.has_pseudo_weather_callback_uncached(pw_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_item_id_callback(&self, item_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(7, item_id.as_str(), event_id, || self.has_item_id_callback_uncached(item_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_species_id_callback(&self, species_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(8, species_id.as_str(), event_id, || self.has_species_id_callback_uncached(species_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_move_id_callback(&self, move_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(9, move_id.as_str(), event_id, || self.has_move_id_callback_uncached(move_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn has_ability_id_callback(&self, ability_id: &ID, event_id: &str) -> bool {
+        cached_has_callback(10, ability_id.as_str(), event_id, || self.has_ability_id_callback_uncached(ability_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn ability_has_callback(&self, ability_id: &str, event_id: &str) -> bool {
+        cached_has_callback(11, ability_id, event_id, || self.ability_has_callback_uncached(ability_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn item_has_callback(&self, item_id: &str, event_id: &str) -> bool {
+        cached_has_callback(12, item_id, event_id, || self.item_has_callback_uncached(item_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn move_has_callback(&self, move_id: &str, event_id: &str) -> bool {
+        cached_has_callback(13, move_id, event_id, || self.move_has_callback_uncached(move_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn move_has_self_callback(&self, move_id: &str, event_id: &str) -> bool {
+        cached_has_callback(14, move_id, event_id, || self.move_has_self_callback_uncached(move_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn condition_has_callback(&self, condition_id: &str, event_id: &str) -> bool {
+        cached_has_callback(15, condition_id, event_id, || self.condition_has_callback_uncached(condition_id, event_id))
+    }
+
+    /// Cached: depends only on static dex data.
+    #[inline]
+    pub fn species_has_callback(&self, _species_id: &str, event_id: &str) -> bool {
+        cached_has_callback(16, _species_id, event_id, || self.species_has_callback_uncached(_species_id, event_id))
+    }
+
 
     // ============================================================================
     // SPECIALIZED CALLBACK CHECKERS
@@ -75,7 +203,7 @@ impl Battle {
 
     /// Check if a status condition has a callback for an event
     /// Status conditions: slp, psn, tox, brn, par, frz
-    pub fn has_status_callback(&self, status_id: &ID, event_id: &str) -> bool {
+    fn has_status_callback_uncached(&self, status_id: &ID, event_id: &str) -> bool {
         if status_id.is_empty() {
             return false;
         }
@@ -86,7 +214,7 @@ impl Battle {
     /// Check if a volatile condition has a callback for an event
     /// Volatiles: confusion, substitute, taunt, encore, etc.
     /// Also handles ability-embedded conditions (flashfire, etc.)
-    pub fn has_volatile_callback(&self, volatile_id: &ID, event_id: &str) -> bool {
+    fn has_volatile_callback_uncached(&self, volatile_id: &ID, event_id: &str) -> bool {
         if volatile_id.is_empty() {
             return false;
         }
@@ -151,7 +279,7 @@ impl Battle {
     /// Check if a slot condition has a callback for an event
     /// Slot conditions: healingwish, lunardance, wish, futuremove, etc.
     /// Many slot conditions are move-embedded (defined in moves.ts, not conditions.ts)
-    pub fn has_slot_condition_callback(&self, slot_cond_id: &ID, event_id: &str) -> bool {
+    fn has_slot_condition_callback_uncached(&self, slot_cond_id: &ID, event_id: &str) -> bool {
         if slot_cond_id.is_empty() {
             return false;
         }
@@ -200,7 +328,7 @@ impl Battle {
 
     /// Check if a side condition has a callback for an event
     /// Side conditions: spikes, stealthrock, reflect, lightscreen, etc.
-    pub fn has_side_condition_callback(&self, side_cond_id: &ID, event_id: &str) -> bool {
+    fn has_side_condition_callback_uncached(&self, side_cond_id: &ID, event_id: &str) -> bool {
         if side_cond_id.is_empty() {
             return false;
         }
@@ -228,7 +356,7 @@ impl Battle {
 
     /// Check if a weather condition has a callback for an event
     /// Weather: sunnyday, raindance, sandstorm, hail, snow
-    pub fn has_weather_callback(&self, weather_id: &ID, event_id: &str) -> bool {
+    fn has_weather_callback_uncached(&self, weather_id: &ID, event_id: &str) -> bool {
         if weather_id.is_empty() {
             return false;
         }
@@ -238,7 +366,7 @@ impl Battle {
 
     /// Check if a terrain condition has a callback for an event
     /// Terrain: electricterrain, grassyterrain, mistyterrain, psychicterrain
-    pub fn has_terrain_callback(&self, terrain_id: &ID, event_id: &str) -> bool {
+    fn has_terrain_callback_uncached(&self, terrain_id: &ID, event_id: &str) -> bool {
         if terrain_id.is_empty() {
             return false;
         }
@@ -248,7 +376,7 @@ impl Battle {
 
     /// Check if a pseudo-weather condition has a callback for an event
     /// Pseudo-weather: trickroom, gravity, magicroom, wonderroom
-    pub fn has_pseudo_weather_callback(&self, pw_id: &ID, event_id: &str) -> bool {
+    fn has_pseudo_weather_callback_uncached(&self, pw_id: &ID, event_id: &str) -> bool {
         if pw_id.is_empty() {
             return false;
         }
@@ -258,7 +386,7 @@ impl Battle {
 
     /// Check if an item has a callback for an event (ID version)
     /// Wrapper for item_has_callback that takes &ID for consistency
-    pub fn has_item_id_callback(&self, item_id: &ID, event_id: &str) -> bool {
+    fn has_item_id_callback_uncached(&self, item_id: &ID, event_id: &str) -> bool {
         if item_id.is_empty() {
             return false;
         }
@@ -267,7 +395,7 @@ impl Battle {
 
     /// Check if a species has a callback for an event (ID version)
     /// Wrapper for species_has_callback that takes &ID for consistency
-    pub fn has_species_id_callback(&self, species_id: &ID, event_id: &str) -> bool {
+    fn has_species_id_callback_uncached(&self, species_id: &ID, event_id: &str) -> bool {
         if species_id.is_empty() {
             return false;
         }
@@ -277,7 +405,7 @@ impl Battle {
     /// Check if a move has a callback for an event (ID version)
     /// Wrapper for move_has_callback that takes &ID for consistency
     // TODO: Verify move parameter type matches JavaScript's ActiveMove usage
-    pub fn has_move_id_callback(&self, move_id: &ID, event_id: &str) -> bool {
+    fn has_move_id_callback_uncached(&self, move_id: &ID, event_id: &str) -> bool {
         if move_id.is_empty() {
             return false;
         }
@@ -286,7 +414,7 @@ impl Battle {
 
     /// Check if an ability has a callback for an event (ID version)
     /// Wrapper for ability_has_callback that takes &ID for consistency
-    pub fn has_ability_id_callback(&self, ability_id: &ID, event_id: &str) -> bool {
+    fn has_ability_id_callback_uncached(&self, ability_id: &ID, event_id: &str) -> bool {
         if ability_id.is_empty() {
             return false;
         }
@@ -322,7 +450,7 @@ impl Battle {
     // INTERNAL HELPER FUNCTIONS
     // These are the underlying implementations used by the specialized functions.
     // ============================================================================
-    pub fn ability_has_callback(&self, ability_id: &str, event_id: &str) -> bool {
+    fn ability_has_callback_uncached(&self, ability_id: &str, event_id: &str) -> bool {
         // Gen 5+ special case: abilities use onStart during SwitchIn events
         // This matches JavaScript getCallback() behavior
         // JavaScript: if (callback === undefined && target instanceof Pokemon && this.gen >= 5 && callbackName === 'onSwitchIn' &&
@@ -367,7 +495,7 @@ impl Battle {
     }
 
     /// Check if a an item has a callback for an event
-    pub fn item_has_callback(&self, item_id: &str, event_id: &str) -> bool {
+    fn item_has_callback_uncached(&self, item_id: &str, event_id: &str) -> bool {
         debug_elog!("[ITEM_HAS_CALLBACK] item_id={}, event_id={}", item_id, event_id);
         // Gen 5+ special case: items use onStart during SwitchIn events
         // This matches JavaScript getCallback() behavior (same logic as abilities)
@@ -430,7 +558,7 @@ impl Battle {
 
     /// Check if a move has a callback for an event
     // TODO: Verify move parameter type matches JavaScript's ActiveMove usage
-    pub fn move_has_callback(&self, move_id: &str, event_id: &str) -> bool {
+    fn move_has_callback_uncached(&self, move_id: &str, event_id: &str) -> bool {
         debug_elog!("[MOVE_HAS_CALLBACK] move_id={}, event_id={}", move_id, event_id);
         // Look up the move in dex data and check its extra field for callback boolean
         if let Some(move_data) = self.dex.moves().get(move_id) {
@@ -471,7 +599,7 @@ impl Battle {
     /// Check if a move has a SELF callback for an event
     /// Self callbacks are in the self: { } object and target the move user, not the target
     // TODO: Verify move parameter type matches JavaScript's ActiveMove usage
-    pub fn move_has_self_callback(&self, move_id: &str, event_id: &str) -> bool {
+    fn move_has_self_callback_uncached(&self, move_id: &str, event_id: &str) -> bool {
         debug_elog!("[MOVE_HAS_SELF_CALLBACK] move_id={}, event_id={}", move_id, event_id);
         // Look up the move in dex data and check its extra field for callback boolean
         if let Some(move_data) = self.dex.moves().get(move_id) {
@@ -520,7 +648,7 @@ impl Battle {
     ///
     /// This prevents false positives where we'd add handlers for callbacks
     /// that don't exist, which would cause incorrect speed_sort shuffling.
-    pub fn condition_has_callback(&self, condition_id: &str, event_id: &str) -> bool {
+    fn condition_has_callback_uncached(&self, condition_id: &str, event_id: &str) -> bool {
         debug_elog!("[CONDITION_HAS_CALLBACK] condition_id={}, event_id={}", condition_id, event_id);
 
         // Special case: conditions don't have onAnySwitchIn
@@ -615,7 +743,7 @@ impl Battle {
     }
 
     /// Check if a species has a callback for an event
-    pub fn species_has_callback(&self, _species_id: &str, event_id: &str) -> bool {
+    fn species_has_callback_uncached(&self, _species_id: &str, event_id: &str) -> bool {
         // Species don't have onAnySwitchIn
         if event_id == "onAnySwitchIn" {
             return false;

@@ -35,3 +35,27 @@ impl Dex {
         GLOBAL_DEX.clone()
     }
 }
+
+/// Shared read-only handle to the global Dex (battles never mutate it, so no per-battle copy).
+#[derive(Clone, Copy)]
+pub struct DexRef(pub &'static Dex);
+
+impl Default for DexRef {
+    fn default() -> Self {
+        DexRef(&GLOBAL_DEX)
+    }
+}
+
+impl std::ops::Deref for DexRef {
+    type Target = Dex;
+    #[inline]
+    fn deref(&self) -> &Dex {
+        self.0
+    }
+}
+
+impl std::fmt::Debug for DexRef {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("DexRef(global)")
+    }
+}

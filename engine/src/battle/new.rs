@@ -41,7 +41,7 @@ impl Battle {
         let sides = Vec::new(); // Sides will be added via set_player
 
         // Load dex from global cache (parsed once, cloned for each battle)
-        let dex = crate::dex::Dex::global();
+        let dex = crate::dex::global_dex::DexRef::default();
 
         // Load rule_table from format
         // JavaScript: this.ruleTable = this.dex.formats.getRuleTable(this.format);

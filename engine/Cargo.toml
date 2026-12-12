@@ -28,7 +28,15 @@ regex = "1.10"
 indexmap = { version = "2.0", features = ["serde"] }
 # Parallel iteration
 rayon = "1.10"
+# Fast non-cryptographic hasher for hot lookup caches
+rustc-hash = "2"
+# Faster allocator (the engine allocates heavily; ~35% of time was in glibc malloc)
+mimalloc = { version = "0.1", default-features = false }
 
 [profile.release]
 lto = true
 codegen-units = 1
+
+[profile.profiling]
+inherits = "release"
+debug = true
