@@ -26,7 +26,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {Dex} from '@pkmn/dex';
 
-import {calcSpecs, hpBucket, keyOf, makeMon, moveInfo, nameOf, remember, sideState} from './features.mjs';
+import {calcDamage, hpBucket, keyOf, makeMon, moveInfo, nameOf, remember, sideState} from './features.mjs';
 
 export const N_PARTICLES = 128;
 // Sets that damage features average over (each costs a damage calc per move).
@@ -330,11 +330,10 @@ export function foeCalcSpec(snap, set) {
 function rolls(attacker, defender, moveId, field) {
   const key = 'r|' + moveId + '|' + keyOf(attacker) + keyOf(defender) + keyOf(field);
   return remember(key, () => {
-    const {r, def} = calcSpecs(attacker, defender, moveInfo(moveId).name, field);
-    const d = r.damage;
-    if (typeof d === 'number') return {rolls: [d], maxHP: def.maxHP()};
+    const {damage: d, maxHP} = calcDamage(attacker, defender, moveInfo(moveId).name, field);
+    if (typeof d === 'number') return {rolls: [d], maxHP};
     if (Array.isArray(d[0])) return null; // multi-hit: per-hit rolls, not worth modelling
-    return {rolls: d, maxHP: def.maxHP()};
+    return {rolls: d, maxHP};
   });
 }
 

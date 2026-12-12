@@ -8,6 +8,8 @@
 import {Pokemon, Move, Field, Generations} from '@smogon/calc';
 import gen789 from '@smogon/calc/dist/mechanics/gen789.js';
 import {Dex} from '@pkmn/dex';
+import {createRequire} from 'node:module';
+import * as fastcalc from './fastcalc.mjs';
 
 export const GEN = Generations.get(9);
 const UNKNOWN_EVS = {hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84};
@@ -257,24 +259,89 @@ export function calcSpecs(attacker, defender, moveName, field) {
   return {r, def};
 }
 
+// --- Rust port (calc/, loaded as WebAssembly) -------------------------------------------
+//
+// The same calc compiled from Rust, several times faster; sim/scripts/check_fastcalc.mjs checks
+// it against @smogon/calc on random matchups, and bench_features.mjs --src checks that features
+// come out byte-identical. POKEBOT_CALC=js switches back to @smogon/calc.
+// The port follows one @smogon/calc version; if package.json moves to another, use the JS calc
+// until the port is updated (calc/README.md).
+const CALC_VERSION = createRequire(import.meta.url)('@smogon/calc/package.json').version;
+export const USE_WASM = process.env.POKEBOT_CALC !== 'js' && fastcalc.portedVersion() === CALC_VERSION;
+if (process.env.POKEBOT_CALC !== 'js' && !USE_WASM) {
+  console.error(`pokecalc was ported from @smogon/calc ${fastcalc.portedVersion()}, installed is ${CALC_VERSION}: using the JS calc`);
+}
+let WMONS = new Map();
+let WFIELDS = new Map();
+const WMOVES = new Map();
+
+/** Registered spec: {h, maxHP, spe}. Specs and fields are dropped together when the table fills. */
+function wmonOf(spec) {
+  const k = keyOf(spec);
+  let m = WMONS.get(k);
+  if (m === undefined) {
+    if (WMONS.size >= TEMPLATE_MAX || WFIELDS.size >= TEMPLATE_MAX) {
+      fastcalc.clear();
+      WMONS = new Map();
+      WFIELDS = new Map();
+    }
+    WMONS.set(k, m = fastcalc.addMon(spec));
+  }
+  return m;
+}
+
+function wfieldOf(field) {
+  const k = keyOf(field);
+  let f = WFIELDS.get(k);
+  if (f === undefined) WFIELDS.set(k, f = fastcalc.addField(field));
+  return f;
+}
+
+function wmoveOf(name) {
+  let m = WMOVES.get(name);
+  if (m === undefined) WMOVES.set(name, m = fastcalc.addMove(name));
+  return m;
+}
+
+/** [lo, hi] of calcSpecs(...).r.range(), and the defender's max HP. */
+export function calcRange(attacker, defender, moveName, field) {
+  if (!USE_WASM) {
+    const {r, def} = calcSpecs(attacker, defender, moveName, field);
+    const [lo, hi] = r.range();
+    return [lo, hi, def.maxHP()];
+  }
+  const d = wmonOf(defender);
+  const a = wmonOf(attacker);
+  return fastcalc.range(a.h, d.h, wmoveOf(moveName), wfieldOf(field));
+}
+
+/** calcSpecs(...).r.damage, and the defender's max HP. */
+export function calcDamage(attacker, defender, moveName, field) {
+  if (!USE_WASM) {
+    const {r, def} = calcSpecs(attacker, defender, moveName, field);
+    return {damage: r.damage, maxHP: def.maxHP()};
+  }
+  const d = wmonOf(defender);
+  const a = wmonOf(attacker);
+  return fastcalc.damage(a.h, d.h, wmoveOf(moveName), wfieldOf(field));
+}
+
 export function percent(attacker, defender, moveId, field) {
   const info = moveInfo(moveId);
   if (info.category === 'Status') return [0, 0];
   const key = 'd|' + moveId + '|' + keyOf(attacker) + keyOf(defender) + keyOf(field);
   return remember(key, () => {
-    const {r, def} = calcSpecs(attacker, defender, info.name, field);
-    const [lo, hi] = r.range();
-    const max = def.maxHP();
+    const [lo, hi, max] = calcRange(attacker, defender, info.name, field);
     return [lo / max, hi / max];
   });
 }
 
 export function speedOf(spec) {
-  return remember('s|' + keyOf(spec), () => templateOf(spec).stats.spe);
+  return remember('s|' + keyOf(spec), () => (USE_WASM ? wmonOf(spec).spe : templateOf(spec).stats.spe));
 }
 
 function typesOf(spec) {
-  return remember('t|' + keyOf(spec), () => templateOf(spec).types);
+  return remember('t|' + keyOf(spec), () => (USE_WASM ? fastcalc.monTypes(wmonOf(spec).h) : templateOf(spec).types));
 }
 
 function typeEff(attackType, defTypes) {

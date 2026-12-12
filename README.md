@@ -29,7 +29,8 @@ Python (agents, training)                       Node (sim/)
 scripts/round_robin.py                          worker.mjs    JSON lines over stdin/stdout
   pokebot.sim.play_battles  ── "advance" ──►      src/host.mjs      @pkmn/sim battles
     WorkerPool (N processes)  ◄── decisions ──    src/observation.mjs  per-player view
-    agents: random/maxdmg/heuristic               src/features.mjs     @smogon/calc damage
+    agents: random/maxdmg/heuristic               src/features.mjs     damage (calc/, Rust port
+                                                                       of @smogon/calc, as WASM)
 ```
 
 - **One worker = one Node process hosting many battles.** Each message to a worker carries
@@ -226,6 +227,7 @@ src/pokebot/encoding/   observation -> arrays (+ dex vocab)
 src/pokebot/model/      PyTorch: state embedder, policy (entity + history transformers)
 src/pokebot/imitation/  replay dataset shards and behavior-cloning training
 sim/src/replay.mjs      replay log -> per-player observations + actions
+calc/                   Rust port of @smogon/calc's Gen 9 damage calc (built to sim/calc/pokecalc.wasm)
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 data/stats/             compacted Smogon usage stats (priors for the belief)
 src/pokebot/rating.py   internal Elo-scale ratings + results store (scripts/rate.py)
