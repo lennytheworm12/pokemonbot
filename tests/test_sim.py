@@ -1,5 +1,6 @@
 """End-to-end tests against the real Showdown engine. Skipped when Node or the sim's npm
 packages are missing."""
+import pickle
 import random
 import shutil
 
@@ -162,3 +163,9 @@ def test_belief_dedup_gives_identical_observations_and_encodings(pool, packed):
                 assert ea[k].dtype == eb[k].dtype and ea[k].tobytes() == eb[k].tobytes(), k
             n += 1
     assert n > 100
+
+
+def test_sim_error_survives_pickling():
+    """Actor processes send errors back pickled; a SimError that can't be unpickled breaks the pool."""
+    e = pickle.loads(pickle.dumps(SimError("internal", "bad handle")))
+    assert (e.kind, e.message, str(e)) == ("internal", "bad handle", "[internal] bad handle")

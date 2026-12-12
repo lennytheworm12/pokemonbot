@@ -275,18 +275,22 @@ let WMONS = new Map();
 let WFIELDS = new Map();
 const WMOVES = new Map();
 
-/** Registered spec: {h, maxHP, spe}. Specs and fields are dropped together when the table fills. */
+/** Drops all specs and fields once a table is nearly full. Dropping makes every handle invalid,
+ * so this runs before a calc looks up its handles, never between them; the slack leaves room
+ * for the two specs and one field a calc can add. */
+function wmakeRoom() {
+  if (WMONS.size >= TEMPLATE_MAX - 2 || WFIELDS.size >= TEMPLATE_MAX - 2) {
+    fastcalc.clear();
+    WMONS = new Map();
+    WFIELDS = new Map();
+  }
+}
+
+/** Registered spec: {h, maxHP, spe}. Call wmakeRoom() first. */
 function wmonOf(spec) {
   const k = keyOf(spec);
   let m = WMONS.get(k);
-  if (m === undefined) {
-    if (WMONS.size >= TEMPLATE_MAX || WFIELDS.size >= TEMPLATE_MAX) {
-      fastcalc.clear();
-      WMONS = new Map();
-      WFIELDS = new Map();
-    }
-    WMONS.set(k, m = fastcalc.addMon(spec));
-  }
+  if (m === undefined) WMONS.set(k, m = fastcalc.addMon(spec));
   return m;
 }
 
@@ -310,6 +314,7 @@ export function calcRange(attacker, defender, moveName, field) {
     const [lo, hi] = r.range();
     return [lo, hi, def.maxHP()];
   }
+  wmakeRoom();
   const d = wmonOf(defender);
   const a = wmonOf(attacker);
   return fastcalc.range(a.h, d.h, wmoveOf(moveName), wfieldOf(field));
@@ -321,6 +326,7 @@ export function calcDamage(attacker, defender, moveName, field) {
     const {r, def} = calcSpecs(attacker, defender, moveName, field);
     return {damage: r.damage, maxHP: def.maxHP()};
   }
+  wmakeRoom();
   const d = wmonOf(defender);
   const a = wmonOf(attacker);
   return fastcalc.damage(a.h, d.h, wmoveOf(moveName), wfieldOf(field));
@@ -337,11 +343,11 @@ export function percent(attacker, defender, moveId, field) {
 }
 
 export function speedOf(spec) {
-  return remember('s|' + keyOf(spec), () => (USE_WASM ? wmonOf(spec).spe : templateOf(spec).stats.spe));
+  return remember('s|' + keyOf(spec), () => (USE_WASM ? (wmakeRoom(), wmonOf(spec).spe) : templateOf(spec).stats.spe));
 }
 
 function typesOf(spec) {
-  return remember('t|' + keyOf(spec), () => (USE_WASM ? fastcalc.monTypes(wmonOf(spec).h) : templateOf(spec).types));
+  return remember('t|' + keyOf(spec), () => (USE_WASM ? (wmakeRoom(), fastcalc.monTypes(wmonOf(spec).h)) : templateOf(spec).types));
 }
 
 function typeEff(attackType, defTypes) {
