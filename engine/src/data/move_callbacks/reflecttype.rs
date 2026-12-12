@@ -124,6 +124,8 @@ pub fn on_hit(
         ],
     );
 
+    // const oldApparentType = source.apparentType;
+    let old_apparent_type = battle.pokemon_at(source_pos.0, source_pos.1).map(|p| p.apparent_type.clone()).unwrap_or_default();
     // source.setType(newBaseTypes);
     // source.addedType = target.addedType;
     let target_added_type = {
@@ -141,6 +143,17 @@ pub fn on_hit(
         None => return EventResult::Continue,
     };
     source.added_type = target_added_type;
+
+    // JS: source.knownType = target.isAlly(source) && target.knownType;
+    //     if (!source.knownType) source.apparentType = oldApparentType;
+    let kt = source_pos.0 == target_pos.0
+        && battle.pokemon_at(target_pos.0, target_pos.1).map_or(false, |t| t.known_type);
+    if let Some(source) = battle.pokemon_at_mut(source_pos.0, source_pos.1) {
+        source.known_type = kt;
+        if !kt {
+            source.apparent_type = old_apparent_type;
+        }
+    }
 
     EventResult::Continue
 }

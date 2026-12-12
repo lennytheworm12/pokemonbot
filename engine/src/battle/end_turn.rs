@@ -765,6 +765,9 @@ impl Battle {
                         if let Some(ref ah) = species.abilities.hidden {
                             slots.push(("H", ah.clone()));
                         }
+                        if let Some(ref s) = species.abilities.special {
+                            slots.push(("S", s.clone()));
+                        }
                         slots
                     } else {
                         Vec::new()
@@ -776,9 +779,9 @@ impl Battle {
 
                         // JS: if (abilityName === source.ability) continue;
                         // Pokemon event was already run above so we don't need to run it again
-                        if ability_id == current_ability {
-                            continue;
-                        }
+                        // JS compares the ability *name* to source.ability (an id), which never
+                        // matches, so every slot runs FoeMaybeTrapPokemon. Mirror that.
+                        let _ = &current_ability;
 
                         // JS: const ruleTable = this.ruleTable;
                         // JS: if ((ruleTable.has('+hackmons') || !ruleTable.has('obtainableabilities')) && !this.format.team)

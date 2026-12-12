@@ -200,6 +200,7 @@ impl Pokemon {
         // JS: this.apparentType = rawSpecies.types.join('/');
         // JS: this.addedType = species.addedType || '';
         // JS: this.knownType = true;
+        self.known_type = true;
         self.types = types.clone();
         self.base_types = types.clone();
         // JavaScript: this.addedType = species.addedType || '';

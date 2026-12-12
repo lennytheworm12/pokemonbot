@@ -121,6 +121,9 @@ impl Pokemon {
         // Extract gen value upfront (before any mutable borrows)
         let gen = battle.gen;
 
+        // JS: this.knownType = this.isAlly(pokemon) && pokemon.knownType;
+        let new_known_type = pokemon_pos.0 == target_pos.0
+            && battle.pokemon_at(target_pos.0, target_pos.1).map_or(false, |t| t.known_type);
         // Phase 1: Extract target data immutably
         // Note: target_types uses get_types_full(true, true) to match JS pokemon.getTypes(true, true)
         // This properly handles ability-based type changes (RKS System, Multitype) at the time of transform
@@ -265,7 +268,7 @@ impl Pokemon {
 
         // JS: this.knownType = this.isAlly(pokemon) && pokemon.knownType;
         // Note: JavaScript knownType is boolean (is type publicly known), Rust known_type is Option<String> (what type is known for Illusion)
-        // Different semantics, so not setting known_type here
+        self_pokemon_mut.known_type = new_known_type;
 
         // JS: this.apparentType = pokemon.apparentType;
         // ✅ NOW IMPLEMENTED: apparentType copying from target
@@ -493,6 +496,7 @@ impl Pokemon {
         if let Some(tera_type) = self_terastallized {
             // JavaScript: this.apparentType = this.terastallized;
             self_pokemon_mut.apparent_type = tera_type;
+            self_pokemon_mut.known_type = true;
         }
         // Note: Not setting known_type as it has different semantics in Rust (Option<String> vs boolean)
 

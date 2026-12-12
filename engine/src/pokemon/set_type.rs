@@ -114,7 +114,7 @@ impl Pokemon {
         // Note: JavaScript uses boolean knownType, but Rust uses Option<String> known_type for Illusion mechanics
         // These are different concepts - JS tracks "is type known?", Rust tracks "what type is known?"
         // In JavaScript, setType sets knownType = true to indicate the type is now publicly known
-        // In Rust, this field is used differently (for Illusion breaking), so we don't set it here
+        pokemon.known_type = true;
 
         // JS: this.apparentType = this.types.join('/');
         // JavaScript: this.apparentType = this.types.join('/');

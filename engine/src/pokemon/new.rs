@@ -351,7 +351,7 @@ impl Pokemon {
             // JavaScript: this.addedType = '';
             added_type: String::new(),
             base_types: species_types.clone(),
-            known_type: false, // Initially false, set to true when type becomes known
+            known_type: true, // JS: this.knownType = true
             // JavaScript: this.apparentType = this.baseSpecies.types.join('/');
             apparent_type: species_types.join("/"),
 
