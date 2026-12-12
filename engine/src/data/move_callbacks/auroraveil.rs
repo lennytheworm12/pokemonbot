@@ -18,8 +18,9 @@ pub fn on_try(
     _target_pos: Option<(usize, usize)>,
 ) -> EventResult {
     // return this.field.isWeather(['hail', 'snowscape']);
-    let weather_id = &battle.field.weather;
-    let is_weather_valid = weather_id == &ID::from("hail") || weather_id == &ID::from("snowscape");
+    // Field#isWeather uses effectiveWeather() (Cloud Nine / Air Lock suppress it)
+    let weather_id = battle.effective_weather();
+    let is_weather_valid = weather_id == ID::from("hail") || weather_id == ID::from("snowscape");
 
     EventResult::Boolean(is_weather_valid)
 }

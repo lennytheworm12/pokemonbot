@@ -491,28 +491,11 @@ impl Battle {
                         pokemon_pos
                     };
 
-                    // If seen pokemon is the current pokemon (no illusion), we can check directly
-                    if seen_pokemon_pos == pokemon_pos {
-                        // Get real type string from current pokemon
-                        let real_type_string = pokemon.types.join("/");
-                        // JavaScript: apparentType is string, check if it differs
-                        let apparent_type_changed = pokemon.apparent_type != real_type_string;
-
-                        if apparent_type_changed && !real_type_string.is_empty() {
-                            // Collect for later to avoid borrow checker issues with self.add()
-                            let target_arg = pokemon.to_string();
-                            let added_type_opt = pokemon.added_type.clone();
-                            type_change_messages.push((target_arg, real_type_string, added_type_opt, seen_pokemon_pos));
-                        }
-                    } else {
-                        // Different pokemon (illusion) - need to collect for later processing
-                        // We can't access the illusion target here without conflicting borrows
-                        // So we'll collect the data and process it after the loop
-                        let target_arg = pokemon.to_string();
-                        let added_type_opt = pokemon.added_type.clone();
-                        // Mark with empty string to indicate we need to fetch real_type later
-                        type_change_messages.push((target_arg, String::new(), added_type_opt, seen_pokemon_pos));
-                    }
+                    // realTypeString = seenPokemon.getTypes(true) (Type event, tera) is computed after the
+                    // mutable pass; an empty string marks it as still to be computed.
+                    let target_arg = pokemon.to_string();
+                    let added_type_opt = pokemon.added_type.clone();
+                    type_change_messages.push((target_arg, String::new(), added_type_opt, seen_pokemon_pos));
                 }
 
                 // JS: pokemon.trapped = pokemon.maybeTrapped = false;
@@ -605,7 +588,7 @@ impl Battle {
                 if let Some(seen_pokemon) = self.sides.get(seen_pokemon_pos.0)
                     .and_then(|s| s.pokemon.get(seen_pokemon_pos.1))
                 {
-                    real_type = seen_pokemon.types.join("/");
+                    real_type = seen_pokemon.get_types(self, true).join("/");
 
                     // Check if type changed
                     // JavaScript: apparentType is string, check if it differs

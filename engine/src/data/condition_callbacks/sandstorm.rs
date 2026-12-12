@@ -73,7 +73,7 @@ pub fn on_modify_sp_d(
         pokemon.has_type(battle, "rock")
     };
 
-    let is_sandstorm = battle.field.weather == ID::from("sandstorm");
+    let is_sandstorm = battle.is_weather("sandstorm");
 
     if has_rock_type && is_sandstorm {
         // return this.modify(spd, 1.5);

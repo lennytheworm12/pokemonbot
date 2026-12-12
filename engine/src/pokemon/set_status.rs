@@ -138,7 +138,10 @@ impl Pokemon {
         // JavaScript only prevents setting the SAME status, not ANY status change
         if prev_status == status {
             let move_status: Option<String> = source_effect.and_then(|e| {
-                if matches!(e.effect_type, EffectType::Move | EffectType::MoveSelf | EffectType::ZMove) {
+                if e.id.as_str() == "synchronize" && e.effect_type == EffectType::Condition {
+                    // Synchronize's bare { status, id } effect: its status travels in `name`
+                    Some(e.name.to_string())
+                } else if matches!(e.effect_type, EffectType::Move | EffectType::MoveSelf | EffectType::ZMove) {
                     battle.dex.moves().get_by_id(&e.id).and_then(|m| m.status.clone()).map(|x| x.to_string())
                 } else { None }
             });

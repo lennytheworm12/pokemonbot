@@ -150,6 +150,14 @@ impl Pokemon {
         };
 
         if is_terapagos_terastal && has_tera_shell && !is_suppressed {
+            // JS: if (move.hit === 1) delete this.abilityState.resisted; // reset for first hit
+            let mut ability_state_resisted = ability_state_resisted;
+            if active_move.hit == 1 {
+                if let Some(p) = battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) {
+                    p.ability_state.borrow_mut().resisted = None;
+                }
+                ability_state_resisted = false;
+            }
             // JS: if (this.abilityState.resisted) return -1;
             if ability_state_resisted {
                 return -1; // all hits of multi-hit move should be not very effective

@@ -546,7 +546,6 @@ pub fn dispatch_on_any_after_move(
 ) -> EventResult {
     match ability_id {
         "opportunist" => opportunist::on_any_after_move(battle),
-        "terashell" => terashell::on_any_after_move(battle),
         _ => EventResult::Continue,
     }
 }
@@ -589,7 +588,6 @@ pub fn dispatch_on_any_before_move(
     ability_id: &str,
 ) -> EventResult {
     match ability_id {
-        "terashell" => terashell::on_any_before_move(battle),
         _ => EventResult::Continue,
     }
 }

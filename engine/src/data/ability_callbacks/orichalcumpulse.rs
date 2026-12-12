@@ -58,8 +58,8 @@ pub fn on_modify_atk(battle: &mut Battle, _atk: i32, attacker_pos: (usize, usize
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let field_weather = battle.field.weather.as_str();
-        pokemon.effective_weather(battle, field_weather)
+        let field_weather = battle.effective_weather();
+        pokemon.effective_weather(battle, field_weather.as_str()).to_string()
     };
 
     debug_elog!("[ORICHALCUM] effective_weather={}", effective_weather);
