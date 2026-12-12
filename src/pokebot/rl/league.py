@@ -39,6 +39,7 @@ class LeagueConfig:
     pfsp_power: float = 2.0
     ema: float = 0.05         # weight of each new game in a member's win rate
     max_past: int = 30        # oldest snapshots beyond this are dropped from sampling
+    pfsp_anchors: bool = False  # also pick among several anchors by PFSP (default: uniformly)
 
 
 @dataclass
@@ -64,7 +65,7 @@ class League:
         if kind == "self":
             return "self"
         ms = self.of_kind(kind)
-        if kind == "past":
+        if kind == "past" or (kind == "anchor" and self.cfg.pfsp_anchors):
             w = [max(1e-3, (1 - m.winrate)) ** self.cfg.pfsp_power for m in ms]
         else:
             w = [1.0] * len(ms)

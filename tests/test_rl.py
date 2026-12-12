@@ -169,3 +169,75 @@ def test_actor_processes_play_the_same_games(tiny_ckpt, tmp_path):
                 tr.actors.close()
         outs.append([(t.battle, t.side, t.outcome, t.action.tolist(), np.round(t.logp, 4).tolist()) for t in trajs])
     assert outs[0] == outs[1] and len(outs[0]) >= 6
+
+
+def test_league_pfsp_anchors_flag():
+    lg = League(LeagueConfig(self_share=0, past_share=0, anchor_share=1, baseline_share=0, pfsp_anchors=True))
+    lg.add(Member("easy", "anchor", ckpt="x", winrate=0.95))
+    lg.add(Member("hard", "anchor", ckpt="y", winrate=0.30))
+    rng = random.Random(0)
+    picks = [lg.sample(rng) for _ in range(2000)]
+    assert picks.count("hard") > 20 * picks.count("easy")
+    lg.cfg.pfsp_anchors = False
+    picks = [lg.sample(rng) for _ in range(2000)]
+    assert 800 < picks.count("hard") < 1200
+    # Leagues saved before the flag existed still load (rl1's state.pt).
+    d = lg.to_dict()
+    del d["cfg"]["pfsp_anchors"]
+    assert League.from_dict(d).cfg.pfsp_anchors is False
+
+
+def test_average_checkpoints(tiny_ckpt, tmp_path):
+    import importlib.util
+    from pathlib import Path
+
+    from pokebot.imitation.train import load_policy
+
+    spec = importlib.util.spec_from_file_location(
+        "average_checkpoints", Path(__file__).resolve().parents[1] / "scripts" / "average_checkpoints.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    m1, _, meta = load_policy(tiny_ckpt)
+    m2, _, _ = load_policy(tiny_ckpt)
+    with torch.no_grad():
+        for p in m2.parameters():
+            p.add_(1.0)
+    p2 = tmp_path / "b.pt"
+    save_checkpoint(p2, m2, meta)
+    out = tmp_path / "avg.pt"
+    torch.save(mod.average([tiny_ckpt, p2]), out)
+    avg, _, _ = load_policy(out)
+    for a, b, c in zip(m1.parameters(), m2.parameters(), avg.parameters()):
+        assert torch.allclose(c, (a + b) / 2, atol=1e-6)
+
+
+@needs_node
+def test_training_with_ref_and_ema(tiny_ckpt, tmp_path):
+    from pokebot.imitation.train import load_policy
+    from pokebot.rl.train import RLConfig, Trainer
+
+    # Start from a different checkpoint than the KL reference.
+    m2, _, meta = load_policy(tiny_ckpt)
+    with torch.no_grad():
+        for p in m2.parameters():
+            p.mul_(0.9)
+    start = tmp_path / "start.pt"
+    save_checkpoint(start, m2, meta)
+    cfg = RLConfig(iters=2, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=1,
+                   snapshot_every=2, eval_every=2, eval_games=4, eval_vs="bc", gate="bc", eval_ema=True,
+                   ema_decay=0.5, baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    out = tmp_path / "rl"
+    tr = Trainer(out, cfg, str(start), {"bc": str(tiny_ckpt)}, log=lambda m: None, ref_ckpt=str(tiny_ckpt))
+    ref, _, _ = load_policy(tiny_ckpt)
+    for a, b in zip(tr.ref.parameters(), ref.parameters()):
+        assert torch.equal(a, b)
+    tr.run()
+    assert (out / "ema.pt").exists() and (out / "snapshots" / "ema00002.pt").exists()
+    ev = json.loads((out / "eval.jsonl").read_text().splitlines()[0])
+    assert "bc" in ev and "ema/bc" in ev
+    # EMA lies between its previous value and the live weights, so it differs from both ends.
+    assert any(not torch.equal(a, b) for a, b in zip(tr.ema.parameters(), tr.model.parameters()))
+    tr2 = Trainer(out, cfg, "ignored.pt", {}, log=lambda m: None)
+    assert tr2.ref_ckpt == str(tiny_ckpt) and tr2.init_ckpt == str(start)
+    for a, b in zip(tr2.ema.parameters(), tr.ema.parameters()):
+        assert torch.equal(a, b)
