@@ -63,3 +63,28 @@ b.ended, b.winner, b.turn, b.log, b.input_log
 
 Per-player views have `|split|` resolved the same way as `sim/src/host.mjs`. Tests:
 `cd engine/python && pytest tests` (generates fresh battles with node and replays them).
+
+## Rollouts (Node addon)
+
+The sim workers (`sim/worker.mjs` -> `sim/src/host.mjs`) can run battles on this engine instead
+of @pkmn/sim. Everything else in the worker (client views, belief, features) is unchanged and gets
+the same input, so rollouts are identical either way.
+
+```
+node engine/node/build.mjs          # needs a Rust toolchain (https://rustup.rs); writes engine/node/pokesim_node.node
+python scripts/train_rl.py ... --engine native     # or set POKESIM_ENGINE=native for any worker pool
+```
+
+`--engine` can be changed when resuming a run. Check the two engines agree on your machine:
+
+```
+cd sim
+node scripts/compare_engines.mjs --n 300 > /tmp/js.txt
+POKESIM_ENGINE=native node scripts/compare_engines.mjs --n 300 > /tmp/native.txt
+diff /tmp/js.txt /tmp/native.txt    # no output = every decision's observation, belief and features matched
+```
+
+`tests/test_native_host.py` does the same on a smaller scale (skipped until the addon is built).
+Measured in the cloud, 300 OU battles with features and belief for both sides: identical output,
+worker time 267 -> 243 ms per battle (-9%). The simulator is a small part of a worker's time; most of it
+is the client views, belief and features.

@@ -12,6 +12,7 @@ import {Dex as DataDex} from '@pkmn/dex';
 import {buildObservation} from './observation.mjs';
 import {buildFeatures} from './features.mjs';
 import {BeliefTracker} from './belief.mjs';
+import {ENGINE, NativeSim} from './native.mjs';
 
 const GENS = new Generations(DataDex);
 const SIDES = ['p1', 'p2'];
@@ -102,9 +103,14 @@ class HostedBattle {
       if (belief === true || belief?.[side]) this.beliefs[side] = new BeliefTracker(side, this.sets[side]);
     }
     this.pendingLines = {p1: [], p2: []};
-    this.sim = new Battle({formatid: format, seed, send: (type, data) => this.onSend(type, data)});
-    this.sim.setPlayer('p1', {name: 'p1', team: p1});
-    this.sim.setPlayer('p2', {name: 'p2', team: p2});
+    const send = (type, data) => this.onSend(type, data);
+    if (ENGINE === 'native') {
+      this.sim = new NativeSim({formatid: format, seed, send, p1, p2});
+    } else {
+      this.sim = new Battle({formatid: format, seed, send});
+      this.sim.setPlayer('p1', {name: 'p1', team: p1});
+      this.sim.setPlayer('p2', {name: 'p2', team: p2});
+    }
     this.flush();
   }
 
