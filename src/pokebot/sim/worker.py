@@ -14,6 +14,11 @@ Wire protocol (one JSON object per line each way):
 
     -> {"op": "stats", "teams": [packed, ...]}      real stats of each set (for evaluation)
     <- {"results": [{species: {"hp", "atk", "def", "spa", "spd", "spe"}}]}
+    -> {"op": "convert", "replays": [{"id", "log"}], "features": bool, "belief": bool}
+    <- {"results": [{"id", "ok", "error"?, "winner", "turns", "stats",
+                     "sides": {"p1": {"won", "team", "steps": [{"kind", "turn", "obs", "features"?, "action"}]}}}]}
+       Replay logs -> one trajectory per player (sim/src/replay.mjs).
+
     -> {"op": "dex", "gen": 9, "species": [name, ...], "moves": [name, ...]}
     <- {"result": {"species": {name: {name, baseSpecies, types, baseStats} | {exists: false}},
                    "moves": {name: {name, category, type} | {exists: false}}}}
@@ -168,6 +173,16 @@ class WorkerPool:
         except queue.Empty:
             raise SimError("timeout", f"no sim worker replied for {timeout_s}s") from None
         return i, self.workers[i].decode(line)
+
+    def recv_ready(self) -> list[tuple[int, dict[str, Any]]]:
+        """Every reply that has already arrived, without waiting."""
+        out = []
+        while True:
+            try:
+                i, line = self._replies.get_nowait()
+            except queue.Empty:
+                return out
+            out.append((i, self.workers[i].decode(line)))
 
     def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
         """Must not overlap with other traffic on the pool."""

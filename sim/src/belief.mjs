@@ -24,10 +24,9 @@
 // against the real ladder unchanged.
 import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
-import {calculate, Move, Field} from '@smogon/calc';
 import {Dex} from '@pkmn/dex';
 
-import {GEN, hpBucket, keyOf, makeMon, moveInfo, nameOf, remember, sideState} from './features.mjs';
+import {calcSpecs, hpBucket, keyOf, makeMon, moveInfo, nameOf, remember, sideState} from './features.mjs';
 
 export const N_PARTICLES = 128;
 // Sets that damage features average over (each costs a damage calc per move).
@@ -331,8 +330,7 @@ export function foeCalcSpec(snap, set) {
 function rolls(attacker, defender, moveId, field) {
   const key = 'r|' + moveId + '|' + keyOf(attacker) + keyOf(defender) + keyOf(field);
   return remember(key, () => {
-    const def = makeMon(defender);
-    const r = calculate(GEN, makeMon(attacker), def, new Move(GEN, moveInfo(moveId).name), new Field(field));
+    const {r, def} = calcSpecs(attacker, defender, moveInfo(moveId).name, field);
     const d = r.damage;
     if (typeof d === 'number') return {rolls: [d], maxHP: def.maxHP()};
     if (Array.isArray(d[0])) return null; // multi-hit: per-hit rolls, not worth modelling
@@ -370,7 +368,8 @@ function priorityOf(moveId, mon, ability, field) {
 }
 
 function rawSpeed(snap, set) {
-  const key = 'spe|' + JSON.stringify([snap.species, snap.level, set.nature, set.evs]);
+  // keyOf(set.evs): particles share their spread's EV object, so this is usually one lookup.
+  const key = 'spe|' + snap.species + '|' + snap.level + '|' + set.nature + '|' + keyOf(set.evs);
   return remember(key, () => makeMon({species: snap.species, opts: {level: snap.level, nature: set.nature, evs: set.evs}, hpFrac: 1}).stats.spe);
 }
 
@@ -505,8 +504,10 @@ function setKey(s) {
     STATS.map(k => s.evs[k] || 0).join('/') + '|' + (s.ivs ? s.ivs.atk : '');
 }
 
+const NATURES = new Map();
 function natureMult(nature, stat) {
-  const n = Dex.natures.get(nature);
+  let n = NATURES.get(nature);
+  if (n === undefined) NATURES.set(nature, n = Dex.natures.get(nature));
   return n.plus === stat ? 'p' : n.minus === stat ? 'm' : 'n';
 }
 

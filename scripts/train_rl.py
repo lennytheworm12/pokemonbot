@@ -1,0 +1,98 @@
+"""PPO self-play / league training from a BC checkpoint (see src/pokebot/rl/train.py).
+
+    python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
+
+Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
+flags, except --iters, --hours, --micro-batch, --actors, --workers and --per-worker). Create runs/rl1/STOP to stop cleanly after the iteration.
+Smoke test (tiny, a few minutes on CPU):
+
+    python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
+        --iters 4 --games 16 --snapshot-every 2 --eval-every 2 --eval-games 8 --workers 2
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+import time
+from pathlib import Path
+
+from pokebot.rl.league import LeagueConfig
+from pokebot.rl.ppo import PPOConfig
+from pokebot.rl.train import RLConfig, Trainer
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--init", required=True, help="BC checkpoint to start from (also the KL reference)")
+    ap.add_argument("--anchor", action="append", default=[], help="name=path of a frozen opponent, repeatable")
+    ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--iters", type=int, default=1000)
+    ap.add_argument("--hours", type=float)
+    ap.add_argument("--games", type=int, default=256, help="games per iteration")
+    ap.add_argument("--workers", type=int, default=None, help="sim processes (default 6; can be changed when resuming)")
+    ap.add_argument("--per-worker", type=int, default=None, help="battles per sim process (default 24; can be changed when resuming)")
+    ap.add_argument("--device", default="cpu")
+    ap.add_argument("--variants", action="store_true", help="opponents play usage-based variants (needs data/usage)")
+    ap.add_argument("--lr", type=float, default=3e-5)
+    ap.add_argument("--actors", type=int, default=None,
+                    help="rollout processes, each with --workers sim workers (default 1; same games; can be "
+                         "changed when resuming)")
+    ap.add_argument("--micro-batch", type=int, default=0,
+                    help="split each minibatch into pieces of this many decisions (gradient accumulation; "
+                         "same result, less GPU memory). Can be changed when resuming.")
+    ap.add_argument("--epochs", type=int, default=3)
+    ap.add_argument("--minibatch", type=int, default=4096)
+    ap.add_argument("--beta-start", type=float, default=0.10)
+    ap.add_argument("--beta-end", type=float, default=0.01)
+    ap.add_argument("--beta-iters", type=int, default=300)
+    ap.add_argument("--temperature", type=float, default=0.5, help="sampling temperature of the learner while training")
+    ap.add_argument("--shaping", type=float, default=0.0)
+    ap.add_argument("--snapshot-every", type=int, default=10)
+    ap.add_argument("--eval-every", type=int, default=10)
+    ap.add_argument("--eval-games", type=int, default=200)
+    ap.add_argument("--eval-vs", default="bc2,heuristic_belief")
+    ap.add_argument("--gate", default="bc2")
+    ap.add_argument("--baselines", default="heuristic_belief,heuristic,maxdmg")
+    ap.add_argument("--self-share", type=float, default=0.35)
+    ap.add_argument("--past-share", type=float, default=0.30)
+    ap.add_argument("--anchor-share", type=float, default=0.20)
+    ap.add_argument("--baseline-share", type=float, default=0.15)
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+
+    anchors = dict(a.split("=", 1) for a in args.anchor)
+    cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
+                   device=args.device, variants=args.variants, beta_start=args.beta_start, beta_end=args.beta_end,
+                   beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
+                   eval_every=args.eval_every, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
+                   baselines=args.baselines, seed=args.seed,
+                   ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch, epochs=args.epochs, minibatch_steps=args.minibatch),
+                   league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
+                                       anchor_share=args.anchor_share, baseline_share=args.baseline_share))
+    args.out.mkdir(parents=True, exist_ok=True)
+    log_f = open(args.out / "run.log", "a", encoding="utf-8")
+
+    def log(msg: str) -> None:
+        line = f"[{time.strftime('%H:%M:%S')}] {msg}"
+        print(line, flush=True)
+        log_f.write(line + "\n")
+        log_f.flush()
+
+    tr = Trainer(args.out, cfg, args.init, anchors, log=log)
+    # Settings a resumed run takes from the command line: length, and micro-batching (which
+    # changes memory use, not results).
+    tr.cfg.iters = args.iters
+    tr.cfg.ppo.micro_steps = args.micro_batch
+    if args.actors:
+        tr.cfg.actors = args.actors
+    if args.workers:
+        tr.cfg.workers = args.workers  # throughput only, not results
+    if args.per_worker:
+        tr.cfg.per_worker = args.per_worker
+    tr.run(hours=args.hours)
+    log(f"done at iteration {tr.iter}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

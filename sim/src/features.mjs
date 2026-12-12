@@ -5,7 +5,8 @@
 // model over opponent sets should replace this guess later.
 //
 // All damage numbers are fractions of the target's max HP.
-import {calculate, Pokemon, Move, Field, Generations} from '@smogon/calc';
+import {Pokemon, Move, Field, Generations} from '@smogon/calc';
+import gen789 from '@smogon/calc/dist/mechanics/gen789.js';
 import {Dex} from '@pkmn/dex';
 
 export const GEN = Generations.get(9);
@@ -32,16 +33,20 @@ export function nameOf(kind, id) {
   return e.exists ? e.name : undefined;
 }
 
+// Called millions of times per run, so it has its own table instead of a memo string key.
+const MOVE_INFO = new Map();
 export function moveInfo(id) {
-  return remember('m|' + id, () => {
+  let v = MOVE_INFO.get(id);
+  if (v === undefined) {
     const m = Dex.moves.get(id);
-    return {
+    MOVE_INFO.set(id, v = {
       name: m.exists ? m.name : id,
       category: m.category,
       priority: m.priority,
       accuracy: m.accuracy === true ? 1 : m.accuracy / 100,
-    };
-  });
+    });
+  }
+  return v;
 }
 
 export function sideState(conditions) {
@@ -122,17 +127,134 @@ function ownSpec(reqMon, set, {tera = false, boosts = {}} = {}) {
 }
 
 export function makeMon(spec) {
-  const mon = new Pokemon(GEN, spec.species, spec.opts);
+  // The client can report boosts past +-6 (e.g. a boost line it applies twice); the calc
+  // indexes a table with them and crashes, so clamp.
+  const boosts = spec.opts.boosts;
+  let opts = spec.opts;
+  if (boosts && Object.values(boosts).some(b => !(b >= -6 && b <= 6))) {
+    opts = {...opts, boosts: Object.fromEntries(Object.entries(boosts).map(([k, b]) => [k, Math.max(-6, Math.min(6, b || 0))]))};
+  }
+  const mon = new Pokemon(GEN, spec.species, opts);
   mon.originalCurHP = Math.max(1, Math.round(mon.maxHP() * spec.hpFrac));
   return mon;
 }
 
-// A spec is used for many calcs in one decision; serialise it once.
+// Memo keys. A spec's JSON fully describes it, but JSON keys run to hundreds of characters and
+// hashing them dominated the memo, so each distinct JSON gets a short id (e.g. "3f;") once and
+// keys are built from ids. A spec object is used for many calcs in one decision, so its id is
+// also remembered per object. Ids are never reused, so dropping the table only costs misses.
+const INTERN_MAX = 200_000;
+let SPEC_IDS = new Map();
+let nextSpecId = 0;
 const KEYS = new WeakMap();
 export function keyOf(obj) {
   let k = KEYS.get(obj);
-  if (k === undefined) KEYS.set(obj, k = JSON.stringify(obj));
+  if (k === undefined) {
+    const json = JSON.stringify(obj);
+    k = SPEC_IDS.get(json);
+    if (k === undefined) {
+      if (SPEC_IDS.size >= INTERN_MAX) SPEC_IDS = new Map();
+      SPEC_IDS.set(json, k = (nextSpecId++).toString(36) + ';');
+    }
+    KEYS.set(obj, k);
+  }
   return k;
+}
+
+// --- fast path into @smogon/calc ---------------------------------------------------------
+//
+// calculate() clones both Pokemon, the move and the field before running the mechanics, and
+// a Pokemon clone re-runs the constructor, which deep-copies the species entry and recomputes
+// stats: together most of the cost of a calc. Here each spec is built once (by id) and kept as
+// a pristine template that the mechanics never see; each calc gets a cheap copy of it whose
+// mutable parts (boosts, stats, ...) are fresh. The mechanics reassign `types` and never
+// change the species entry, so copies share it. Results are identical to calculate(); the
+// check is sim/scripts/bench_features.mjs over thousands of battles.
+const {calculateSMSSSV} = gen789;
+const TEMPLATE_MAX = 100_000;
+let MONS = new Map();
+let FIELDS = new Map();
+const MOVES = new Map();
+
+function templateOf(spec) {
+  const k = keyOf(spec);
+  let m = MONS.get(k);
+  if (m === undefined) {
+    if (MONS.size >= TEMPLATE_MAX) MONS = new Map();
+    MONS.set(k, m = makeMon(spec));
+  }
+  return m;
+}
+
+// The mechanics write to boosts, stats and rawStats (and reassign ability, item, types), never
+// to ivs, evs, moves or the species entry, so only the first three are copied.
+const MON_FIELDS = ['species', 'gen', 'name', 'types', 'level', 'gender', 'ability', 'abilityOn', 'isDynamaxed',
+  'dynamaxLevel', 'weightkg', 'alliesFainted', 'boostedStat', 'teraType', 'item', 'nature', 'ivs', 'evs', 'boosts',
+  'rawStats', 'stats', 'originalCurHP', 'status', 'toxicCounter', 'moves'];
+const PROTO = Object.getPrototypeOf(new Pokemon(GEN, 'Pikachu'));
+// Field by field, in constructor order, so copies share one hidden class (Object.assign onto
+// Object.create() was several times slower). Guarded: a calc version with other fields falls
+// back to the generic copy.
+const FIELDS_OK = Object.keys(new Pokemon(GEN, 'Pikachu')).join() === MON_FIELDS.join();
+function copyMon(t) {
+  if (!FIELDS_OK) {
+    const p = Object.assign(Object.create(Object.getPrototypeOf(t)), t);
+    p.boosts = {...t.boosts};
+    p.rawStats = {...t.rawStats};
+    p.stats = {...t.stats};
+    return p;
+  }
+  const p = Object.create(PROTO);
+  p.species = t.species;
+  p.gen = t.gen;
+  p.name = t.name;
+  p.types = t.types;
+  p.level = t.level;
+  p.gender = t.gender;
+  p.ability = t.ability;
+  p.abilityOn = t.abilityOn;
+  p.isDynamaxed = t.isDynamaxed;
+  p.dynamaxLevel = t.dynamaxLevel;
+  p.weightkg = t.weightkg;
+  p.alliesFainted = t.alliesFainted;
+  p.boostedStat = t.boostedStat;
+  p.teraType = t.teraType;
+  p.item = t.item;
+  p.nature = t.nature;
+  p.ivs = t.ivs;
+  p.evs = t.evs;
+  p.boosts = {...t.boosts};
+  p.rawStats = {...t.rawStats};
+  p.stats = {...t.stats};
+  p.originalCurHP = t.originalCurHP;
+  p.status = t.status;
+  p.toxicCounter = t.toxicCounter;
+  p.moves = t.moves;
+  return p;
+}
+
+function fieldOf(field) {
+  const k = keyOf(field);
+  let f = FIELDS.get(k);
+  if (f === undefined) {
+    if (FIELDS.size >= TEMPLATE_MAX) FIELDS = new Map();
+    FIELDS.set(k, f = new Field(field));
+  }
+  return f;
+}
+
+function moveOf(name) {
+  let m = MOVES.get(name);
+  if (m === undefined) MOVES.set(name, m = new Move(GEN, name));
+  return m;
+}
+
+/** Same result as calculate(GEN, makeMon(attacker), makeMon(defender), new Move(GEN, moveName),
+ * new Field(field)); also returns the defender template, for its max HP. */
+export function calcSpecs(attacker, defender, moveName, field) {
+  const def = templateOf(defender);
+  const r = calculateSMSSSV(GEN, copyMon(templateOf(attacker)), copyMon(def), moveOf(moveName).clone(), fieldOf(field).clone());
+  return {r, def};
 }
 
 export function percent(attacker, defender, moveId, field) {
@@ -140,8 +262,7 @@ export function percent(attacker, defender, moveId, field) {
   if (info.category === 'Status') return [0, 0];
   const key = 'd|' + moveId + '|' + keyOf(attacker) + keyOf(defender) + keyOf(field);
   return remember(key, () => {
-    const def = makeMon(defender);
-    const r = calculate(GEN, makeMon(attacker), def, new Move(GEN, info.name), new Field(field));
+    const {r, def} = calcSpecs(attacker, defender, info.name, field);
     const [lo, hi] = r.range();
     const max = def.maxHP();
     return [lo / max, hi / max];
@@ -149,11 +270,11 @@ export function percent(attacker, defender, moveId, field) {
 }
 
 export function speedOf(spec) {
-  return remember('s|' + keyOf(spec), () => makeMon(spec).stats.spe);
+  return remember('s|' + keyOf(spec), () => templateOf(spec).stats.spe);
 }
 
 function typesOf(spec) {
-  return remember('t|' + keyOf(spec), () => makeMon(spec).types);
+  return remember('t|' + keyOf(spec), () => templateOf(spec).types);
 }
 
 function typeEff(attackType, defTypes) {

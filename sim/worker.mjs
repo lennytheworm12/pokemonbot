@@ -3,6 +3,7 @@
 import {createInterface} from 'node:readline';
 import {BattleHost, SimError, teamStats, validateTeam} from './src/host.mjs';
 import {dexInfo} from './src/dex.mjs';
+import {convertReplay} from './src/replay.mjs';
 
 const host = new BattleHost();
 
@@ -19,6 +20,14 @@ function handle(msg) {
       return {results: msg.teams.map(teamStats)};
     case 'dex':
       return {result: dexInfo(msg.gen || 9, msg)};
+    case 'convert': // replays -> per-player trajectories (see src/replay.mjs)
+      return {results: msg.replays.map(r => {
+        try {
+          return {id: r.id, ok: true, ...convertReplay(r.log, {features: msg.features !== false, belief: msg.belief !== false})};
+        } catch (e) {
+          return {id: r.id, ok: false, error: {kind: e.kind || 'internal', message: e.message}};
+        }
+      })};
     case 'ping':
       return {pong: true, battles: host.battles.size};
     default:

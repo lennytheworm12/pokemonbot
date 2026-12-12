@@ -6,6 +6,7 @@ and sends it straight back, so no worker idles while another is still simulating
 """
 from __future__ import annotations
 
+import itertools
 import random
 import time
 from dataclasses import dataclass, field
@@ -15,7 +16,8 @@ from ..agents.base import Agent
 from ..decision import Decision
 from .worker import WorkerPool
 
-MAX_TURNS = 1000  # Showdown ends battles at turn 1000; this bounds our own loop.
+MAX_TURNS = 1000
+_RUNS = itertools.count()  # Showdown ends battles at turn 1000; this bounds our own loop.
 
 
 @dataclass(frozen=True)
@@ -66,6 +68,20 @@ class _Live:
     rngs: dict[str, random.Random]
     pending: list[Decision] = field(default_factory=list)
     decisions: int = 0
+    belief_seen: dict[str, dict[str, dict]] = field(default_factory=dict)  # side -> ident -> entry
+
+    def resolve_belief(self, wire: dict) -> dict:
+        """Puts back belief entries the worker sent as {"same": ident} (unchanged since this
+        side's last decision), so the observation is exactly what it would be without dedup."""
+        bel = wire["obs"].get("belief")
+        if bel is not None:
+            seen = self.belief_seen.setdefault(wire["side"], {})
+            for i, m in enumerate(bel):
+                if "same" in m:
+                    bel[i] = seen[m["same"]]
+                else:
+                    seen[m["ident"]] = m
+        return wire
 
 
 def play_battles(
@@ -75,6 +91,8 @@ def play_battles(
     per_worker: int = 16,
     keep_logs: bool = False,
     stats: RunStats | None = None,
+    batch_workers: bool = True,
+    dedup_belief: bool = True,
 ) -> list[BattleResult]:
     queue = list(specs)
     queue.reverse()  # pop() from the end keeps spec order
@@ -83,28 +101,52 @@ def play_battles(
     live: list[dict[int, _Live]] = [{} for _ in range(len(pool))]
     results: list[BattleResult] = []
     stats = stats if stats is not None else RunStats()
+    run_key = next(_RUNS)  # battle ids can repeat across calls; agents' memory keys can't
     t0 = time.perf_counter()
 
-    def next_msg(w: int) -> dict | None:
+    def start_list(w: int) -> list[dict]:
         start = []
         while queue and len(live[w]) < per_worker:
             spec = queue.pop()
             live[w][spec.id] = _Live(spec, {s: random.Random(f"{spec.seed}:{s}") for s in ("p1", "p2")})
             start.append({"id": spec.id, "format": spec.format, "seed": spec.sim_seed(),
                           "p1": spec.p1_team, "p2": spec.p2_team,
-                          "features": features, "keepLog": keep_logs,
+                          "features": features, "keepLog": keep_logs, "dedupBelief": dedup_belief,
                           "belief": {"p1": agents[spec.p1_agent].needs_belief,
-                                     "p2": agents[spec.p2_agent].needs_belief}})
-        step = []
-        for b in live[w].values():
-            if not b.pending:
-                continue
-            who = {"p1": b.spec.p1_agent, "p2": b.spec.p2_agent}
-            step.append({"id": b.spec.id,
-                         "choices": {d.side: agents[who[d.side]].act(d, b.rngs[d.side]) for d in b.pending}})
-            b.decisions += len(b.pending)
-            b.pending = []
-        return {"op": "advance", "start": start, "step": step} if start or step else None
+                                     "p2": agents[spec.p2_agent].needs_belief},
+                          "protocol": {"p1": agents[spec.p1_agent].needs_protocol,
+                                       "p2": agents[spec.p2_agent].needs_protocol}})
+        return start
+
+    def next_msgs(ws: list[int]) -> dict[int, dict]:
+        """Messages for every worker in `ws`. The pending decisions of all of them are grouped
+        by agent first, so a learned agent scores them in one batch (bigger batches, far fewer
+        GPU calls). Each battle side has its own seeded rng, so choices don't depend on how
+        decisions are batched."""
+        by_agent: dict[str, list[tuple[_Live, Decision]]] = {}
+        for w in ws:
+            for b in live[w].values():
+                for d in b.pending:
+                    who = b.spec.p1_agent if d.side == "p1" else b.spec.p2_agent
+                    by_agent.setdefault(who, []).append((b, d))
+        choices: dict[int, dict[str, str]] = {}
+        for who, items in by_agent.items():
+            picked = agents[who].act_many([(d, b.rngs[d.side]) for b, d in items])
+            for (b, d), c in zip(items, picked):
+                choices.setdefault(b.spec.id, {})[d.side] = c
+        out = {}
+        for w in ws:
+            start = start_list(w)
+            step = []
+            for b in live[w].values():
+                if not b.pending:
+                    continue
+                step.append({"id": b.spec.id, "choices": choices[b.spec.id]})
+                b.decisions += len(b.pending)
+                b.pending = []
+            if start or step:
+                out[w] = {"op": "advance", "start": start, "step": step}
+        return out
 
     def absorb(w: int, reply: dict) -> None:
         stats.host_s += reply.get("host_ms", 0.0) / 1000
@@ -112,26 +154,31 @@ def play_battles(
             b = live[w][r["id"]]
             if r["ended"]:
                 del live[w][r["id"]]
+                for side, proto in (r.get("protocol") or {}).items():
+                    who = b.spec.p1_agent if side == "p1" else b.spec.p2_agent
+                    agents[who].protocol_end((run_key, b.spec.id), side, proto["lines"])
+                for who in {b.spec.p1_agent, b.spec.p2_agent}:
+                    agents[who].end_battle((run_key, b.spec.id))
                 results.append(BattleResult(b.spec, r["winner"], r["turns"], b.decisions, r.get("log")))
             else:
-                b.pending = [Decision.from_wire(d) for d in r["decisions"]]
+                b.pending = [Decision.from_wire(b.resolve_belief(d), battle=(run_key, b.spec.id)) for d in r["decisions"]]
                 assert b.pending, f"battle {b.spec.id} is stuck: not ended and nobody to move"
 
     in_flight = 0
-    for w in range(len(pool)):
-        msg = next_msg(w)
-        if msg:
-            pool.send(w, msg)
-            in_flight += 1
+    for w, msg in next_msgs(list(range(len(pool)))).items():
+        pool.send(w, msg)
+        in_flight += 1
     # Every reply advances at least one battle by one decision: a loose but finite bound.
     for _ in range((total + 1) * MAX_TURNS * 4):
         if not in_flight:
             break
-        w, reply = pool.recv_any()
-        in_flight -= 1
-        absorb(w, reply)
-        msg = next_msg(w)
-        if msg:
+        ready = [pool.recv_any()]
+        if batch_workers:
+            ready += pool.recv_ready()  # whoever else has already answered joins this batch
+        in_flight -= len(ready)
+        for w, reply in ready:
+            absorb(w, reply)
+        for w, msg in next_msgs([w for w, _ in ready]).items():
             pool.send(w, msg)
             in_flight += 1
     else:

@@ -17,7 +17,7 @@ so the mechanics, the format rules and the banlist are exactly the ladder's.
 3. **Belief over hidden info** (done, see below): a distribution over each opponent's set
    (moves, item, ability, Tera type, spread) from usage stats, updated as the battle reveals
    things.
-4. **Imitation learning** from high-ladder OU replays, then **RL** in a league
+4. **Imitation learning** from high-ladder OU replays (first model done, see below), then **RL** in a league
    (past checkpoints, heuristic bots, meta teams), AlphaStar style.
 5. A **faster engine** (e.g. poke-engine) for search and bulk self-play, checked against this one.
 
@@ -158,6 +158,42 @@ average over 5 sets). Heuristic mirror: 1,585 decisions/s without, 444 with beli
 sides (3 workers). Agents that don't ask for it pay nothing. To refresh the prior each month, download the chaos JSON
 from smogon.com/stats and run `scripts/compact_usage_stats.py`.
 
+## Imitation learning from replays
+
+A policy network learns to copy what human players did in real Gen 9 OU games. That gives
+RL a starting point that already plays sensibly.
+
+**Data.** `scripts/fetch_replays.py` downloads replays from Showdown's public replay API and
+from the [Metamon](https://github.com/UT-Austin-RPL/metamon) (UT Austin, MIT) has offline-RL transformer
+agents trained on millions of reconstructed human battles plus self-play; Kakuna is its strongest
+public Gen 9 OU agent. `src/pokebot/agents/metamon_direct.py` runs it as a batched agent:
+one `scripts/metamon_server.py` process inside Metamon's own environment holds the model and
+every live battle, and each batch of decisions is one forward pass. Battles go through Metamon's
+own protocol parser and observation code, fed the same Showdown protocol text our sim emits, so
+it plays as it does online. Metamon is Linux-only, so on Windows install it inside WSL:
+
+```bash
+git clone --recursive https://github.com/UT-Austin-RPL/metamon ~/metamon
+cd ~/metamon && python3 -m venv .venv && .venv/bin/pip install -e .     # flash-attn not needed
+```
+
+```powershell
+python scripts/rate.py play --players heuristic,bc2,metamon --device cuda --workers 4 --per-worker 25 `
+    --metamon-wsl --metamon-python /home/<you>/metamon/.venv/bin/python
+```
+
+`metamon` is Kakuna (default checkpoint, with Metamon's Gen 9 OU team-preview model, temperature
+1.0); `metamon:<Model>` picks another model from `metamon/rl/pretrained.py`. On the 4060 Ti it
+plays ~26 games a minute against bc2. The first run downloads the checkpoint from HuggingFace.
+
+`--metamon-bridge` instead plays it through Showdown-protocol client processes
+(`scripts/metamon_client.py` over `showdown_bridge.py`, one model and one battle per process):
+same play, an order of magnitude slower, kept as a reference for checking the fast path.
+
+Results live in `results/ratings/` (`results.jsonl`, one line per batch of games, and
+`players.json`). A checkpoint is pinned by its file hash, so overwriting `best.pt` and reusing
+its name is refused rather than mixing two bots' results.
+
 ## Setup
 
 Requires Python 3.10+ and Node.js 18+.
@@ -181,15 +217,40 @@ python scripts/save_replays.py --p1 heuristic --p2 maxdmg --games 3
 ```
 sim/                    Node worker: Showdown engine, observations, damage features
 src/pokebot/sim/        Python side: worker processes, parallel battle runner
-src/pokebot/agents/     players (random, max damage, heuristic; learned ones later)
+src/pokebot/agents/     players (random, max damage, heuristic, learned policy, Foul Play bridge)
 src/pokebot/actions.py  fixed action space + legality
 src/pokebot/belief.py   belief over opponent sets (computed in sim/src/belief.mjs)
 src/pokebot/teams.py    team sources: fixed pool of meta teams
 src/pokebot/variants.py variants of meta teams from usage stats (usage.py loads the stats)
 src/pokebot/encoding/   observation -> arrays (+ dex vocab)
-src/pokebot/model/      PyTorch layers (state embedder so far)
+src/pokebot/model/      PyTorch: state embedder, policy (entity + history transformers)
+src/pokebot/imitation/  replay dataset shards and behavior-cloning training
+sim/src/replay.mjs      replay log -> per-player observations + actions
 teams/gen9ou/           meta team + opponent pool, Showdown export format
 data/stats/             compacted Smogon usage stats (priors for the belief)
+src/pokebot/rating.py   internal Elo-scale ratings + results store (scripts/rate.py)
 scripts/                entry points
 tests/
+```
+
+## Reinforcement learning (PPO in a league)
+
+`scripts/train_rl.py` fine-tunes a BC checkpoint with PPO (`src/pokebot/rl/`). Each iteration plays
+256 games against a league (35% self-play, 30% past snapshots picked by PFSP, 20% frozen BC anchors,
+15% rule-based bots), then updates on the learner's decisions with a KL penalty toward the BC policy
+that fades out. The reward is win/loss only (optional potential-based material shaping). Every
+decision is replayed in the update with exactly the 32-turn history it was played with, so the PPO
+ratio starts at 1. The learner samples at temperature 0.5 while training (temperature 1 is far
+weaker than greedy) and plays greedily in evals.
+
+Every 10 iterations: a snapshot joins the league, and 200 greedy paired games vs bc2 and
+heuristic_belief act as a gate (best.pt is kept; two evals below 45% vs bc2 roll back and halve the
+learning rate). State is saved every iteration: rerun the same command to resume.
+
+```bash
+python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda --variants
+powershell -ExecutionPolicy Bypass -File scripts\train_rl.ps1 -Name rl1 -Extra "--variants"   # detached on Windows
+New-Item runs\rl1\STOP          # stop cleanly after the current iteration
+# small GPU (e.g. 6 GB): add --micro-batch 512 to split each minibatch with gradient accumulation (same results)
+python scripts/rate.py play --players random,maxdmg,heuristic,heuristic_belief,bc1,bc2,rl1_it200=runs/rl1/snapshots/it00200.pt
 ```

@@ -139,8 +139,14 @@ class BeliefFeatures:
 
     SPEED_SCALE = 500.0
 
+    _CACHE_MAX = 50_000
+
     def __init__(self) -> None:
         self.dim = len(ITEM_SLOTS) + 1 + len(TERA_TYPES) + len(MOVE_ROLES) + 5 + 2
+        # Row per wire entry, by object identity: the runner hands back the same dict while an
+        # opponent's belief is unchanged (see runner.resolve_belief). The entry is kept with its
+        # row, so its id can't be reused while cached.
+        self._rows: dict[int, tuple[dict[str, Any], np.ndarray]] = {}
 
     def row(self, m: MonBelief) -> np.ndarray:
         items = [m.items.get(i, 0.0) for i in ITEM_SLOTS]
@@ -162,10 +168,15 @@ class BeliefFeatures:
     def features(self, obs: dict[str, Any]) -> np.ndarray:
         n = len(obs["opp"]["team"])
         out = np.zeros((n, self.dim), dtype=np.float32)
-        belief = OpponentBelief.from_obs(obs)
-        if belief is not None:
-            for i, m in enumerate(belief.mons[:n]):
-                out[i] = self.row(m)
+        raw = obs.get("belief")
+        if raw is not None:
+            for i, d in enumerate(raw[:n]):
+                hit = self._rows.get(id(d))
+                if hit is None or hit[0] is not d:
+                    if len(self._rows) >= self._CACHE_MAX:
+                        self._rows.clear()
+                    hit = self._rows[id(d)] = (d, self.row(MonBelief.from_wire(d)))
+                out[i] = hit[1]
         return out
 
 

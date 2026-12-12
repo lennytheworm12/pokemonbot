@@ -9,7 +9,9 @@ from ..decision import Decision
 class Agent:
     """A policy: maps one decision to one Showdown choice string.
 
-    Agents keep no per-battle state, so one instance can play thousands of battles at once.
+    Rule-based agents keep no per-battle state, so one instance can play thousands of battles
+    at once. Agents that remember the battle so far (the learned policy) key their memory on
+    `Decision.battle` and drop it in `end_battle`.
     Randomness comes in as `rng` (owned by the runner, seeded per battle and side) so every
     battle can be replayed exactly from its seed.
     """
@@ -19,6 +21,9 @@ class Agent:
     #: Whether this agent wants the belief over opponent sets (`obs["belief"]`); when the
     #: agent also uses features, they then average over the belief instead of one guess.
     needs_belief: bool = False
+    #: Whether this agent reads the raw Showdown protocol (`Decision.protocol`, and the final
+    #: lines through `protocol_end`), like an external bot connected to a server would.
+    needs_protocol: bool = False
 
     def act(self, d: Decision, rng: random.Random) -> str:
         if d.is_team_preview:
@@ -27,6 +32,16 @@ class Agent:
         action = self.choose(d, rng)
         assert action in d.legal, f"{type(self).__name__} chose illegal {action}"
         return action.to_choice()
+
+    def act_many(self, items: list[tuple[Decision, random.Random]]) -> list[str]:
+        """Several decisions at once (from different battles); learned agents batch them."""
+        return [self.act(d, rng) for d, rng in items]
+
+    def end_battle(self, battle: object) -> None:
+        """The battle is over; forget anything kept about it."""
+
+    def protocol_end(self, battle: object, side: str, lines: list[str]) -> None:
+        """For needs_protocol agents: the protocol lines that ended the battle (including |win|)."""
 
     def team_order(self, d: Decision, rng: random.Random) -> list[int]:
         """Lead with the team as written."""
