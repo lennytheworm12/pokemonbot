@@ -192,6 +192,7 @@ mod make_effect;
 mod log_helpers;
 mod request_data;
 mod suppressing_secondaries;
+mod skill_swap;
 
 // Re-export types from submodules
 pub use split_message::SplitMessage;

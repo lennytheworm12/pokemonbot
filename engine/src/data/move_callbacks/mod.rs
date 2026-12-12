@@ -1401,7 +1401,6 @@ pub fn dispatch_on_try_hit(
         "roleplay" => roleplay::on_try_hit(battle, target_pos, source_pos),
         "shedtail" => shedtail::on_try_hit(battle, target_pos, source_pos),
         "simplebeam" => simplebeam::on_try_hit(battle, target_pos, source_pos),
-        "skillswap" => skillswap::on_try_hit(battle, target_pos, source_pos),
         "skydrop" => skydrop::on_try_hit(battle, target_pos, source_pos),
         "splash" => splash::on_try_hit(battle, target_pos, source_pos),
         "spotlight" => spotlight::on_try_hit(battle, target_pos, source_pos),
