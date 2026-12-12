@@ -251,7 +251,7 @@ pub mod condition {
             // JavaScript uses float division: 1/8 = 0.125, then clampIntRange(0.125, 1) = 1
             // Use hp_fraction to ensure minimum of 1 when base_max_hp > 0
             let damage = hp_fraction(base_max_hp, 8);
-            battle.damage(damage, Some(source), None, None, false);
+            battle.damage(damage, Some(source), Some(target), None, false);
         }
 
         // return this.NOT_FAIL;
@@ -313,7 +313,7 @@ pub mod condition {
             // JavaScript uses float division: 1/8 = 0.125, then clampIntRange(0.125, 1) = 1
             // Use hp_fraction to ensure minimum of 1 when base_max_hp > 0
             let damage = hp_fraction(base_max_hp, 8);
-            battle.damage(damage, Some(source), None, None, false);
+            battle.damage(damage, Some(source), Some(target), None, false);
         }
 
         EventResult::Continue

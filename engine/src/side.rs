@@ -13,6 +13,7 @@ use crate::pokemon::{Pokemon, PokemonSet};
 
 // Function modules
 mod new;
+mod js_order;
 mod id_str;
 mod get_pokemon;
 mod get_pokemon_mut;

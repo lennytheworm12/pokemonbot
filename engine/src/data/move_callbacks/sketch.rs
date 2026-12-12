@@ -132,17 +132,19 @@ pub fn on_hit(
     // };
     // source.moveSlots[sketchIndex] = sketchedMove;
     // source.baseMoveSlots[sketchIndex] = sketchedMove;
+    let sketch_target = battle.dex.moves().get(move_id.as_str()).map(|m| m.target.clone());
     {
         let source_pokemon = match battle.pokemon_at_mut(source.0, source.1) {
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        let sketched_move = crate::pokemon::MoveSlot::new(
+        let mut sketched_move = crate::pokemon::MoveSlot::new(
             move_id.clone(),
             move_name.clone(),
             move_pp as u8,
             move_pp as u8,
         );
+        sketched_move.target = sketch_target.clone();
         source_pokemon.move_slots[sketch_index] = sketched_move.clone();
         source_pokemon.base_move_slots[sketch_index] = sketched_move;
     }

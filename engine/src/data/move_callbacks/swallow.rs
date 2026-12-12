@@ -23,11 +23,11 @@ pub fn on_try(
 
     // if (move.sourceEffect === 'snatch') return;
     // Check if this move was called by Snatch
-    let source_effect = battle.with_effect_state_ref(|state| state.source_effect.clone()).flatten();
-    if let Some(effect) = source_effect {
-        if effect.as_str() == "snatch" {
-            return EventResult::Continue;
-        }
+    // JS: if (move.sourceEffect === 'snatch') return;
+    let from_snatch = battle.active_move.as_ref()
+        .map_or(false, |m| m.borrow().source_effect.as_ref().map_or(false, |e| e.as_str() == "snatch"));
+    if from_snatch {
+        return EventResult::Continue;
     }
 
     // return !!source.volatiles['stockpile'];
@@ -39,11 +39,7 @@ pub fn on_try(
         source_pokemon.has_volatile(&ID::from("stockpile"))
     };
 
-    if has_stockpile {
-        EventResult::Continue
-    } else {
-        EventResult::NotFail
-    }
+    EventResult::Boolean(has_stockpile)
 }
 
 /// onHit(pokemon) {

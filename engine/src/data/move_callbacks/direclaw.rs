@@ -41,15 +41,18 @@ pub fn on_hit(
     // }
 
     let result = battle.random(3);
+    // JS: secondary.onHit runs via singleEvent('Hit', secondary, ...), so battle.effect is the
+    // secondary object (no effectType): statuses get no "[from] move:" suffix.
+    let sec_effect = crate::battle::Effect::move_self(ID::from("direclaw"));
 
     if let Some(_target_pokemon) = battle.pokemon_at_mut(target_pos.0, target_pos.1) {
         // JavaScript passes source for all status effects (for Synchronize to work)
         if result == 0 {
-            Pokemon::try_set_status(battle, target_pos, ID::from("psn"), source_pos, None);
+            Pokemon::try_set_status(battle, target_pos, ID::from("psn"), source_pos, Some(&sec_effect));
         } else if result == 1 {
-            Pokemon::try_set_status(battle, target_pos, ID::from("par"), source_pos, None);
+            Pokemon::try_set_status(battle, target_pos, ID::from("par"), source_pos, Some(&sec_effect));
         } else {
-            Pokemon::try_set_status(battle, target_pos, ID::from("slp"), source_pos, None);
+            Pokemon::try_set_status(battle, target_pos, ID::from("slp"), source_pos, Some(&sec_effect));
         }
     }
 

@@ -177,7 +177,7 @@ impl Battle {
 
                     if is_weather_move {
                         // Move with weather property: add('-fail', source, sourceEffect, '[from] ' + this.weather)
-                        let from_str = format!("[from] {}", current_weather_name);
+                        let from_str = format!("[from] {}", current_weather);
                         self.add("-fail", &[
                             source_ident.into(),
                             source_effect_name.into(),
@@ -185,7 +185,7 @@ impl Battle {
                         ]);
                     } else if is_ability {
                         // Ability: add('-ability', source, sourceEffect, '[from] ' + this.weather, '[fail]')
-                        let from_str = format!("[from] {}", current_weather_name);
+                        let from_str = format!("[from] {}", current_weather);
                         self.add("-ability", &[
                             source_ident.into(),
                             source_effect_name.into(),

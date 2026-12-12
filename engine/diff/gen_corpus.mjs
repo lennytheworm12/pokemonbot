@@ -43,7 +43,7 @@ function chaosSet(rng) {
   let species = rng.random(10) === 0 ? pickOf(SPECIES_REQ) : pickOf(SPECIES);
   let item = rng.random(8) === 0 ? '' : pickOf(ITEMS).name;
   if (species.requiredItem) item = species.requiredItem;
-  if (species.requiredItems) item = pickOf(species.requiredItems);
+  if (species.requiredItems) item = pickOf(species.requiredItems.filter(n => { const it = dex.items.get(n); return legal(it) && !it.zMove; }));
   const moves = new Set();
   while (moves.size < 4) moves.add(pickOf(MOVES).name);
   const evs = {}, ivs = {};

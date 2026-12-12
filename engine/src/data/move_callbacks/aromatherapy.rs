@@ -62,7 +62,8 @@ pub fn on_hit(
     let num_pokemon = battle.sides[target_side_idx].pokemon.len();
 
     // for (const ally of allies) {
-    for ally_idx in 0..num_pokemon {
+    let _ = num_pokemon;
+    for ally_idx in battle.sides[target_side_idx].js_order() {
         let ally_pos = (target_side_idx, ally_idx);
 
         // if (ally !== source && !this.suppressingAbility(ally)) {

@@ -1131,6 +1131,8 @@ pub fn dispatch_on_fractional_priority(
     match ability_id {
         "myceliummight" => myceliummight::on_fractional_priority(battle, priority, pokemon_pos, target_pos, active_move),
         "quickdraw" => quickdraw::on_fractional_priority(battle, priority, pokemon_pos, target_pos, active_move),
+        // JS: stall { onFractionalPriority: -0.1 } (a value, not a function)
+        "stall" => EventResult::Float(-0.1),
         _ => EventResult::Continue,
     }
 }

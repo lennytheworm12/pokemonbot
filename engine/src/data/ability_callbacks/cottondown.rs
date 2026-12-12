@@ -48,6 +48,8 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
 
             // Activate ability message on first boost (not done yet - would need battle.add() method)
             if !activated {
+                let ident = battle.pokemon_at(target.0, target.1).map(|p| p.to_string()).unwrap_or_default();
+                battle.add("-ability", &[ident.into(), "Cotton Down".into()]);
                 activated = true;
             }
 

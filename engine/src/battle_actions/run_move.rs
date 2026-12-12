@@ -283,7 +283,7 @@ pub fn run_move(
                 battle.add("cant", &[
                     crate::battle::Arg::String(pokemon_ident),
                     crate::battle::Arg::Str("nopp"),
-                    crate::battle::Arg::String(format!("move: {}", move_name)),
+                    crate::battle::Arg::String(move_name),
                 ]);
 
                 // JS: this.battle.clearActiveMove(true);

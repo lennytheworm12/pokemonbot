@@ -281,7 +281,7 @@ pub mod condition {
     ///         return false;
     ///     }
     /// }
-    pub fn on_before_move(battle: &mut Battle, active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult { let move_id = active_move.as_ref().map(|m| m.id.to_string()).unwrap_or_default();
+    pub fn on_before_move(battle: &mut Battle, active_move: Option<&crate::battle_actions::ActiveMove>, attacker: (usize, usize)) -> EventResult { let move_id = active_move.as_ref().map(|m| m.id.to_string()).unwrap_or_default();
         // if (!(move.isZ && move.isZOrMaxPowered) && move.id === this.effectState.move) {
         //     this.add('cant', attacker, 'Disable', move);
         //     return false;
@@ -308,9 +308,9 @@ pub mod condition {
                 }
 
                 // this.add('cant', attacker, 'Disable', move);
-                // Note: This callback doesn't have access to attacker position in the signature
-                // We would need to get it from battle context
-                // For now, we'll just return false to indicate the move is blocked
+                let ident = battle.pokemon_at(attacker.0, attacker.1).map(|p| p.to_string()).unwrap_or_default();
+                let name = active_move.map(|m| m.name.clone()).unwrap_or_default();
+                battle.add("cant", &[ident.into(), "Disable".into(), name.into()]);
                 return EventResult::Boolean(false);
             }
         }

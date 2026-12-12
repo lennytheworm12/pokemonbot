@@ -123,8 +123,7 @@ pub fn on_hit(
         &[
             source_ident.as_str().into(),
             "move: Guard Split".into(),
-            "[of]".into(),
-            target_ident.as_str().into(),
+            format!("[of] {}", target_ident).into(),
         ],
     );
 

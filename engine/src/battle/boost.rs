@@ -236,7 +236,11 @@ impl Battle {
                         self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into(), "[zeffect]".into()]);
                     }
                     _ => match eff_type {
-                        None => {}
+                        // JS: this.event/this.effect are never null (top level is {id: ''}), so a
+                        // boost without an effect still logs a plain message.
+                        None => {
+                            self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
+                        }
                         Some(EffectType::Move) | Some(EffectType::MoveSelf) | Some(EffectType::ZMove) => {
                             self.add(msg, &[ident.as_str().into(), stat.into(), by.as_str().into()]);
                         }

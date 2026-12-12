@@ -60,16 +60,14 @@ pub fn on_hit(
 
     // Add target's side pokemon (ALL pokemon, not just active)
     let target_side_idx = target.0;
-    let num_pokemon = battle.sides[target_side_idx].pokemon.len();
-    for ally_idx in 0..num_pokemon {
+    for ally_idx in battle.sides[target_side_idx].js_order() {
         allies.push((target_side_idx, ally_idx));
     }
 
     // Add ally side pokemon (for multi battles) - ALL pokemon, not just active
     let ally_side_index = battle.sides[target.0].ally_index;
     if let Some(ally_idx) = ally_side_index {
-        let num_ally_pokemon = battle.sides[ally_idx].pokemon.len();
-        for pokemon_idx in 0..num_ally_pokemon {
+        for pokemon_idx in battle.sides[ally_idx].js_order() {
             allies.push((ally_idx, pokemon_idx));
         }
     }

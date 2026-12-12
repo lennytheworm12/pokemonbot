@@ -92,7 +92,7 @@ pub fn on_after_move_secondary(battle: &mut Battle, target_pos: Option<(usize, u
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        Pokemon::use_item(battle, target_pos, None, None)
+        Pokemon::use_item(battle, target_pos, Some(source_pos), None)
     };
 
     if item_used.is_some() {

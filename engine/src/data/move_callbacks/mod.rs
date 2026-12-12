@@ -1408,6 +1408,8 @@ pub fn dispatch_on_try_immunity(
         "dreameater" => dreameater::on_try_immunity(battle, Some(pokemon_pos)),
         "endeavor" => endeavor::on_try_immunity(battle, Some(pokemon_pos), source_pos),
         "leechseed" => leechseed::on_try_immunity(battle, Some(pokemon_pos)),
+        // JS (meanlook/block): onTryImmunity(target) { return target.runTrappingImmunity(); }
+        "meanlook" | "block" | "spiderweb" => EventResult::Boolean(crate::Pokemon::run_trapping_immunity(battle, pokemon_pos, false)),
         "octolock" => octolock::on_try_immunity(battle, Some(pokemon_pos)),
         "switcheroo" => switcheroo::on_try_immunity(battle, Some(pokemon_pos)),
         "synchronoise" => synchronoise::on_try_immunity(battle, Some(pokemon_pos), source_pos),
@@ -1790,7 +1792,7 @@ pub fn dispatch_condition_on_before_move(
             chillyreception::condition::on_before_move(battle, Some(source_pos), None, active_move)
         }
         "destinybond" => destinybond::condition::on_before_move(battle, source_pos, None, active_move),
-        "disable" => disable::condition::on_before_move(battle, active_move),
+        "disable" => disable::condition::on_before_move(battle, active_move, source_pos),
         "glaiverush" => glaiverush::condition::on_before_move(battle, source_pos),
         "gravity" => gravity::condition::on_before_move(battle, source_pos, None, active_move),
         "grudge" => grudge::condition::on_before_move(battle, source_pos),

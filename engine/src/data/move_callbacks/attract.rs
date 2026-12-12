@@ -133,7 +133,7 @@ pub mod condition {
                 None => return EventResult::Continue,
             };
 
-            (pokemon.to_string(), source_pokemon.name.clone())
+            (pokemon.to_string(), source_pokemon.to_string())
         };
 
         // if (effect.name === 'Cute Charm') {
@@ -265,7 +265,7 @@ pub mod condition {
                     None => return EventResult::Continue,
                 };
 
-                (pokemon.to_string(), source_pokemon.name.clone())
+                (pokemon.to_string(), source_pokemon.to_string())
             };
 
             battle.add(

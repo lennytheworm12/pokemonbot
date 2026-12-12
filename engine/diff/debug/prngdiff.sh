@@ -1,8 +1,8 @@
 #!/bin/bash
 # prngdiff.sh src id -> first PRNG call mismatch
 cd /home/claude/pokemonbot/engine
-node /tmp/jsprng.mjs /tmp/c_$1.jsonl $2 2>/tmp/pj.txt >/dev/null
-ONLY=$2 PRNGTRACE=1 ./target/release/examples/replay_corpus /tmp/c_$1.jsonl 2>/tmp/pr.txt >/dev/null
+node /tmp/jsprng.mjs ${F:-/tmp/c_$1.jsonl} $2 2>/tmp/pj.txt >/dev/null
+ONLY=$2 PRNGTRACE=1 ./target/release/examples/replay_corpus ${F:-/tmp/c_$1.jsonl} 2>/tmp/pr.txt >/dev/null
 python3 - <<'PY'
 J=[l.rstrip('\n') for l in open('/tmp/pj.txt') if l.startswith('R ')]
 R=[l.rstrip('\n') for l in open('/tmp/pr.txt') if l.startswith('R ')]

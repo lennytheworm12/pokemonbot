@@ -49,9 +49,11 @@ impl Battle {
             // If no animation plays, the target should never be known
             let parts: Vec<&str> = self.log[line_idx].split('|').collect();
             let mut new_parts = parts.clone();
-            if new_parts.len() > 4 {
-                new_parts[4] = "";
+            // JS: parts[4] = '' (extends the array when the line has no target slot)
+            while new_parts.len() <= 4 {
+                new_parts.push("");
             }
+            new_parts[4] = "";
             self.log[line_idx] = new_parts.join("|");
         }
 

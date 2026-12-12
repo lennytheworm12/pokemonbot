@@ -45,9 +45,8 @@ pub fn on_try_boost(
     };
 
     // if (effect.name === 'Mirror Armor') return;
-    let is_mirror_armor = battle.event.as_ref()
-        .and_then(|e| e.effect.as_ref())
-        .map(|effect| effect.id.as_str() == "mirrorarmor")
+    let is_mirror_armor = _effect.map(|e| e.id.as_str() == "mirrorarmor")
+        .or_else(|| battle.event.as_ref().and_then(|e| e.effect.as_ref()).map(|e| e.id.as_str() == "mirrorarmor"))
         .unwrap_or(false);
 
     if is_mirror_armor {
@@ -88,7 +87,7 @@ pub fn on_try_boost(
 
             if source_hp > 0 {
                 // this.add('-ability', target, 'Mirror Armor');
-                if !ability_shown {
+                {
                     let target_slot = {
                         let target = match battle.pokemon_at(target_pos.0, target_pos.1) {
                             Some(p) => p,
