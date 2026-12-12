@@ -73,6 +73,9 @@ impl Battle {
                         side_action.move_id.as_ref().map(|m| m.as_str()).unwrap_or("none"),
                         side_action.target_loc);
                 }
+                // Handlers run during resolveAction (e.g. Custap -> Cud Chew's `queue.peek()`) must
+                // see the actions already added, as in JS where the queue is filled in place.
+                self.queue.list.clone_from(&queue.list);
                 queue.add_choice(self, side_action, side_idx);
             }
         }
