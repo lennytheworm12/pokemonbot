@@ -178,8 +178,10 @@ pub fn on_critical_hit(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
     }
 
     // if (!target.runImmunity(move)) return;
-    // Skip runImmunity check as it's not critical for this logic
-    // (would need Pokemon::run_immunity method)
+    let crit_move_type = battle.active_move.as_ref().map(|m| m.borrow().move_type.clone()).unwrap_or_default();
+    if !crate::Pokemon::run_immunity(battle, target_pos, &crit_move_type, false) {
+        return EventResult::Continue;
+    }
 
     // return false;
     EventResult::Boolean(false)
@@ -195,23 +197,21 @@ pub fn on_critical_hit(battle: &mut Battle, target_pos: Option<(usize, usize)>, 
 ///     if (!target.runImmunity(move)) return;
 ///     return 0;
 /// }
-pub fn on_effectiveness(battle: &mut Battle, _type_mod: i32, target_pos: (usize, usize), _type_str: &str, _active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult {
+pub fn on_effectiveness(battle: &mut Battle, _type_mod: i32, target_pos: (usize, usize), _type_str: &str, active_move_param: Option<&crate::battle_actions::ActiveMove>) -> EventResult {
+    // Use the move passed to the event (e.g. Stealth Rock), not battle.active_move
+    let Some(the_move) = active_move_param.cloned() else { return EventResult::Continue };
     // if (!target) return;
     // target_pos is always provided (not Option)
 
     // if (move.category !== 'Physical' || target.species.id !== 'eiscue') return;
     let (is_physical, species_id, has_substitute) = {
-        let active_move = match &battle.active_move {
-            Some(m) => m,
-            None => return EventResult::Continue,
-        };
 
         let pokemon = match battle.pokemon_at(target_pos.0, target_pos.1) {
             Some(p) => p,
             None => return EventResult::Continue,
         };
 
-        let is_phys = active_move.borrow().category == "Physical";
+        let is_phys = the_move.category == "Physical";
         let has_sub = pokemon.has_volatile(&crate::dex_data::ID::from("substitute"));
         (is_phys, pokemon.species_id.clone(), has_sub)
     };
@@ -223,13 +223,9 @@ pub fn on_effectiveness(battle: &mut Battle, _type_mod: i32, target_pos: (usize,
     // const hitSub = target.volatiles['substitute'] && !move.flags['bypasssub'] && !(move.infiltrates && this.gen >= 6);
     // if (hitSub) return;
     let (bypasses_substitute, infiltrates) = {
-        let active_move = match &battle.active_move {
-            Some(m) => m,
-            None => return EventResult::Continue,
-        };
 
-        let bypasses = active_move.borrow().flags.bypasssub;
-        let infiltr = active_move.borrow().infiltrates;
+        let bypasses = the_move.flags.bypasssub;
+        let infiltr = the_move.infiltrates;
         (bypasses, infiltr)
     };
 
@@ -243,8 +239,9 @@ pub fn on_effectiveness(battle: &mut Battle, _type_mod: i32, target_pos: (usize,
     }
 
     // if (!target.runImmunity(move)) return;
-    // Skip runImmunity check as it's not critical for this logic
-    // (would need Pokemon::run_immunity method)
+    if !crate::Pokemon::run_immunity(battle, target_pos, &the_move.move_type, false) {
+        return EventResult::Continue;
+    }
 
     // return 0;
     EventResult::Number(0)

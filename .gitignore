@@ -31,6 +31,8 @@ engine/diff/out/
 
 # macOS Finder metadata
 .DS_Store
+engine/node/target/
+engine/node/*.node
 
 # Rust calc port build outputs (the built sim/calc/pokecalc.wasm is committed)
 calc/target/

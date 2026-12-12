@@ -68,10 +68,7 @@ pub mod condition {
         target_pos: Option<(usize, usize)>,
     ) -> EventResult {
         // if (move.type !== 'Fire') return;
-        let move_type = match &battle.active_move {
-            Some(m) => m.borrow().move_type.clone(),
-            None => return EventResult::Continue,
-        };
+        let move_type = battle.event_move_type();
 
         if move_type != "Fire" {
             return EventResult::Continue;

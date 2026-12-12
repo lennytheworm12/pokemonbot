@@ -99,3 +99,18 @@ impl Battle {
         }
     }
 }
+
+impl Battle {
+    /// Type of the move the current event is about (JS handler's `move` param): the active move
+    /// when the event's effect is that move, otherwise the dex move (e.g. Stealth Rock's
+    /// runEffectiveness while another move is active).
+    pub fn event_move_type(&self) -> String {
+        let ev_id = self.event.as_ref().and_then(|e| e.effect.as_ref()).map(|e| e.id.clone());
+        if let Some(am) = self.active_move.as_ref() {
+            if ev_id.as_ref().map_or(true, |id| *id == am.borrow().id) {
+                return am.borrow().move_type.clone();
+            }
+        }
+        ev_id.and_then(|id| self.dex.moves().get_by_id(&id).map(|m| m.move_type.clone())).unwrap_or_default()
+    }
+}

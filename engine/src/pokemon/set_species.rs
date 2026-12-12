@@ -69,6 +69,7 @@ impl Pokemon {
         pokemon.base_types = types.clone();
         pokemon.added_type = String::new();
         pokemon.apparent_type = types.join("/");
+        pokemon.known_type = true;
 
         // JS: this.weighthg = species.weighthg;
         pokemon.weight_hg = (weightkg as f64 * 10.0) as i32;
