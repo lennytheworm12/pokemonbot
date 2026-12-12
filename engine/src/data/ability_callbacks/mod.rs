@@ -1016,6 +1016,7 @@ pub fn dispatch_on_end(
 ) -> EventResult {
     match ability_id {
         "airlock" => airlock::on_end(battle, pokemon_pos),
+        "slowstart" => slowstart::on_end(battle, pokemon_pos),
         "asoneglastrier" => asoneglastrier::on_end(battle, pokemon_pos),
         "asonespectrier" => asonespectrier::on_end(battle, pokemon_pos),
         "cloudnine" => cloudnine::on_end(battle, pokemon_pos),

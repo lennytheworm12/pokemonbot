@@ -43,6 +43,9 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
     // JS: this.effectState.counter = 5;
 
     // Get ability state and set counter to 5
+    // this.add('-start', pokemon, 'ability: Slow Start');
+    let ident = battle.ident(pokemon_pos);
+    battle.add("-start", &[ident.as_str().into(), "ability: Slow Start".into()]);
     let pokemon = match battle.pokemon_at_mut(pokemon_pos.0, pokemon_pos.1) {
         Some(p) => p,
         None => return EventResult::Continue,
@@ -84,6 +87,9 @@ pub fn on_residual(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos
                 if new_counter == 0 {
                     // Counter reached 0, remove it (equivalent to delete)
                     pokemon_mut.ability_state.borrow_mut().counter = None;
+                    // this.add('-end', pokemon, 'Slow Start');
+                    let ident = battle.ident(pokemon_pos);
+                    battle.add("-end", &[ident.as_str().into(), "Slow Start".into()]);
                 } else {
                     pokemon_mut.ability_state.borrow_mut().counter = Some(new_counter);
                 }
@@ -138,5 +144,22 @@ pub fn on_modify_spe(battle: &mut Battle, _spe: i32, pokemon_pos: (usize, usize)
         }
     }
 
+    EventResult::Continue
+}
+
+/// onEnd(pokemon) {
+///     if (pokemon.beingCalledBack || !this.effectState.counter) return;
+///     this.add('-end', pokemon, 'Slow Start', '[silent]');
+/// }
+pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
+    let (called_back, counter) = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
+        Some(p) => (p.being_called_back, p.ability_state.borrow().counter),
+        None => return EventResult::Continue,
+    };
+    if called_back || !matches!(counter, Some(c) if c != 0) {
+        return EventResult::Continue;
+    }
+    let ident = battle.ident(pokemon_pos);
+    battle.add("-end", &[ident.as_str().into(), "Slow Start".into(), "[silent]".into()]);
     EventResult::Continue
 }

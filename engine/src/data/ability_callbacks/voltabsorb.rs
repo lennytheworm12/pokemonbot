@@ -36,7 +36,11 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
                 };
                 hp_fraction(target_pokemon.base_maxhp, 4)
             };
-            battle.heal(heal_amount, Some(target_pos), None, None);
+            let healed = battle.heal(heal_amount, Some(target_pos), None, None);
+            if !matches!(healed, Some(n) if n != 0) {
+                let ident = battle.ident(target_pos);
+                battle.add("-immune", &[ident.as_str().into(), "[from] ability: Volt Absorb".into()]);
+            }
             // Return Null to prevent the move from hitting
             // return null;
             return EventResult::Null;
