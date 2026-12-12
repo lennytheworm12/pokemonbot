@@ -98,7 +98,7 @@ impl Battle {
             None,
             None,  // field as target
             source_pos,
-            None,
+            source_effect.as_ref(),
             None,
         );
 
@@ -111,7 +111,7 @@ impl Battle {
         }
 
         // this.battle.eachEvent('TerrainChange', sourceEffect);
-        self.each_event("TerrainChange", None, None);
+        self.each_event("TerrainChange", source_effect.as_ref(), None);
 
         true
     }

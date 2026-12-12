@@ -33,7 +33,7 @@ pub struct FormatRules {
     pub begin: Option<Vec<String>>,
     #[serde(default)]
     pub report_percentages: bool,
-    #[serde(default)]
+    #[serde(default, rename = "reportExactHP")]
     pub report_exact_hp: bool,
     #[serde(default)]
     pub support_cancel: bool,

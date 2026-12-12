@@ -260,7 +260,7 @@ impl Battle {
             None,
             None, // field as target - we don't pass this in current arch
             source_pos,
-            None,
+            source_effect.as_ref(),
             None,
         );
 
@@ -273,7 +273,7 @@ impl Battle {
         }
 
         // Fire 'WeatherChange' event
-        self.each_event("WeatherChange", None, None);
+        self.each_event("WeatherChange", source_effect.as_ref(), None);
 
         Some(true)
     }

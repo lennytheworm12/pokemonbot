@@ -129,7 +129,7 @@ pub fn on_field_start(
     pokemon_pos: (usize, usize),
 ) -> EventResult {
     // if (effect?.effectType === 'Ability')
-    let is_ability = battle.effect.as_ref()
+    let is_ability = battle.event.as_ref().and_then(|ev| ev.effect.as_ref()).map(|e| &e.id)
         .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
         .is_some();
 
@@ -140,7 +140,7 @@ pub fn on_field_start(
         }
 
         // this.add('-weather', 'RainDance', '[from] ability: ' + effect.name, `[of] ${source}`);
-        let ability_name = battle.effect.as_ref()
+        let ability_name = battle.event.as_ref().and_then(|ev| ev.effect.as_ref()).map(|e| &e.id)
             .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
             .map(|ab| ab.name.clone())
             .unwrap_or_else(|| "Unknown".to_string());

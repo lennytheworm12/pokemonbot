@@ -75,7 +75,7 @@ pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.ability_state.borrow().fallen.unwrap_or(0)
+        if pokemon.being_called_back { 0 } else { pokemon.ability_state.borrow().fallen.unwrap_or(0) }
     };
 
     if fallen == 0 {

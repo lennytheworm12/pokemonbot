@@ -119,6 +119,9 @@ function play(i) {
     const side = data.slice(0, nl), line = data.slice(nl + 1);
     if (line.startsWith('|request|')) { latest[side] = JSON.parse(line.slice(9)); requests.push([side, line.slice(9)]); }
   }});
+  // Custom Game turns on debug mode, which logs every internal battle.debug() call. Those
+  // messages are developer diagnostics, not mechanics, so the corpus is recorded without them.
+  battle.debugMode = false;
   const inputs = [];
   let error = null;
   try {

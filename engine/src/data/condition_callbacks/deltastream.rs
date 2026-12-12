@@ -56,7 +56,7 @@ pub fn on_field_start(
     pokemon_pos: (usize, usize),
 ) -> EventResult {
     // this.add('-weather', 'DeltaStream', '[from] ability: ' + effect.name, `[of] ${source}`);
-    let ability_name = battle.effect.as_ref()
+    let ability_name = battle.event.as_ref().and_then(|ev| ev.effect.as_ref()).map(|e| &e.id)
         .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
         .map(|ab| ab.name.clone())
         .unwrap_or_else(|| "Unknown".to_string());

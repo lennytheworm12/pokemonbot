@@ -142,18 +142,7 @@ pub mod condition {
         let effect_id = effect.map(|e| e.id.as_str());
 
         // if (effect?.effectType === 'Ability') {
-        let is_ability_effect = if let Some(eid) = effect_id {
-            if let Some(ability) = battle
-                .dex
-                .abilities().get_by_id(&crate::dex_data::ID::from(eid))
-            {
-                ability.effect_type.as_deref() == Some("Ability")
-            } else {
-                false
-            }
-        } else {
-            false
-        };
+        let is_ability_effect = effect.map(|e| e.effect_type == crate::battle::EffectType::Ability).unwrap_or(false);
 
         if is_ability_effect {
             // this.add('-fieldstart', 'move: Grassy Terrain', '[from] ability: ' + effect.name, `[of] ${source}`);

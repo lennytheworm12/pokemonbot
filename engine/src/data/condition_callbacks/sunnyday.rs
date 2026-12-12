@@ -147,7 +147,7 @@ pub fn on_field_start(
     _pokemon_pos: (usize, usize),
 ) -> EventResult {
     // Check if the effect is an ability
-    let is_ability = battle.effect.as_ref()
+    let is_ability = battle.event.as_ref().and_then(|ev| ev.effect.as_ref()).map(|e| &e.id)
         .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
         .is_some();
 
@@ -159,13 +159,13 @@ pub fn on_field_start(
         }
 
         // this.add('-weather', 'SunnyDay', '[from] ability: ' + effect.name, `[of] ${source}`);
-        let ability_name = battle.effect.as_ref()
+        let ability_name = battle.event.as_ref().and_then(|ev| ev.effect.as_ref()).map(|e| &e.id)
             .and_then(|eff_id| battle.dex.abilities().get(eff_id.as_str()))
             .map(|ab| ab.name.clone())
             .unwrap_or_else(|| "Unknown".to_string());
 
         // Get source Pokemon ident
-        let source_ident = battle.field.weather_state.borrow().source
+        let source_ident = battle.event.as_ref().and_then(|ev| ev.source)
             .and_then(|(side_idx, poke_idx)| battle.pokemon_at(side_idx, poke_idx))
             .map(|p| p.to_string())
             .unwrap_or_else(|| String::new());
