@@ -25,5 +25,6 @@ data/variants/
 
 # Native engine build outputs
 engine/target/
+engine/python/target/
 engine/diff/node_modules/
 engine/diff/out/
