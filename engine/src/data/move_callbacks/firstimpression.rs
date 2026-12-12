@@ -32,8 +32,7 @@ pub fn on_try(
     if active_move_actions > 1 {
         // this.hint("First Impression only works on your first turn out.");
         battle.hint(
-            "First Impression only works on your first turn out.",
-            true,
+            "First Impression only works on your first turn out.", false,
             None,
         );
 

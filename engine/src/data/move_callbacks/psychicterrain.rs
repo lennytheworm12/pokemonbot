@@ -114,7 +114,7 @@ pub mod condition {
             };
 
             if base_move.priority > 0 {
-                battle.hint("Psychic Terrain doesn't affect Pokémon immune to Ground.", true, None);
+                battle.hint("Psychic Terrain doesn't affect Pokémon immune to Ground.", false, None);
             }
 
             return EventResult::Continue;

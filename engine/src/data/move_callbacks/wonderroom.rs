@@ -103,7 +103,7 @@ pub mod condition {
             if stat_and_boosts == "def" { "" } else { "Sp. " }
         );
 
-        battle.hint(&hint_message, true, None);
+        battle.hint(&hint_message, false, None);
 
         EventResult::Continue
     }

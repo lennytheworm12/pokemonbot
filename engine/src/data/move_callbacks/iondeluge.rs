@@ -31,8 +31,7 @@ pub mod condition {
             &format!(
                 "Normal-type moves become Electric-type after using {}.",
                 source_effect
-            ),
-            true,
+            ), false,
             None,
         );
 

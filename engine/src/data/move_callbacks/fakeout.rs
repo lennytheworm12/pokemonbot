@@ -31,7 +31,7 @@ pub fn on_try(
 
     if active_move_actions > 1 {
         // this.hint("Fake Out only works on your first turn out.");
-        battle.hint("Fake Out only works on your first turn out.", true, None);
+        battle.hint("Fake Out only works on your first turn out.", false, None);
 
         // return false;
         return EventResult::Boolean(false);

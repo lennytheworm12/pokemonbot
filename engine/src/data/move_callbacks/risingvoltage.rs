@@ -48,8 +48,7 @@ pub fn base_power_callback(
                 active_move.borrow().name.clone()
             };
             battle.hint(
-                &format!("{}'s BP doubled on grounded target.", move_name),
-                true,
+                &format!("{}'s BP doubled on grounded target.", move_name), false,
                 None,
             );
         }

@@ -141,7 +141,7 @@ pub mod condition {
 
             if source_has_dynamax {
                 // this.add('-hint', "Dynamaxed Pokémon are immune to Destiny Bond.");
-                battle.hint("Dynamaxed Pokémon are immune to Destiny Bond.", true, None);
+                battle.hint("Dynamaxed Pokémon are immune to Destiny Bond.", false, None);
                 // return;
                 return EventResult::Continue;
             }

@@ -61,8 +61,7 @@ pub fn on_try(
 
     // this.hint("Only a Pokemon whose form is Darkrai can use this move.");
     battle.hint(
-        "Only a Pokemon whose form is Darkrai can use this move.",
-        true,
+        "Only a Pokemon whose form is Darkrai can use this move.", false,
         None,
     );
 

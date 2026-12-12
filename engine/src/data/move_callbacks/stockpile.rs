@@ -274,8 +274,7 @@ pub mod condition {
         let expected = layers * -1;
         if def_value != expected || spd_value != expected {
             battle.hint(
-                "In Gen 7, Stockpile keeps track of how many times it successfully altered each stat individually.",
-                true,
+                "In Gen 7, Stockpile keeps track of how many times it successfully altered each stat individually.", false,
                 None,
             );
         }

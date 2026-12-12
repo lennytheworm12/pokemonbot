@@ -35,7 +35,7 @@ pub fn on_try(
     };
 
     if active_move_actions > 1 {
-        battle.hint("Mat Block only works on your first turn out.", true, None);
+        battle.hint("Mat Block only works on your first turn out.", false, None);
         return EventResult::Boolean(false);
     }
 
