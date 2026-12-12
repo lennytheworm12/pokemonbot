@@ -32,10 +32,6 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
     // Try to set weather to sunny day
     if battle.set_weather(ID::new("sunnyday"), None, None) == Some(true) {
         battle.add(
-            "-weather",
-            &["SunnyDay".into(), "[from] ability: Orichalcum Pulse".into(), format!("[of] {}", pokemon_ident).into()]
-        );
-        battle.add(
             "-activate",
             &[pokemon_ident.as_str().into(), "Orichalcum Pulse".into(), "[source]".into()]
         );

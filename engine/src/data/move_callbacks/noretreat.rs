@@ -48,8 +48,10 @@ pub fn on_try(
 
 pub mod condition {
     use super::*;
+    use crate::dex_data::ID;
 
     /// onStart(pokemon) {
+    ///     if (!pokemon.addVolatile('trapped')) return false;
     ///     this.add('-start', pokemon, 'move: No Retreat');
     /// }
     pub fn on_start(
@@ -58,31 +60,15 @@ pub mod condition {
         _source_pos: Option<(usize, usize)>,
         _effect: Option<&crate::battle::Effect>,
     ) -> EventResult {
-        let pokemon = pokemon_pos;
-
-        // this.add('-start', pokemon, 'move: No Retreat');
-        let pokemon_arg = {
-            let pokemon_pokemon = match battle.pokemon_at(pokemon.0, pokemon.1) {
-                Some(p) => p,
-                None => return EventResult::Continue,
-            };
-            pokemon_pokemon.to_string()
+        let added = Pokemon::add_volatile(battle, pokemon_pos, ID::from("trapped"), None, None, None, None);
+        if added != Some(true) {
+            return EventResult::Boolean(false);
+        }
+        let ident = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
+            Some(p) => p.to_string(),
+            None => return EventResult::Continue,
         };
-
-        battle.add("-start", &[pokemon_arg.into(), "move: No Retreat".into()]);
-
-        EventResult::Continue
-    }
-
-    /// onTrapPokemon(pokemon) {
-    ///     pokemon.tryTrap();
-    /// }
-    pub fn on_trap_pokemon(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
-        let pokemon = pokemon_pos;
-
-        // pokemon.tryTrap();
-        Pokemon::try_trap(battle, pokemon, false);
-
+        battle.add("-start", &[ident.into(), "move: No Retreat".into()]);
         EventResult::Continue
     }
 }

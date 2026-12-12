@@ -284,6 +284,7 @@ pub fn on_switch_out(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventR
             pokemon_slot.into(),
             status_id.as_str().into(),
             "[from] ability: Natural Cure".into(),
+            "[silent]".into(),
         ]);
     }
 

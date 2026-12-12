@@ -77,6 +77,7 @@ impl Battle {
         state.from_booster = None;
         state.best_stat = None;
         state.libero = None;
+        state.protean = None;
         state.seek = None;
         state.resisted = None;
         state.checked_anger_shell = None;

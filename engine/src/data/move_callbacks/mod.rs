@@ -1010,7 +1010,7 @@ pub fn dispatch_on_hit(
         "moonlight" => moonlight::on_hit(battle, target_pos, source_pos),
         "morningsun" => morningsun::on_hit(battle, target_pos, source_pos),
         "obstruct" => obstruct::on_hit(battle, target_pos, source_pos),
-        "painsplit" => painsplit::on_hit(battle, target_pos, source_pos),
+        "painsplit" => match source_pos { Some(s) => painsplit::on_hit(battle, s, Some(target_pos)), None => EventResult::Continue },
         "partingshot" => partingshot::on_hit(battle, target_pos, source_pos),
         "pluck" => pluck::on_hit(battle, target_pos, source_pos),
         "polarflare" => polarflare::on_hit(battle, target_pos, source_pos),
@@ -2811,7 +2811,6 @@ pub fn dispatch_condition_on_trap_pokemon(
     match condition_id {
         "fairylock" => fairylock::condition::on_trap_pokemon(battle, source_pos),
         "ingrain" => ingrain::condition::on_trap_pokemon(battle, source_pos),
-        "noretreat" => noretreat::condition::on_trap_pokemon(battle, source_pos),
         "octolock" => octolock::condition::on_trap_pokemon(battle, source_pos),
         _ => EventResult::Continue,
     }

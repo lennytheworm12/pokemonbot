@@ -255,6 +255,8 @@ pub struct EffectState {
     /// Libero triggered flag
     /// JavaScript: libero?: boolean
     pub libero: Option<bool>,
+    /// JavaScript: protean?: boolean
+    pub protean: Option<bool>,
     /// Seek flag (trace)
     /// JavaScript: seek?: boolean
     pub seek: Option<bool>,

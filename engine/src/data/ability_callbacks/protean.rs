@@ -6,6 +6,7 @@
 
 use crate::battle::Battle;
 use crate::event::EventResult;
+use crate::pokemon::Pokemon;
 
 /// onPrepareHit(source, target, move) {
 ///     if (this.effectState.protean) return;
@@ -18,7 +19,14 @@ use crate::event::EventResult;
 ///     }
 /// }
 pub fn on_prepare_hit(battle: &mut Battle, source_pos: Option<(usize, usize)>, _target_pos: Option<(usize, usize)>, active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult {
-    debug_elog!("[PROTEAN] on_prepare_hit called: source_pos={:?}, move_id={:?}", source_pos, active_move.map(|m| m.id.as_str()));
+    // if (this.effectState.protean) return;
+    // Use with_effect_state_ref to check persistent state
+    let protean_used = battle.with_effect_state_ref(|state| {
+        state.protean
+    }).flatten().unwrap_or(false);
+    if protean_used {
+        return EventResult::Continue;
+    }
 
     // Get source position
     let source_pos = match source_pos {
@@ -26,64 +34,65 @@ pub fn on_prepare_hit(battle: &mut Battle, source_pos: Option<(usize, usize)>, _
         None => return EventResult::Continue,
     };
 
-    // JavaScript checks move.type (the active move's type, not the dex type)
-    // This is important for type-changing abilities like Electrify, Pixilate, etc.
-    let move_type = match active_move {
-        Some(m) => &m.move_type,
+    // Get active move
+    let active_move = match active_move {
+        Some(m) => m,
         None => return EventResult::Continue,
     };
 
-    // JS: if (type && type !== '???' && source.getTypes().join() !== type)
-    if move_type.is_empty() || move_type == "???" {
+    // if (move.hasBounced || move.flags['futuremove'] || move.sourceEffect === 'snatch' || move.callsMove) return;
+    let should_return = active_move.has_bounced
+        || active_move.flags.future_move
+        || active_move.source_effect.as_ref().map(|e| e.as_str()) == Some("snatch")
+        || active_move.calls_move;
+
+    if should_return {
         return EventResult::Continue;
     }
 
-    // Check if source already has this type (use get_types for ability-based type changes)
-    let source_types = if let Some(pokemon) = battle.pokemon_at(source_pos.0, source_pos.1) {
-        pokemon.get_types(battle, false)
-    } else {
+    // const type = move.type;
+    // if (type && type !== '???' && source.getTypes().join() !== type)
+    if active_move.move_type.is_empty() || active_move.move_type == "???" {
         return EventResult::Continue;
+    }
+    let move_type = active_move.move_type.clone();
+
+    // Check if source types already match move type
+    let types_match = {
+        let source = match battle.pokemon_at(source_pos.0, source_pos.1) {
+            Some(p) => p,
+            None => return EventResult::Continue,
+        };
+        let current_types = source.get_types(battle, false);
+        current_types.join("") == move_type
     };
 
-    // If Pokemon already is this type (single type), don't change
-    if source_types.len() == 1 && source_types[0] == *move_type {
+    if types_match {
         return EventResult::Continue;
     }
 
-    // If Pokemon has this type in dual typing, still change to single type
-    // JavaScript: source.getTypes().join() !== type checks if types string doesn't match
-    // For single type Dark, join() = "Dark". For dual Grass/Dark, join() = "Grass,Dark"
-    // So we only skip if it's already a single type matching move_type
-
-    // Set type (this will replace all types with just this one)
-    // JS: if (!source.setType(type)) return;
-    let set_success = if let Some(side) = battle.sides.get_mut(source_pos.0) {
-        if let Some(pokemon) = side.pokemon.get_mut(source_pos.1) {
-            pokemon.types = vec![move_type.clone()];
-            true
-        } else {
-            false
-        }
-    } else {
-        false
-    };
-
-    if !set_success {
+    // if (!source.setType(type)) return;
+    let success = Pokemon::set_type(battle, source_pos, vec![move_type.clone()], false);
+    if !success {
         return EventResult::Continue;
     }
+
+    // this.effectState.protean = true;
+    // Use with_effect_state to persist in the ability's effect state
+    battle.with_effect_state(|state| {
+        state.protean = Some(true);
+    });
 
     // Get source slot for message
-    let source_slot = if let Some(side) = battle.sides.get(source_pos.0) {
-        if let Some(pokemon) = side.pokemon.get(source_pos.1) {
-            pokemon.to_string()
-        } else {
-            return EventResult::Continue;
-        }
-    } else {
-        return EventResult::Continue;
+    let source_slot = {
+        let source = match battle.pokemon_at(source_pos.0, source_pos.1) {
+            Some(p) => p,
+            None => return EventResult::Continue,
+        };
+        source.to_string()
     };
 
-    // JS: this.add('-start', source, 'typechange', type, '[from] ability: Protean');
+    // this.add('-start', source, 'typechange', type, '[from] ability: Protean');
     battle.add("-start", &[
         source_slot.as_str().into(),
         "typechange".into(),
