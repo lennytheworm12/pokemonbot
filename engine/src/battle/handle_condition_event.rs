@@ -298,7 +298,9 @@ impl Battle {
                 condition_callbacks::dispatch_on_field_residual(self, condition_id, pokemon_pos)
             }
             "FieldStart" => {
-                condition_callbacks::dispatch_on_field_start(self, condition_id, pokemon_pos)
+                // JS: singleEvent('FieldStart', status, state, field, source, sourceEffect)
+                let src = self.event.as_ref().and_then(|e| e.source).unwrap_or(pokemon_pos);
+                condition_callbacks::dispatch_on_field_start(self, condition_id, src)
             }
             "FieldRestart" => {
                 // Extract target and source from event

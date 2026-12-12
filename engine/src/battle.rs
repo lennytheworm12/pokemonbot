@@ -197,7 +197,7 @@ pub use split_message::SplitMessage;
 pub use arg::Arg;
 pub use event_listener::{EventListener, EffectHolder};
 pub use effect_type::EffectType;
-pub use effect::Effect;
+pub use effect::{Effect, status_probe, StatusProbe};
 pub use custom_event_handler::{CustomEventHandler, EventCallback};
 pub use switch_result::SwitchResult;
 pub use event_info::EventInfo;

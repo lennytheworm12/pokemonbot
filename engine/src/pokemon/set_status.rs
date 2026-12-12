@@ -187,19 +187,15 @@ impl Pokemon {
 
                 // Check if sourceEffect is a move with a status field (for message display)
                 let source_effect_has_status = source_effect.map_or(false, |e| {
-                    if e.effect_type == EffectType::Move {
-                        if let Some(move_data) = battle.dex.moves.get(&e.id) {
-                            move_data.status.is_some()
-                        } else {
-                            false
-                        }
-                    } else {
-                        false
-                    }
+                    crate::battle::status_probe(battle, e.id.as_str()).map_or(false, |p| p.status.is_some())
                 });
 
-                if !Pokemon::run_status_immunity(battle, pokemon_pos, immunity_check_status, source_effect_has_status) {
+                if !Pokemon::run_status_immunity(battle, pokemon_pos, immunity_check_status, false) {
                     battle.debug("immune to status");
+                    if source_effect_has_status {
+                        let ident = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map(|p| p.to_string()).unwrap_or_default();
+                        battle.add("-immune", &[ident.as_str().into()]);
+                    }
                     return false;
                 }
             }

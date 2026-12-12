@@ -129,9 +129,9 @@ pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, u
     // if ((effect as Move)?.status)
     // Check if effect is a move with a status secondary
     if let Some(effect) = effect_id {
-        if let Some(move_data) = battle.dex.moves().get(effect) {
+        if let Some(move_data) = crate::battle::status_probe(battle, effect) {
             // If move has status secondary (like Scald has burn), show immune message
-            if move_data.status.is_some() || move_data.secondary.iter().any(|sec| sec.status.is_some()) {
+            if move_data.status.is_some() {
                 // Get Pokemon ID for the message
                 let pokemon_id = {
                     let pokemon = match battle.pokemon_at(target_pos.0, target_pos.1) {

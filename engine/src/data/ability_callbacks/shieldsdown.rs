@@ -160,7 +160,7 @@ pub fn on_set_status(battle: &mut Battle, _status_id: &str, target_pos: (usize, 
 
     // if ((effect as Move)?.status)
     let is_move_with_status = if let Some(eff_id) = effect_id {
-        if let Some(move_data) = battle.dex.moves().get_by_id(&ID::from(eff_id)) {
+        if let Some(move_data) = crate::battle::status_probe(battle, eff_id) {
             move_data.status.is_some()
         } else {
             false

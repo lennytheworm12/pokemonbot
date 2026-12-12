@@ -35,7 +35,7 @@ pub fn on_set_status(battle: &mut Battle, _status_id: &str, target_pos: (usize, 
         // if ((effect as Move)?.status)
         // Check if effect is a move with status
         if let Some(eff_id) = effect_id {
-            if let Some(move_data) = battle.dex.moves().get(eff_id) {
+            if let Some(move_data) = crate::battle::status_probe(battle, eff_id) {
                 if move_data.status.is_some() {
                     let target_id = {
                         let target = match battle.pokemon_at(target_pos.0, target_pos.1) {

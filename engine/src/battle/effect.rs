@@ -166,3 +166,16 @@ impl std::fmt::Display for Effect {
         write!(f, "{}", self.id)
     }
 }
+
+/// Probe for JS `(effect as Move)?.status`. Synchronize passes a fake effect
+/// `{status, id: 'synchronize'}` to trySetStatus, which must read as having a status.
+pub struct StatusProbe {
+    pub status: Option<String>,
+}
+
+pub fn status_probe(battle: &crate::Battle, id: &str) -> Option<StatusProbe> {
+    if id == "synchronize" {
+        return Some(StatusProbe { status: Some(String::from("synchronize")) });
+    }
+    battle.dex.moves().get(id).map(|m| StatusProbe { status: m.status.clone() })
+}

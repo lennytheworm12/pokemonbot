@@ -140,7 +140,7 @@ pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, u
 
     // if ((effect as Move)?.status)
     let is_move_effect = if let Some(effect_id_str) = effect_id {
-        if let Some(move_data) = battle.dex.moves().get_by_id(&ID::from(effect_id_str)) {
+        if let Some(move_data) = crate::battle::status_probe(battle, effect_id_str) {
             move_data.status.is_some()
         } else {
             false
@@ -189,7 +189,7 @@ pub fn on_ally_set_status(battle: &mut Battle, status_id: &str, target_pos: (usi
 
     // if ((effect as Move)?.status)
     let is_move_effect = if let Some(effect_id_str) = effect_id {
-        if let Some(move_data) = battle.dex.moves().get_by_id(&ID::from(effect_id_str)) {
+        if let Some(move_data) = crate::battle::status_probe(battle, effect_id_str) {
             move_data.status.is_some()
         } else {
             false

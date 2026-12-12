@@ -95,7 +95,7 @@ pub fn on_set_status(battle: &mut Battle, status_id: &str, target_pos: (usize, u
     // if ((effect as Move)?.status)
     // Check if the effect is a move by looking it up in the moves dex
     let is_move_with_status = if let Some(effect) = effect_id {
-        if let Some(move_data) = battle.dex.moves().get(effect) {
+        if let Some(move_data) = crate::battle::status_probe(battle, effect) {
             // If it's a move, check if it has a status effect
             move_data.status.is_some()
         } else {
