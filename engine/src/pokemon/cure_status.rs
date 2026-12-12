@@ -43,6 +43,10 @@ impl Pokemon {
         let status_str = status.as_str().to_string();
 
         // JS: this.battle.add('-curestatus', this, this.status, silent ? '[silent]' : '[msg]');
+        let ident = battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map(|p| p.to_string()).unwrap_or_default();
+        battle.add("-curestatus", &[ident.as_str().into(), status_str.as_str().into(), (if silent { "[silent]" } else { "[msg]" }).into()]);
+
+        // JS: this.battle.add('-curestatus', this, this.status, silent ? '[silent]' : '[msg]');
         // ✅ NOW IMPLEMENTED: silent parameter support
         // Returns status and silent flag for caller to log
 
@@ -55,6 +59,9 @@ impl Pokemon {
         } else {
             false
         };
+        if removed_nightmare {
+            battle.add("-end", &[ident.as_str().into(), "Nightmare".into(), "[silent]".into()]);
+        }
 
         // Phase 3: Clear status
         // JS: this.setStatus('');

@@ -2023,30 +2023,26 @@ pub fn dispatch_condition_on_field_restart(
 pub fn dispatch_condition_on_field_start(
     battle: &mut Battle,
     condition_id: &str,
-    source_pos: (usize, usize),
+    _source_pos: (usize, usize),
 ) -> EventResult {
+    // JS singleEvent passes (field, source, sourceEffect); take them from the active event.
+    let ev_source = battle.event.as_ref().and_then(|e| e.source);
+    let ev_effect = battle.event.as_ref().and_then(|e| e.effect.clone());
+    let eff = ev_effect.as_ref();
     match condition_id {
         "echoedvoice" => echoedvoice::condition::on_field_start(battle),
-        "electricterrain" => {
-            electricterrain::condition::on_field_start(battle, None, Some(source_pos), None)
-        }
-        "fairylock" => fairylock::condition::on_field_start(battle, Some(source_pos)),
-        "grassyterrain" => {
-            grassyterrain::condition::on_field_start(battle, None, Some(source_pos), None)
-        }
-        "gravity" => gravity::condition::on_field_start(battle, None, Some(source_pos)),
-        "iondeluge" => iondeluge::condition::on_field_start(battle, None, None),
-        "magicroom" => magicroom::condition::on_field_start(battle, None, None),
-        "mistyterrain" => {
-            mistyterrain::condition::on_field_start(battle, None, Some(source_pos), None)
-        }
-        "mudsport" => mudsport::condition::on_field_start(battle, None, None),
-        "psychicterrain" => {
-            psychicterrain::condition::on_field_start(battle, None, Some(source_pos), None)
-        }
-        "trickroom" => trickroom::condition::on_field_start(battle, None, None),
-        "watersport" => watersport::condition::on_field_start(battle, None, None),
-        "wonderroom" => wonderroom::condition::on_field_start(battle, None, None),
+        "electricterrain" => electricterrain::condition::on_field_start(battle, None, ev_source, eff),
+        "fairylock" => fairylock::condition::on_field_start(battle, ev_source),
+        "grassyterrain" => grassyterrain::condition::on_field_start(battle, None, ev_source, eff),
+        "gravity" => gravity::condition::on_field_start(battle, None, ev_source),
+        "iondeluge" => iondeluge::condition::on_field_start(battle, None, ev_source),
+        "magicroom" => magicroom::condition::on_field_start(battle, None, ev_source),
+        "mistyterrain" => mistyterrain::condition::on_field_start(battle, None, ev_source, eff),
+        "mudsport" => mudsport::condition::on_field_start(battle, None, ev_source),
+        "psychicterrain" => psychicterrain::condition::on_field_start(battle, None, ev_source, eff),
+        "trickroom" => trickroom::condition::on_field_start(battle, None, ev_source),
+        "watersport" => watersport::condition::on_field_start(battle, None, ev_source),
+        "wonderroom" => wonderroom::condition::on_field_start(battle, None, ev_source),
         _ => EventResult::Continue,
     }
 }

@@ -166,8 +166,7 @@ pub mod condition {
                     &[
                         "move: Grassy Terrain".into(),
                         from_msg.into(),
-                        "[of]".into(),
-                        source_ident.as_str().into(),
+                        format!("[of] {}", source_ident).into(),
                     ],
                 );
             }

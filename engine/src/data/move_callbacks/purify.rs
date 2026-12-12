@@ -45,10 +45,6 @@ pub fn on_hit(
 
     if let Some((status, removed_nightmare, _silent)) = cure_result {
         let full_name = target_ident.clone();
-        battle.add("-curestatus", &[full_name.as_str().into(), status.as_str().into(), "[msg]".into()]);
-        if removed_nightmare {
-            battle.add("-end", &[full_name.as_str().into(), "Nightmare".into(), "[silent]".into()]);
-        }
     } else {
         // this.add('-fail', source);
         let source_arg = {

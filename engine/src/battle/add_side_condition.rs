@@ -57,7 +57,8 @@ impl Battle {
                 return match result {
                     crate::event::EventResult::Boolean(b) => b,
                     crate::event::EventResult::Number(n) => n != 0,
-                    _ => false,
+                    crate::event::EventResult::Null | crate::event::EventResult::Stop => false,
+                    _ => true, // JS relayVar (true) when handler returns undefined
                 };
             }
 
