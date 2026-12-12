@@ -8,12 +8,12 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 use crate::Pokemon;
 
-/// onFractionalPriority(priority, pokemon) {
-///     if (
-///         priority <= 0 &&
+/// onFractionalPriority(priority, pokemon, target, move) {
+///     if (move.category === 'Status' && pokemon.hasAbility('myceliummight'))
+///         return;
+///     if (priority <= 0 &&
 ///         (pokemon.hp <= pokemon.maxhp / 4 || (pokemon.hp <= pokemon.maxhp / 2 &&
-///             pokemon.hasAbility('gluttony') && pokemon.abilityState.gluttony))
-///     ) {
+///             pokemon.hasAbility('gluttony') && pokemon.abilityState.gluttony))) {
 ///         if (pokemon.eatItem()) {
 ///             this.add('-activate', pokemon, 'item: Custap Berry', '[consumed]');
 ///             return 0.1;
@@ -25,6 +25,11 @@ pub fn on_fractional_priority(
     pokemon_pos: (usize, usize),
     priority: f64,
 ) -> EventResult {
+    // if (move.category === 'Status' && pokemon.hasAbility('myceliummight')) return;
+    if battle.fractional_priority_move_is_status()
+        && battle.pokemon_at(pokemon_pos.0, pokemon_pos.1).map_or(false, |p| p.has_ability(battle, &["myceliummight"])) {
+        return EventResult::Continue;
+    }
     // if (priority <= 0 && ...)
     if priority > 0.0 {
         return EventResult::Continue;

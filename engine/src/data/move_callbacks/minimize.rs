@@ -11,10 +11,7 @@ pub mod condition {
     use super::*;
 
     /// onSourceModifyDamage(damage, source, target, move) {
-    ///     const boostedMoves = [
-    ///         'stomp', 'steamroller', 'bodyslam', 'flyingpress', 'dragonrush', 'heatcrash', 'heavyslam', 'maliciousmoonsault', 'supercellslam',
-    ///     ];
-    ///     if (boostedMoves.includes(move.id)) {
+    ///     if (move.flags['minimize']) {
     ///         return this.chainModify(2);
     ///     }
     /// }
@@ -55,10 +52,7 @@ pub mod condition {
     }
 
     /// onAccuracy(accuracy, target, source, move) {
-    ///     const boostedMoves = [
-    ///         'stomp', 'steamroller', 'bodyslam', 'flyingpress', 'dragonrush', 'heatcrash', 'heavyslam', 'maliciousmoonsault', 'supercellslam',
-    ///     ];
-    ///     if (boostedMoves.includes(move.id)) {
+    ///     if (move.flags['minimize']) {
     ///         return true;
     ///     }
     ///     return accuracy;

@@ -7,8 +7,11 @@
 use crate::battle::Battle;
 use crate::event::EventResult;
 
-/// onEmergencyExit(target) {
-///     if (!this.canSwitch(target.side) || target.forceSwitchFlag || target.switchFlag) return;
+/// onEmergencyExit(originalHp, target) {
+///     if (!target.hp || target.hp > target.maxhp / 2 || originalHp <= target.maxhp / 2)
+///         return;
+///     if (!this.canSwitch(target.side) || target.forceSwitchFlag || target.switchFlag)
+///         return;
 ///     for (const side of this.sides) {
 ///         for (const active of side.active) {
 ///             active.switchFlag = false;

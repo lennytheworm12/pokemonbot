@@ -64,6 +64,8 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
 }
 
 /// onEnd(pokemon) {
+///     if (pokemon.beingCalledBack || !this.effectState.fallen)
+///         return;
 ///     this.add('-end', pokemon, `fallen${this.effectState.fallen}`, '[silent]');
 /// }
 pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {

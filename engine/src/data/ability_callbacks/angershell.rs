@@ -10,57 +10,24 @@ use crate::battle::EffectType;
 use crate::event::EventResult;
 
 /// onDamage(damage, target, source, effect) {
-///     if (
-///         effect.effectType === "Move" &&
-///         !effect.multihit &&
-///         !(effect.hasSheerForce && source.hasAbility('sheerforce'))
-///     ) {
-///         this.effectState.checkedAngerShell = false;
-///     } else {
-///         this.effectState.checkedAngerShell = true;
-///     }
+///     this.effectState.checkedAngerShell = !(effect.effectType === "Move" && !effect.multihit &&
+///         !this.suppressingSecondaries());
 /// }
-pub fn on_damage(battle: &mut Battle, _damage: i32, _target_pos: (usize, usize), source_pos: Option<(usize, usize)>, effect: Option<&Effect>) -> EventResult {
-    // if (effect.effectType === "Move" && !effect.multihit && !(effect.hasSheerForce && source.hasAbility('sheerforce'))) {
-    let should_check = if let Some(effect) = effect {
-        // Check if effect type is Move (not just if a move with this ID exists!)
-        if effect.effect_type == EffectType::Move {
-            // Get move data for additional checks
-            if let Some(move_data) = battle.dex.moves().get(effect.id.as_str()) {
-                // Check if move is not multi-hit
-                let is_not_multihit = move_data.multi_hit.is_none();
-
-                // Check if move has Sheer Force and source has sheerforce ability
-                let has_sheer_force_boost = if let Some(source_pos) = source_pos {
-                    let source_has_sheer_force = {
-                        let source = match battle.pokemon_at(source_pos.0, source_pos.1) {
-                            Some(p) => p,
-                            None => return EventResult::Continue,
-                        };
-                        source.has_ability(battle, &["sheerforce"])
-                    };
-                    move_data.has_sheer_force && source_has_sheer_force
-                } else {
-                    false
-                };
-
-                is_not_multihit && !has_sheer_force_boost
-            } else {
-                false
-            }
-        } else {
-            false
+pub fn on_damage(battle: &mut Battle, _damage: i32, _target_pos: (usize, usize), _source_pos: Option<(usize, usize)>, effect: Option<&Effect>) -> EventResult {
+    // this.effectState.checkedAngerShell = !(effect.effectType === 'Move' && !effect.multihit && !this.suppressingSecondaries());
+    let should_check = match effect {
+        Some(e) if e.effect_type == EffectType::Move => {
+            let multihit = match &battle.active_move {
+                Some(m) if m.borrow().id == e.id => m.borrow().multi_hit.is_some(),
+                _ => battle.dex.moves().get(e.id.as_str()).map_or(false, |md| md.multi_hit.is_some()),
+            };
+            !multihit && !battle.suppressing_secondaries()
         }
-    } else {
-        false
+        _ => false,
     };
-
-    // this.effectState.checkedAngerShell = !should_check;
-    // Use with_effect_state to persist in the ability's effect state
     battle.with_effect_state(|state| {
         state.checked_anger_shell = Some(!should_check);
     });
-
     EventResult::Continue
 }
 

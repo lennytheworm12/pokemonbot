@@ -82,14 +82,12 @@ pub mod condition {
     }
 
     /// onTryHit(target, source, move) {
-    ///     if (!move.flags['protect'] || move.category === 'Status') {
-    ///         if (['gmaxoneblow', 'gmaxrapidflow'].includes(move.id)) return;
-    ///         if (move.isZ || move.isMax) target.getMoveHitData(move).zBrokeProtect = true;
+    ///     if (this.checkMoveBypassesProtect(move, source, target, false))
     ///         return;
-    ///     }
     ///     if (move.smartTarget) {
     ///         move.smartTarget = false;
-    ///     } else {
+    ///     }
+    ///     else {
     ///         this.add('-activate', target, 'move: Protect');
     ///     }
     ///     const lockedmove = source.getVolatile('lockedmove');
@@ -100,7 +98,7 @@ pub mod condition {
     ///         }
     ///     }
     ///     if (this.checkMoveMakesContact(move, source, target)) {
-    ///         source.trySetStatus('brn', target);
+    ///         source.trySetStatus('brn', target, this.dex.getActiveMove('Burning Bulwark'));
     ///     }
     ///     return this.NOT_FAIL;
     /// }
@@ -222,7 +220,7 @@ pub mod condition {
             false,
         );
         if makes_contact {
-            Pokemon::try_set_status(battle, source_pos, ID::from("brn"), Some(target_pos), None);
+            { let eff = battle.make_move_effect(&ID::from("burningbulwark")); Pokemon::try_set_status(battle, source_pos, ID::from("brn"), Some(target_pos), Some(&eff)); }
         }
 
         // return this.NOT_FAIL;
@@ -231,7 +229,7 @@ pub mod condition {
 
     /// onHit(target, source, move) {
     ///     if (move.isZOrMaxPowered && this.checkMoveMakesContact(move, source, target)) {
-    ///         source.trySetStatus('brn', target);
+    ///         source.trySetStatus('brn', target, this.dex.getActiveMove('Burning Bulwark'));
     ///     }
     /// }
     pub fn on_hit(
@@ -268,7 +266,7 @@ pub mod condition {
                 false,
             );
             if makes_contact {
-                Pokemon::try_set_status(battle, source, ID::from("brn"), Some(pokemon_pos), None);
+                { let eff = battle.make_move_effect(&ID::from("burningbulwark")); Pokemon::try_set_status(battle, source, ID::from("brn"), Some(pokemon_pos), Some(&eff)); }
             }
         }
 

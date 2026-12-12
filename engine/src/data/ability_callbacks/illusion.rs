@@ -116,14 +116,14 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(us
 }
 
 /// onEnd(pokemon) {
-///     if (pokemon.illusion) {
+///     if (pokemon.illusion && !pokemon.beingCalledBack) {
 ///         this.debug('illusion cleared');
 ///         pokemon.illusion = null;
 ///         const details = pokemon.getUpdatedDetails();
 ///         this.add('replace', pokemon, details);
 ///         this.add('-end', pokemon, 'Illusion');
 ///         if (this.ruleTable.has('illusionlevelmod')) {
-///             this.hint("Illusion Level Mod is active, so this Pokémon's true level was hidden.", true);
+///             this.hint("Illusion Level Mod is active, so this Pok\u00e9mon's true level was hidden.", true);
 ///         }
 ///     }
 /// }
@@ -136,9 +136,10 @@ pub fn on_end(battle: &mut Battle, pokemon_pos: (usize, usize)) -> EventResult {
             Some(p) => p,
             None => return EventResult::Continue,
         };
-        pokemon.illusion.is_some()
+        pokemon.illusion.is_some() && !pokemon.being_called_back
     };
 
+    // if (pokemon.illusion && !pokemon.beingCalledBack)
     if has_illusion {
         // this.debug('illusion cleared');
         debug_elog!("DEBUG: illusion cleared");

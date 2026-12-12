@@ -13,10 +13,7 @@ use crate::event::EventResult;
 ///         return;
 ///     }
 ///     if (this.checkMoveMakesContact(move, source, target, !source.isAlly(target))) {
-///         const oldAbility = source.setAbility('lingeringaroma', target);
-///         if (oldAbility) {
-///             this.add('-activate', target, 'ability: Lingering Aroma', this.dex.abilities.get(oldAbility).name, `[of] ${source}`);
-///         }
+///         source.setAbility('lingeringaroma', target);
 ///     }
 /// }
 pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: Option<(usize, usize)>, source_pos: Option<(usize, usize)>, active_move: Option<&crate::battle_actions::ActiveMove>) -> EventResult {

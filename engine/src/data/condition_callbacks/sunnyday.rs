@@ -47,11 +47,12 @@ pub fn duration_callback(
 /// JavaScript source (data/conditions.ts):
 /// ```js
 /// onWeatherModifyDamage(damage, attacker, defender, move) {
-///     if (move.id === 'hydrosteam' && !attacker.hasItem('utilityumbrella')) {
+///     if (move.id === 'hydrosteam' && attacker.effectiveWeather() === 'sunnyday') {
 ///         this.debug('Sunny Day Hydro Steam boost');
 ///         return this.chainModify(1.5);
 ///     }
-///     if (defender.hasItem('utilityumbrella')) return;
+///     if (defender.effectiveWeather() !== 'sunnyday')
+///         return;
 ///     if (move.type === 'Fire') {
 ///         this.debug('Sunny Day fire boost');
 ///         return this.chainModify(1.5);
@@ -190,8 +191,10 @@ pub fn on_field_start(
 /// JavaScript source (data/conditions.ts):
 /// ```js
 /// onImmunity(type, pokemon) {
-///     if (pokemon.hasItem('utilityumbrella')) return;
-///     if (type === 'frz') return false;
+///     if (pokemon.effectiveWeather() !== 'sunnyday')
+///         return;
+///     if (type === 'frz')
+///         return false;
 /// }
 /// ```
 pub fn on_immunity(

@@ -17,25 +17,8 @@ pub fn on_fractional_priority(battle: &mut Battle, _priority: i32, _pokemon_pos:
     // The move is passed as a parameter, not read from battle.active_move
     // During action resolution (FractionalPriority), active_move is not yet set
     // JavaScript passes move as 4th arg: runEvent('FractionalPriority', pokemon, null, move, 0)
-    let is_status = if let Some(mv) = active_move {
-        mv.category == "Status"
-    } else if let Some(ref mv) = battle.active_move {
-        // Fallback to battle.active_move if available
-        mv.borrow().category == "Status"
-    } else if let Some(ref event) = battle.event {
-        // Try to get move category from event's source_effect
-        if let Some(ref effect) = event.effect {
-            if let Some(move_data) = battle.dex.moves().get(effect.id.as_str()) {
-                move_data.category == "Status"
-            } else {
-                return EventResult::Continue;
-            }
-        } else {
-            return EventResult::Continue;
-        }
-    } else {
-        return EventResult::Continue;
-    };
+    let _ = active_move;
+    let is_status = battle.fractional_priority_move_is_status();
 
     if is_status {
         // return -0.1;

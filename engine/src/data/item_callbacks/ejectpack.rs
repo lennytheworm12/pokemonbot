@@ -59,8 +59,10 @@ pub fn on_after_boost(
 }
 
 /// onAnySwitchIn() {
-///     if (!this.effectState.eject) return;
-///     (this.effectState.target as Pokemon).useItem();
+///     if (!this.effectState.eject)
+///         return;
+///     this.effectState.target.useItem();
+///     delete this.effectState.eject;
 /// }
 pub fn on_any_switch_in(battle: &mut Battle) -> EventResult {
     // if (!this.effectState.eject) return;
@@ -78,13 +80,19 @@ pub fn on_any_switch_in(battle: &mut Battle) -> EventResult {
     if let Some(pos) = target_pos {
         Pokemon::use_item(battle, pos, None, None);
     }
+    // delete this.effectState.eject;
+    battle.with_effect_state(|state| {
+        state.eject = None;
+    });
 
     EventResult::Continue
 }
 
 /// onAnyAfterMega() {
-///     if (!this.effectState.eject) return;
-///     (this.effectState.target as Pokemon).useItem();
+///     if (!this.effectState.eject)
+///         return;
+///     this.effectState.target.useItem();
+///     delete this.effectState.eject;
 /// }
 pub fn on_any_after_mega(battle: &mut Battle) -> EventResult {
     // if (!this.effectState.eject) return;
@@ -102,13 +110,19 @@ pub fn on_any_after_mega(battle: &mut Battle) -> EventResult {
     if let Some(pos) = target_pos {
         Pokemon::use_item(battle, pos, None, None);
     }
+    // delete this.effectState.eject;
+    battle.with_effect_state(|state| {
+        state.eject = None;
+    });
 
     EventResult::Continue
 }
 
 /// onAnyAfterMove() {
-///     if (!this.effectState.eject) return;
-///     (this.effectState.target as Pokemon).useItem();
+///     if (!this.effectState.eject)
+///         return;
+///     this.effectState.target.useItem();
+///     delete this.effectState.eject;
 /// }
 pub fn on_any_after_move(battle: &mut Battle) -> EventResult {
     // if (!this.effectState.eject) return;
@@ -126,13 +140,19 @@ pub fn on_any_after_move(battle: &mut Battle) -> EventResult {
     if let Some(pos) = target_pos {
         Pokemon::use_item(battle, pos, None, None);
     }
+    // delete this.effectState.eject;
+    battle.with_effect_state(|state| {
+        state.eject = None;
+    });
 
     EventResult::Continue
 }
 
 /// onResidual(pokemon) {
-///     if (!this.effectState.eject) return;
-///     (this.effectState.target as Pokemon).useItem();
+///     if (!this.effectState.eject)
+///         return;
+///     this.effectState.target.useItem();
+///     delete this.effectState.eject;
 /// }
 pub fn on_residual(battle: &mut Battle, _pokemon_pos: (usize, usize)) -> EventResult {
     // if (!this.effectState.eject) return;
@@ -150,6 +170,10 @@ pub fn on_residual(battle: &mut Battle, _pokemon_pos: (usize, usize)) -> EventRe
     if let Some(pos) = target_pos {
         Pokemon::use_item(battle, pos, None, None);
     }
+    // delete this.effectState.eject;
+    battle.with_effect_state(|state| {
+        state.eject = None;
+    });
 
     EventResult::Continue
 }

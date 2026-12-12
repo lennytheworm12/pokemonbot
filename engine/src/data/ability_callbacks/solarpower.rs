@@ -32,7 +32,8 @@ pub fn on_modify_sp_a(battle: &mut Battle, _spa: i32, attacker_pos: (usize, usiz
 }
 
 /// onWeather(target, source, effect) {
-///     if (target.hasItem('utilityumbrella')) return;
+///     if (target.effectiveWeather() !== effect.id)
+///         return;
 ///     if (effect.id === 'sunnyday' || effect.id === 'desolateland') {
 ///         this.damage(target.baseMaxhp / 8, target, target);
 ///     }

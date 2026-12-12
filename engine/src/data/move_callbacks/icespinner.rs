@@ -8,9 +8,7 @@ use crate::battle::Battle;
 use crate::event::EventResult;
 
 /// onAfterHit(target, source) {
-///     if (source.hp) {
-///         this.field.clearTerrain();
-///     }
+///     this.field.clearTerrain();
 /// }
 pub fn on_after_hit(
     battle: &mut Battle,

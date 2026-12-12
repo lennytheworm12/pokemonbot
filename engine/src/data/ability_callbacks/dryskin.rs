@@ -77,10 +77,12 @@ pub fn on_source_base_power(battle: &mut Battle, _base_power: i32, _attacker_pos
 }
 
 /// onWeather(target, source, effect) {
-///     if (target.hasItem('utilityumbrella')) return;
+///     if (target.effectiveWeather() !== effect.id)
+///         return;
 ///     if (effect.id === 'raindance' || effect.id === 'primordialsea') {
 ///         this.heal(target.baseMaxhp / 8);
-///     } else if (effect.id === 'sunnyday' || effect.id === 'desolateland') {
+///     }
+///     else if (effect.id === 'sunnyday' || effect.id === 'desolateland') {
 ///         this.damage(target.baseMaxhp / 8, target, target);
 ///     }
 /// }

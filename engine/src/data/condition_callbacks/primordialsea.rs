@@ -70,7 +70,8 @@ pub fn on_try_move(
 /// JavaScript source (data/conditions.ts):
 /// ```js
 /// onWeatherModifyDamage(damage, attacker, defender, move) {
-///     if (defender.hasItem('utilityumbrella')) return;
+///     if (defender.effectiveWeather() !== 'primordialsea')
+///         return;
 ///     if (move.type === 'Water') {
 ///         this.debug('Rain water boost');
 ///         return this.chainModify(1.5);

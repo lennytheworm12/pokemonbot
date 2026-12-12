@@ -9,10 +9,8 @@ use crate::event::EventResult;
 use crate::Pokemon;
 
 /// onTry(source, target, move) {
-///     if (source.volatiles['noretreat']) return false;
-///     if (source.volatiles['trapped']) {
-///         delete move.volatileStatus;
-///     }
+///     if (source.volatiles['noretreat'])
+///         return false;
 /// }
 pub fn on_try(
     battle: &mut Battle,
@@ -51,7 +49,8 @@ pub mod condition {
     use crate::dex_data::ID;
 
     /// onStart(pokemon) {
-    ///     if (!pokemon.addVolatile('trapped')) return false;
+    ///     if (!pokemon.addVolatile('trapped'))
+    ///         return false;
     ///     this.add('-start', pokemon, 'move: No Retreat');
     /// }
     pub fn on_start(

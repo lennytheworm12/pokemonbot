@@ -153,11 +153,9 @@ pub mod self_callbacks {
     /// ```text
     /// JS Source (data/moves.ts):
     /// self: {
-    ///     onHit(source) {
-    ///         onHit(source) {
-    ///                 source.skipBeforeSwitchOutEventFlag = true;
-    ///               }
-    ///     },
+    /// onHit(source) {
+    ///     source.skipPursuit = true;
+    /// }
     /// }
     /// ```
     pub fn on_hit(

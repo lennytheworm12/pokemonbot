@@ -191,6 +191,7 @@ mod hp_fraction;
 mod make_effect;
 mod log_helpers;
 mod request_data;
+mod fractional_priority_move;
 mod suppressing_secondaries;
 mod skill_swap;
 

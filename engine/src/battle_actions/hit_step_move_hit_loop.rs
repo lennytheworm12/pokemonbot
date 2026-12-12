@@ -35,6 +35,9 @@ pub fn hit_step_move_hit_loop(
 
     // move.totalDamage = 0;
     active_move.total_damage = 0;
+    if let Some(ref bam) = battle.active_move {
+        if bam.borrow().id == active_move.id { bam.borrow_mut().total_damage = 0; }
+    }
 
     // pokemon.lastDamage = 0;
     if let Some(pokemon) = battle.pokemon_at_mut(attacker_pos.0, attacker_pos.1) {
@@ -507,6 +510,11 @@ pub fn hit_step_move_hit_loop(
                 damage[i] = DamageResult::Damage(dmg);
             }
             active_move.total_damage += dmg;
+        }
+        // JS mutates the shared move object: keep battle.active_move.totalDamage current
+        // (Innards Out reads it on later hits).
+        if let Some(ref bam) = battle.active_move {
+            if bam.borrow().id == active_move.id { bam.borrow_mut().total_damage = active_move.total_damage; }
         }
 
         // this.battle.eachEvent('Update');

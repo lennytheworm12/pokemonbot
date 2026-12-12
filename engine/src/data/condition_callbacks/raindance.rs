@@ -49,7 +49,8 @@ pub fn duration_callback(
 /// JavaScript source (data/conditions.ts):
 /// ```js
 /// onWeatherModifyDamage(damage, attacker, defender, move) {
-///     if (defender.hasItem('utilityumbrella')) return;
+///     if (defender.effectiveWeather() !== 'raindance')
+///         return;
 ///     if (move.type === 'Water') {
 ///         this.debug('rain water boost');
 ///         return this.chainModify(1.5);

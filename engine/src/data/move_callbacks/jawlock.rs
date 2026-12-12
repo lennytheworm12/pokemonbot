@@ -10,6 +10,9 @@ use crate::event::EventResult;
 use crate::pokemon::Pokemon;
 
 /// onHit(target, source, move) {
+///     if (!source.runTrappingImmunity() || !target.runTrappingImmunity() ||
+///         source.volatiles['trapped'] || target.volatiles['trapped'])
+///         return false;
 ///     source.addVolatile('trapped', target, move, 'trapper');
 ///     target.addVolatile('trapped', source, move, 'trapper');
 /// }

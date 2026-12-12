@@ -51,7 +51,7 @@ pub fn duration_callback(
 /// ```js
 /// onModifySpDPriority: 10,
 /// onModifySpD(spd, pokemon) {
-///     if (pokemon.hasType('Rock') && this.field.isWeather('sandstorm')) {
+///     if (pokemon.hasType('Rock') && pokemon.effectiveWeather() === 'sandstorm') {
 ///         return this.modify(spd, 1.5);
 ///     }
 /// }

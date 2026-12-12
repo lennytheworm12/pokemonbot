@@ -8,7 +8,8 @@ use crate::battle::{Battle, Effect, hp_fraction};
 use crate::event::EventResult;
 
 /// onWeather(target, source, effect) {
-///     if (target.hasItem('utilityumbrella')) return;
+///     if (target.effectiveWeather() !== effect.id)
+///         return;
 ///     if (effect.id === 'raindance' || effect.id === 'primordialsea') {
 ///         this.heal(target.baseMaxhp / 16);
 ///     }

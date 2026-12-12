@@ -93,14 +93,12 @@ pub mod condition {
     }
 
     /// onTryHit(target, source, move) {
-    ///     if (!move.flags['protect']) {
-    ///         if (['gmaxoneblow', 'gmaxrapidflow'].includes(move.id)) return;
-    ///         if (move.isZ || move.isMax) target.getMoveHitData(move).zBrokeProtect = true;
+    ///     if (this.checkMoveBypassesProtect(move, source, target))
     ///         return;
-    ///     }
     ///     if (move.smartTarget) {
     ///         move.smartTarget = false;
-    ///     } else {
+    ///     }
+    ///     else {
     ///         this.add('-activate', target, 'move: Protect');
     ///     }
     ///     const lockedmove = source.getVolatile('lockedmove');

@@ -9,6 +9,8 @@ use crate::event::EventResult;
 
 /// onDamagingHit(damage, target, source, move) {
 ///     if (!target.hp) {
+///         if (!move.smartTarget)
+///             damage += Number(move.totalDamage);
 ///         this.damage(target.getUndynamaxedHP(damage), source, target);
 ///     }
 /// }
@@ -27,6 +29,12 @@ pub fn on_damaging_hit(battle: &mut Battle, damage: i32, target_pos: Option<(usi
 
         // if (!target.hp)
         if target_hp == 0 {
+            // if (!move.smartTarget) damage += Number(move.totalDamage);
+            let extra = match &battle.active_move {
+                Some(m) => { let m = m.borrow(); if m.smart_target == Some(true) { 0 } else { m.total_damage } }
+                None => 0,
+            };
+            let undynamaxed_damage = undynamaxed_damage + extra;
             // this.damage(target.getUndynamaxedHP(damage), source, target);
             battle.damage(undynamaxed_damage, Some(source), Some(target), None, false);
         }

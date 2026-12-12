@@ -91,13 +91,12 @@ pub mod condition {
     }
 
     /// onTryHit(target, source, move) {
-    ///     if (!move.flags['protect'] || move.category === 'Status') {
-    ///         if (move.isZ || move.isMax) target.getMoveHitData(move).zBrokeProtect = true;
+    ///     if (this.checkMoveBypassesProtect(move, source, target, false))
     ///         return;
-    ///     }
     ///     if (move.smartTarget) {
     ///         move.smartTarget = false;
-    ///     } else {
+    ///     }
+    ///     else {
     ///         this.add('-activate', target, 'move: Protect');
     ///     }
     ///     const lockedmove = source.getVolatile('lockedmove');

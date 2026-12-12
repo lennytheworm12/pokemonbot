@@ -48,7 +48,7 @@ pub fn duration_callback(
 /// ```js
 /// onModifyDefPriority: 10,
 /// onModifyDef(def, pokemon) {
-///     if (pokemon.hasType('Ice') && this.field.isWeather('snowscape')) {
+///     if (pokemon.hasType('Ice') && pokemon.effectiveWeather() === 'snowscape') {
 ///         return this.modify(def, 1.5);
 ///     }
 /// }

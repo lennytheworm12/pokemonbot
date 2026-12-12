@@ -80,11 +80,8 @@ pub mod condition {
     ///     if (move?.target !== 'allAdjacent' && move.target !== 'allAdjacentFoes') {
     ///         return;
     ///     }
-    ///     if (move.isZ || move.isMax) {
-    ///         if (['gmaxoneblow', 'gmaxrapidflow'].includes(move.id)) return;
-    ///         target.getMoveHitData(move).zBrokeProtect = true;
+    ///     if (this.checkMoveBypassesProtect(move, source, target))
     ///         return;
-    ///     }
     ///     this.add('-activate', target, 'move: Wide Guard');
     ///     const lockedmove = source.getVolatile('lockedmove');
     ///     if (lockedmove) {
@@ -119,7 +116,11 @@ pub mod condition {
             return EventResult::Continue;
         }
 
-        // if (move.isZ || move.isMax) {
+        // if (this.checkMoveBypassesProtect(move, source, target)) return;
+        // (HitProtect has no Gen 9 handlers; Z/Max moves don't exist in Gen 9)
+        if !move_data.borrow().flags.protect {
+            return EventResult::Continue;
+        }
         if move_data.borrow().is_z.is_some() || move_data.borrow().is_max.is_some() {
             // if (['gmaxoneblow', 'gmaxrapidflow'].includes(move.id)) return;
             if move_data.borrow().id == ID::from("gmaxoneblow") || move_data.borrow().id == ID::from("gmaxrapidflow") {
