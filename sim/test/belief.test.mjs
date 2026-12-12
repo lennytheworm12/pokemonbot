@@ -6,7 +6,7 @@ import {Teams} from '@pkmn/sim';
 import {Dex} from '@pkmn/dex';
 
 import {
-  coherence, drawParticles, foeCalcSpec, likelihood, monKey, priorFor, priorKey, priors,
+  coherence, drawParticles, effectiveSpeed, foeCalcSpec, likelihood, monKey, priorFor, priorKey, priorityOf, priors,
 } from '../src/belief.mjs';
 import {BattleHost, validateTeam} from '../src/host.mjs';
 import {makeMon} from '../src/features.mjs';
@@ -164,4 +164,34 @@ test('in real battles, nearly all evidence is consistent with the true sets', ()
 test('mons are keyed the same at team preview and on the field', () => {
   const p = {speciesForme: 'Ogerpon-Wellspring-Tera', side: {n: 1}};
   assert.equal(monKey(p), 'p2:Ogerpon');
+});
+
+test('weather and terrain speed abilities use the client\'s names', async () => {
+  // What the features receive: @pkmn/client's field after Showdown's protocol lines.
+  const {Battle} = await import('@pkmn/client');
+  const {Generations} = await import('@pkmn/data');
+  const b = new Battle(new Generations(Dex));
+  b.add('|-weather|RainDance');
+  b.add('|-fieldstart|move: Electric Terrain');
+  assert.equal(b.field.weather, 'Rain');
+  assert.equal(b.field.terrain, 'Electric');
+
+  const mon = {boosts: {}, volatiles: [], status: ''};
+  const at = (weather, terrain) => ({weather, terrain});
+  const cases = [
+    ['swiftswim', at('Rain'), '', 200], ['swiftswim', at('Heavy Rain'), '', 200],
+    ['swiftswim', at('Rain'), 'utilityumbrella', 100], ['swiftswim', at('Sun'), '', 100],
+    ['chlorophyll', at('Sun'), '', 200], ['chlorophyll', at('Harsh Sunshine'), '', 200],
+    ['chlorophyll', at('Sun'), 'utilityumbrella', 100],
+    ['sandrush', at('Sand'), '', 200], ['sandrush', at('Sand'), 'utilityumbrella', 200],
+    ['slushrush', at('Snow'), '', 200], ['slushrush', at('Rain'), '', 100],
+    ['surgesurfer', at(undefined, 'Electric'), '', 200], ['surgesurfer', at(undefined, 'Grassy'), '', 100],
+    ['intimidate', at('Rain', 'Electric'), '', 100],
+  ];
+  for (const [ability, field, item, want] of cases) {
+    assert.equal(effectiveSpeed(100, mon, item, ability, field, false), want, `${ability} ${JSON.stringify(field)} ${item}`);
+  }
+  const foe = {hp: 100, maxhp: 100};
+  assert.equal(priorityOf('grassyglide', foe, 'grassysurge', at(undefined, 'Grassy')), 1);
+  assert.equal(priorityOf('grassyglide', foe, 'grassysurge', at(undefined, 'Electric')), 0);
 });
