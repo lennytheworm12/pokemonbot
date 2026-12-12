@@ -141,6 +141,8 @@ impl Battle {
                     continue;
                 }
 
+                // JS: const illusion = pokemon.illusion;
+                let had_illusion = self.sides[side_idx].pokemon[poke_idx].illusion.is_some();
                 // JS: this.add('faint', pokemon);
                 // Extract pokemon identification before mutable borrow
                 let pokemon_ident = {
@@ -340,17 +342,17 @@ impl Battle {
                     let details = self.sides[side_idx].pokemon[poke_idx].get_updated_details();
 
                     // Get Pokemon IDENT for add() call
-                    let ident = {
-                        let pokemon = &self.sides[side_idx].pokemon[poke_idx];
-                        format!("p{}a: {}", side_idx + 1, pokemon.name)
-                    };
+                    self.sides[side_idx].pokemon[poke_idx].details = details.clone();
+                    let ident = self.ident((side_idx, poke_idx));
 
-                    // JS: this.add('detailschange', pokemon, pokemon.details, '[silent]');
-                    self.add("detailschange", &[
-                        Arg::Str(&ident),
-                        Arg::Str(&details),
-                        Arg::Str("[silent]"),
-                    ]);
+                    // JS: if (!illusion) this.add('detailschange', pokemon, pokemon.details, '[silent]');
+                    if !had_illusion {
+                        self.add("detailschange", &[
+                            Arg::Str(&ident),
+                            Arg::Str(&details),
+                            Arg::Str("[silent]"),
+                        ]);
+                    }
 
                     // JS: pokemon.updateMaxHp();
                     // update_max_hp is a static method that needs new_base_max_hp parameter
@@ -358,8 +360,10 @@ impl Battle {
                     let new_base_max_hp = {
                         let pokemon = &self.sides[side_idx].pokemon[poke_idx];
                         // Get base HP stat from species
-                        if let Some(species_data) = self.dex.species().get(pokemon.base_species.as_str()) {
-                            species_data.base_stats.hp
+                        // JS updateMaxHp: statModify(this.species.baseStats, this.set, 'hp')
+                        if let Some(species_data) = self.dex.species().get(pokemon.species_id.as_str()) {
+                            let base_stats: crate::dex_data::StatsTable = species_data.base_stats.clone().into();
+                            self.stat_modify(&base_stats, &pokemon.set, "hp")
                         } else {
                             pokemon.base_maxhp
                         }

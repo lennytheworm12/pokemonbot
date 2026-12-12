@@ -303,6 +303,10 @@ impl Pokemon {
                     args.push(message.unwrap_or("").into());
                     battle.add("-formechange", &args);
                 }
+            } else {
+                // JS: if (!source) { // Tera forme
+                //     this.formeRegression = true; }
+                battle.sides[pokemon_pos.0].pokemon[pokemon_pos.1].forme_regression = true;
             }
 
             // Handle ability changes for permanent formes
