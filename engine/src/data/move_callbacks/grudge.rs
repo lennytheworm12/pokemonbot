@@ -149,7 +149,7 @@ pub mod condition {
                             source_pokemon.move_slots[i].pp = 0;
                             // Also update baseMoveSlots - in JavaScript these share the same MoveSlot objects
                             // because slice() creates a shallow copy. In Rust we clone, so we need to update both.
-                            if i < source_pokemon.base_move_slots.len() {
+                            if i < source_pokemon.base_move_slots.len() && !source_pokemon.move_slots[i].virtual_move && source_pokemon.base_move_slots[i].id == source_pokemon.move_slots[i].id {
                                 source_pokemon.base_move_slots[i].pp = 0;
                             }
                         }

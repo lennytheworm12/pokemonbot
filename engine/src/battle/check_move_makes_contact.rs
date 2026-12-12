@@ -40,7 +40,7 @@ impl Battle {
         if let Some(attacker_side) = self.sides.get(attacker_side_idx) {
             if let Some(attacker_pokemon) = attacker_side.pokemon.get(attacker_poke_idx) {
                 // Protective Pads prevents contact
-                if attacker_pokemon.item.as_str() == "protectivepads" {
+                if attacker_pokemon.has_item(self, &["protectivepads"]) {
                     // JS: if (announcePads)
                     if announce_pads {
                         // Get effect name for first message
@@ -114,7 +114,7 @@ impl Battle {
             if let Some(attacker_side) = self.sides.get(attacker_side_idx) {
                 if let Some(attacker_pokemon) = attacker_side.pokemon.get(attacker_poke_idx) {
                     // Protective Pads prevents contact
-                    if attacker_pokemon.item.as_str() == "protectivepads" {
+                    if attacker_pokemon.has_item(self, &["protectivepads"]) {
                         // JS: if (announcePads)
                         if announce_pads {
                             // Get effect name for first message

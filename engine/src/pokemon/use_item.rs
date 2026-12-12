@@ -250,7 +250,13 @@ impl Pokemon {
         pokemon_mut.item = ID::empty();
 
         // JS: this.battle.clearEffectState(this.itemState);
-        pokemon_mut.item_state = SharedEffectState::with_id(ID::empty());
+        {
+            // JS clearEffectState keeps `target` (e.g. a failed Trick restores the item id only)
+            let kept_target = pokemon_mut.item_state.borrow().target;
+            let mut cleared = crate::event_system::EffectState::new(ID::empty());
+            cleared.target = kept_target;
+            pokemon_mut.item_state = SharedEffectState::new(cleared);
+        }
 
         // JS: this.usedItemThisTurn = true;
         pokemon_mut.used_item_this_turn = true;

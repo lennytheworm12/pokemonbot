@@ -41,7 +41,8 @@ pub fn on_after_move_secondary(battle: &mut Battle, target_pos: (usize, usize), 
     };
 
     // IMPORTANT: Use the ActiveMove directly to get the correct flags (including inherited flags for G-Max moves)
-    let has_contact = battle.check_move_makes_contact_with_active_move(Some(active_move), source_pos, target_pos, false);
+    // JS reads move.flags['contact'] directly (Protective Pads does not stop Pickpocket)
+    let has_contact = active_move.flags.contact;
     if !has_contact {
         return EventResult::Continue;
     }

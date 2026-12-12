@@ -23,7 +23,14 @@ impl Battle {
         let target_pos = target.and_then(|t| t.as_pokemon());
 
         // Clone active_move (extract from SharedActiveMove) to pass to dispatch functions
-        let active_move_clone: Option<crate::battle_actions::ActiveMove> = self.active_move.as_ref().map(|am| am.borrow().clone());
+        // The callbacks are keyed by the move whose handler this is (JS: the effect passed to the event).
+        // Usually that is the active move, but not always (e.g. runEffectiveness with a
+        // getActiveMove('stealthrock') while Flying Press is still the active move).
+        let active_move_clone: Option<crate::battle_actions::ActiveMove> = match self.active_move.as_ref() {
+            Some(am) if am.borrow().id == *move_id => Some(am.borrow().clone()),
+            Some(am) => self.dex.get_active_move(move_id.as_str()).or_else(|| Some(am.borrow().clone())),
+            None => self.dex.get_active_move(move_id.as_str()),
+        };
         debug_elog!("[HANDLE_MOVE_EVENT] event_id={}, move_id={}, active_move={:?}", event_id, move_id.as_str(), active_move_clone.as_ref().map(|m| m.id.as_str()));
 
         match event_id {

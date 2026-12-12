@@ -93,7 +93,7 @@ pub mod condition {
         // Check for Protective Pads on the attacker
         let has_protective_pads = {
             battle.pokemon_at(source.0, source.1)
-                .map(|p| p.item.as_str() == "protectivepads")
+                .map(|p| p.has_item(battle, &["protectivepads"]))
                 .unwrap_or(false)
         };
 

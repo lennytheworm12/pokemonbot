@@ -17,7 +17,14 @@ inputs, the full log and every request. `examples/replay_corpus.rs` replays them
 | chaos (0-999) | random sets from all Gen 9 legal data | 1000/1000 |
 | ou2 / rand2 / chaos2 (1000-1999, held out) | same | 3000/3000 |
 | chaos 90000-92999, 95000-96999 (fresh) | chaos | 5000/5000 |
-| `diff/regression/cases.jsonl` | every battle that ever diverged (27) | 27/27 |
+| ou 200000-202999, 230000-232999, 270000-271999 (fresh) | our OU teams + variants | 8000/8000 |
+| chaos 210000-212999, 240000-262999 step 10k, 280000-292999 step 10k (fresh) | chaos | 18000/18000 |
+| rand 220000-220999 (fresh) | gen9randombattle | 1000/1000 |
+| `diff/regression/cases.jsonl` | every battle that ever diverged (53) | 53/53 |
+
+Fresh chaos seeds still turn up a rare-mechanic diff roughly once per 1000-1500 battles
+(each fixed and added to the regression set); fresh OU seeds have been exact since the
+confusion-damage fix.
 
 Regression cases are stored slim (teams, seed, inputs) and rebuilt with `node diff/regen.mjs
 diff/regression/cases.jsonl > /tmp/regress.jsonl`; the Python tests run them too.

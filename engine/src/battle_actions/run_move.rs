@@ -30,6 +30,9 @@ pub fn run_move(
     prankster_boosted: bool,
 ) {
     let move_id = &move_data.id;
+    // JS: const priority = baseMove.priority;
+    let action_priority = battle.pending_action_priority.take().unwrap_or(move_data.priority);
+    battle.forced_move_priority = None;
     // Create move effect once for reuse
     let move_effect = battle.make_move_effect(move_id);
     // Log on turns 15-17 for debugging
@@ -93,6 +96,8 @@ pub fn run_move(
             if new_move_id != *move_id {
                 debug_elog!("[RUN_MOVE] OverrideAction changed move from {} to {}", move_id.as_str(), new_move_id.as_str());
                 effective_move_id = new_move_id.clone();
+                // JS: baseMove = this.dex.getActiveMove(changedMove); baseMove.priority = priority;
+                battle.forced_move_priority = Some(action_priority);
 
                 // IMPORTANT: When the move is changed, JavaScript recalculates the target
                 // JavaScript: target = this.battle.getRandomTarget(pokemon, baseMove);

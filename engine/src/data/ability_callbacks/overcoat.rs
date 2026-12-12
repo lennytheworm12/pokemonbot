@@ -32,11 +32,14 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
     // if (move.flags['powder'])
     if let Some(move_data) = battle.dex.moves().get(&move_id) {
         if move_data.flags.contains_key("powder") {
-            // this.dex.getImmunity('powder', target)
-            // Note: The onImmunity callback above handles powder immunity, so if we get here
-            // the Pokemon should be immune. We can check it via the battle's immunity check.
-            // For now, following the JS logic, we assume if the move has powder flag and target != source,
-            // we should show immunity.
+            // this.dex.getImmunity('powder', target)  (Grass types are naturally immune)
+            let immune_ok = match battle.pokemon_at(target_pos.0, target_pos.1) {
+                Some(t) => { let types = t.get_types(battle, false); battle.dex.get_immunity("powder", &types) }
+                None => return EventResult::Continue,
+            };
+            if !immune_ok {
+                return EventResult::Continue;
+            }
 
             // this.add('-immune', target, '[from] ability: Overcoat');
             let target_slot = {

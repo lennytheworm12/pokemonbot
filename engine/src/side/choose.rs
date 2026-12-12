@@ -287,7 +287,7 @@ impl Side {
             return self.choice_error_unavailable(battle, &format!("Can't move: {}'s {} is disabled", name, move_name), position, move |req| {
                 let mut updated = false;
                 if maybe_locked {
-                    if let Some(o) = req.as_object_mut() { o.remove("maybeLocked"); }
+                    if let Some(o) = req.as_object_mut() { o.shift_remove("maybeLocked"); }
                     updated = true;
                 }
                 if let Some(ms) = req.get_mut("moves").and_then(|m| m.as_array_mut()) {
@@ -462,7 +462,7 @@ impl Side {
                 return self.choice_error_unavailable(battle, "Can't switch: The active Pokémon is trapped", position, |req| {
                     let mut updated = false;
                     if req.get("maybeTrapped").is_some() {
-                        if let Some(o) = req.as_object_mut() { o.remove("maybeTrapped"); }
+                        if let Some(o) = req.as_object_mut() { o.shift_remove("maybeTrapped"); }
                         updated = true;
                     }
                     if !req.get("trapped").map_or(false, |t| t.as_bool().unwrap_or(false)) {

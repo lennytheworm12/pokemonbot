@@ -390,6 +390,7 @@ impl Battle {
                                     }
                                 }
                             };
+                            self.pending_action_priority = Some(move_action.priority);
                             crate::battle_actions::run_move(
                                 self,
                                 &move_data_for_run,

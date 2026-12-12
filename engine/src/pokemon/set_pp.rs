@@ -12,6 +12,8 @@ impl Pokemon {
             slot.pp = pp;
             // Also sync to base_move_slots so clearVolatile preserves PP
             // (In JS, moveSlots and baseMoveSlots share the same MoveSlot objects)
+            let virt = slot.virtual_move;
+            if virt { return true; }
             if let Some(base_slot) = self.base_move_slots.iter_mut().find(|s| s.id == *move_id) {
                 base_slot.pp = pp;
             }

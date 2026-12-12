@@ -208,7 +208,7 @@ pub fn switch_in(
             }
 
             // Will definitely switch out at this point
-            battle.sides[side_index].pokemon[old_idx].illusion = None;
+            // (JS does not clear illusion on switch-out; Illusion.onBeforeSwitchIn resets it, unless suppressed)
 
             // Trigger End events for ability and item
             let ability_id = battle.sides[side_index].pokemon[old_idx].ability.clone();

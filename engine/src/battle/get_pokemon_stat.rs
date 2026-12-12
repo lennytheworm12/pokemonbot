@@ -103,7 +103,14 @@ impl Battle {
                 StatID::Spe => modified_boosts.spe,
             }
         } else {
-            // unmodified: use raw boosts
+            // unmodified: use raw boosts. JS: Download ignores Wonder Room, so with unmodified the
+            // def/spd stat *stage* is read from the opposite stat (the base stat is not swapped).
+            let wonder_room = self.field.has_pseudo_weather(&crate::dex_data::ID::new("wonderroom"));
+            let stat = match stat {
+                StatID::Def if wonder_room => StatID::SpD,
+                StatID::SpD if wonder_room => StatID::Def,
+                s => s,
+            };
             match stat {
                 StatID::HP => 0,
                 StatID::Atk => boosts.atk,

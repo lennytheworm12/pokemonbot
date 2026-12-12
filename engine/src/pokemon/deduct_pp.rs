@@ -63,7 +63,7 @@ impl Pokemon {
         // (until Transform is used), so PP changes affect both arrays.
         // In Rust, they're separate clones, so we need to sync manually.
         // Find the same move in base_move_slots and update its PP too.
-        if let Some(base_slot_idx) = self.base_move_slots.iter().position(|s| &s.id == move_id) {
+        if let Some(base_slot_idx) = self.base_move_slots.iter().position(|s| &s.id == move_id).filter(|_| !self.move_slots[slot_index].virtual_move) {
             self.base_move_slots[base_slot_idx].pp = new_pp;
             self.base_move_slots[base_slot_idx].used = true;
         }
@@ -78,7 +78,7 @@ impl Pokemon {
             amount = current_pp; // Actual amount deducted is just current_pp
             self.move_slots[slot_index].pp = 0;
             // Also sync to base_move_slots
-            if let Some(base_slot_idx) = self.base_move_slots.iter().position(|s| &s.id == move_id) {
+            if let Some(base_slot_idx) = self.base_move_slots.iter().position(|s| &s.id == move_id).filter(|_| !self.move_slots[slot_index].virtual_move) {
                 self.base_move_slots[base_slot_idx].pp = 0;
             }
         }

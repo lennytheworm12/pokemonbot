@@ -50,7 +50,7 @@ pub fn on_damaging_hit(battle: &mut Battle, _damage: i32, target_pos: (usize, us
 
     // Check type effectiveness against target
     // target.getMoveHitData(move).typeMod > 0 means super effective
-    let type_effectiveness = Pokemon::run_effectiveness(battle, target_pos, &active_move_clone);
+    let type_effectiveness = battle.get_move_hit_data(target_pos).map(|d| d.type_mod as i32).unwrap_or(0) /* JS: target.getMoveHitData(move).typeMod */;
 
     // typeMod > 0 in JavaScript means super effective
     if type_effectiveness > 0 {

@@ -415,6 +415,12 @@ pub fn use_move_inner(
             am.borrow_mut().priority = new_priority as i8;
         }
     }
+    // An Encore-overridden move keeps the original action's priority (JS runMove)
+    if let Some(p) = battle.forced_move_priority.take() {
+        if let Some(ref am) = battle.active_move {
+            am.borrow_mut().priority = p;
+        }
+    }
     // Re-clone the active_move to get any modifications
     if let Some(ref modified) = battle.active_move {
         active_move = modified.borrow().clone();
