@@ -209,21 +209,17 @@ pub fn on_end_with_data(
         pokemon.fainted
     };
 
-    // if (target.fainted || target === data.source)
-    if target_fainted {
-        // this.hint(`${move.name} did not hit because the target is fainted.`);
+    // if (target.fainted || target === data.source) {
+    //     this.hint(`${move.name} did not hit because the target is ${(target.fainted ? 'fainted' : 'the user')}.`);
+    //     return;
+    // }
+    if target_fainted || source_pos == Some(pokemon_pos) {
+        let name = battle.dex.moves().get(move_id.as_str()).map(|m| m.name.clone()).unwrap_or_else(|| move_id.to_string());
+        let msg = format!("{} did not hit because the target is {}.", name, if target_fainted { "fainted" } else { "the user" });
+        battle.hint(&msg, false, None);
         return EventResult::Continue;
     }
 
-    // Check if target is the source
-    if let Some(src) = source_pos {
-        if src == pokemon_pos {
-            // this.hint(`${move.name} did not hit because the target is the user.`);
-            return EventResult::Continue;
-        }
-    }
-
-    // this.add('-end', target, 'move: ' + move.name);
     let move_name = battle.dex.moves().get(move_id.as_str())
         .map(|m| m.name.clone())
         .unwrap_or_else(|| move_id.to_string());

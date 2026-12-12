@@ -562,9 +562,12 @@ impl Battle {
                 // Clear expired field effects and call FieldEnd
                 if should_clear {
                     // Call FieldEnd event before clearing
+                    let is_pw = self.field.pseudo_weather.contains_key(&handler.effect_id)
+                        && self.field.weather != handler.effect_id && self.field.terrain != handler.effect_id;
+                    let end_type = if is_pw { crate::battle::EffectType::FieldCondition } else { handler._effect_type };
                     self.single_event(
                         "FieldEnd",
-                        &crate::battle::Effect::new(handler.effect_id.clone(), handler._effect_type),
+                        &crate::battle::Effect::new(handler.effect_id.clone(), end_type),
                         None,
                         None,
                         None,

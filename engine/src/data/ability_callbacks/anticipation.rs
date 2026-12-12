@@ -80,15 +80,9 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
                 let immunity = battle.dex.get_immunity(&move_type, &pokemon_types);
 
                 // For effectiveness, we need to check against each type and get the total
-                let mut max_effectiveness = -100;
-                for defend_type in &pokemon_types {
-                    let eff = battle.dex.get_effectiveness(&move_type, defend_type);
-                    if eff > max_effectiveness {
-                        max_effectiveness = eff;
-                    }
-                }
-
-                (immunity, max_effectiveness > 0)
+                // JS dex.getEffectiveness(type, pokemon) sums over the defender's types
+                let total: i32 = pokemon_types.iter().map(|t| battle.dex.get_effectiveness(&move_type, t) as i32).sum();
+                (immunity, total > 0)
             };
 
             // Check for OHKO move (stored in ActiveMove, not in move data)
@@ -97,7 +91,7 @@ pub fn on_start(battle: &mut Battle, pokemon_pos: (usize, usize), _source_pos: O
             // Actually, looking at the JavaScript, it's checking move.ohko which is from the move data.
             // Let me check if we need to look this up differently.
 
-            if has_immunity && is_super_effective {
+            if (has_immunity && is_super_effective) || move_data.ohko.is_some() {
                 // this.add('-ability', pokemon, 'Anticipation');
                 let pokemon_slot = {
                     let pokemon = match battle.pokemon_at(pokemon_pos.0, pokemon_pos.1) {
