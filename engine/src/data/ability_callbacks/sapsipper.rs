@@ -23,7 +23,10 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
 
         if is_grass {
             // Try to boost Attack
-            battle.boost(&[("atk", 1)], target_pos, None, None, false, false);
+            if !battle.boost(&[("atk", 1)], target_pos, None, None, false, false) {
+                let ident = battle.ident(target_pos);
+                battle.add("-immune", &[ident.into(), "[from] ability: Sap Sipper".into()]);
+            }
             // Return Null to prevent the move from hitting
             return EventResult::Null;
         }

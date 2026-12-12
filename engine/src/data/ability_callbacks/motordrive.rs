@@ -29,7 +29,10 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
             // if (!this.boost({ spe: 1 })) {
             //     this.add('-immune', target, '[from] ability: Motor Drive');
             // }
-            battle.boost(&[("spe", 1)], target_pos, None, None, false, false);
+            if !battle.boost(&[("spe", 1)], target_pos, None, None, false, false) {
+                let ident = battle.ident(target_pos);
+                battle.add("-immune", &[ident.into(), "[from] ability: Motor Drive".into()]);
+            }
             // Return Null to prevent the move from hitting
             // return null;
             return EventResult::Null;

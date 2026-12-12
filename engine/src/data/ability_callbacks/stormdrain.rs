@@ -23,7 +23,10 @@ pub fn on_try_hit(battle: &mut Battle, target_pos: (usize, usize), source_pos: (
 
         if is_water {
             // Boost Special Attack by 1
-            battle.boost(&[("spa", 1)], target_pos, None, None, false, false);
+            if !battle.boost(&[("spa", 1)], target_pos, None, None, false, false) {
+                let ident = battle.ident(target_pos);
+                battle.add("-immune", &[ident.into(), "[from] ability: Storm Drain".into()]);
+            }
             // Return Null to prevent the move from hitting
             return EventResult::Null;
         }

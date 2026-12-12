@@ -526,7 +526,9 @@ pub fn spread_move_hit<'a>(
 
         // Check if moveData has onAfterHit
         // JS: if (moveData.onAfterHit) { for (const t of damagedTargets) { this.battle.singleEvent('AfterHit', moveData, {}, t, pokemon, move); } }
-        if battle.has_move_id_callback(move_data_id, "onAfterHit") {
+        // JS (current): if (moveData.onAfterHit && pokemon.hp)
+        let source_has_hp = battle.pokemon_at(source_pos.0, source_pos.1).map_or(false, |p| p.hp > 0);
+        if source_has_hp && battle.has_move_id_callback(move_data_id, "onAfterHit") {
             for target_pos in &damaged_targets {
                 battle.single_event(
                     "AfterHit",
