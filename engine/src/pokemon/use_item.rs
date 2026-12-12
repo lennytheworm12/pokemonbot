@@ -134,7 +134,7 @@ impl Pokemon {
         //       Passing None for now - handlers can check pokemon's item field
         let use_item_result = battle.run_event("UseItem", Some(crate::event::EventTarget::Pokemon(pokemon_pos)), None, None, EventResult::Continue, false, false);
         // runEvent returns Option<i32>, None or Some(0) means failure
-        if matches!(use_item_result, EventResult::Number(0)) || matches!(use_item_result, EventResult::Null) {
+        if matches!(use_item_result, EventResult::Number(0) | EventResult::Null | EventResult::Boolean(false)) {
             return None; // false in JavaScript
         }
 

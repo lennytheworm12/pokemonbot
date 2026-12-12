@@ -160,6 +160,7 @@ pub fn on_hit_field(
                     {
                         let mut borrowed = condition.borrow_mut();
                         borrowed.target_side = Some(target_side_n);
+                        borrowed.side = Some(target_side_n);
                         // In Rust, for side conditions, we use (side_index, 0) as the effect_holder.
                         // Update target to match the new side owner.
                         borrowed.target = Some((target_side_n, 0));
@@ -233,6 +234,7 @@ pub fn on_hit_field(
                 {
                     let mut borrowed = condition.borrow_mut();
                     borrowed.target_side = Some(target_side_index);
+                    borrowed.side = Some(target_side_index);
                     // In Rust, for side conditions, we use (side_index, 0) as the effect_holder.
                     // Update target to match the new side owner.
                     borrowed.target = Some((target_side_index, 0));
@@ -251,6 +253,7 @@ pub fn on_hit_field(
                 {
                     let mut borrowed = condition.borrow_mut();
                     borrowed.target_side = Some(source_side_index);
+                    borrowed.side = Some(source_side_index);
                     // In Rust, for side conditions, we use (side_index, 0) as the effect_holder.
                     // Update target to match the new side owner.
                     borrowed.target = Some((source_side_index, 0));

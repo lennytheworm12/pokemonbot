@@ -166,7 +166,11 @@ pub fn on_modify_move(
             let mut boosts = crate::dex_data::BoostsTable::default();
             boosts.atk = -1;
             boosts.spa = -1;
-            active_move.borrow_mut().self_boost = Some(boosts);
+            // JS sets move.self (applied by selfDrops with a random(100) roll), not selfBoost
+            active_move.borrow_mut().self_effect = Some(crate::dex::MoveSecondary {
+                boosts: Some(boosts),
+                ..Default::default()
+            });
         }
     }
 

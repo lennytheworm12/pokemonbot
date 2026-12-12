@@ -207,7 +207,13 @@ impl Pokemon {
 
             // JS: (['Ogerpon', 'Terapagos'].includes(species.baseSpecies) && (this.terastallized || pokemon.terastallized))
             // ✅ NOW IMPLEMENTED: Ogerpon/Terapagos terastallized check
-            let target_base = target_base_species.as_str();
+            // JS: ['Ogerpon', 'Terapagos'].includes(species.baseSpecies) (target's current species)
+            let _ = &target_base_species;
+            let target_base = battle.dex.species().get_by_id(&target_species_id)
+                .and_then(|sp| sp.base_species.clone())
+                .map(|b| crate::dex_data::to_id(&b))
+                .unwrap_or_default();
+            let target_base = target_base.as_str();
             if (target_base == "ogerpon" || target_base == "terapagos") &&
                (self_pokemon.terastallized.is_some() || target_terastallized.is_some()) {
                 return false;

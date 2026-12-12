@@ -128,8 +128,8 @@ pub fn on_hit(
             "TakeItem",
             &my_item_effect,
             None,
+            Some(target_pos), // JS: singleEvent('TakeItem', myItem, source.itemState, target, source, ...)
             Some(source),
-            Some(target_pos),
             None,
             None,
         );
@@ -144,8 +144,8 @@ pub fn on_hit(
             "TakeItem",
             &your_item_effect,
             None,
+            Some(source), // JS: singleEvent('TakeItem', yourItem, target.itemState, source, target, ...)
             Some(target_pos),
-            Some(source),
             None,
             None,
         );
