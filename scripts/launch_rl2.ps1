@@ -46,7 +46,9 @@ if ($NoSupervise) {
          -RedirectStandardOutput "runs\$Name\stdout.log" -RedirectStandardError "runs\$Name\stderr.log"
 } else {
   # Supervisor: reruns the same command (= resume from state.pt) after a crash, keeping each crash's stderr.
-  $sup = @("-ExecutionPolicy", "Bypass", "-File", "scripts\supervise_rl.ps1", "-Out", "runs\$Name", "--") + $cmd
+  # Arguments contain no spaces, so they travel as one quoted string and are split again there.
+  $sup = @("-ExecutionPolicy", "Bypass", "-File", "scripts\supervise_rl.ps1", "-Out", "runs\$Name",
+           "-TrainCmd", "`"$($cmd -join ' ')`"")
   $p = Start-Process powershell -ArgumentList $sup -WindowStyle Hidden -PassThru
 }
 "started RL run '$Name', PID $($p.Id); log: runs\$Name\run.log (supervisor: runs\$Name\supervisor.log)"

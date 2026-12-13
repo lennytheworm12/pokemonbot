@@ -1,19 +1,20 @@
 # Runs an RL training command and restarts it from its last save (runs\<name>\state.pt) when it
 # crashes, so a run doesn't sit dead overnight. Each crash's stderr is kept as
 # stderr_crash_<n>.log in the run folder; a clean exit (done, --hours reached, STOP file) ends it.
-#   powershell -ExecutionPolicy Bypass -File scripts\supervise_rl.ps1 -Out runs\rl2 -MaxRestarts 20 -- <train_rl.py args>
-# Usually started detached by a launcher (scripts\launch_rl2.ps1 -Supervise).
+#   powershell -ExecutionPolicy Bypass -File scripts\supervise_rl.ps1 -Out runs\rl2 -TrainCmd "scripts/train_rl.py --init ... --out runs/rl2 ..."
+# (the training arguments go in ONE quoted string: Windows PowerShell 5.1 -File can't pass "--" plus loose args)
+# Usually started detached by a launcher (scripts\launch_rl2.ps1 does this by default).
 param(
   [Parameter(Mandatory = $true)][string]$Out,
   [int]$MaxRestarts = 20,
   [int]$WaitSeconds = 30,
-  [Parameter(ValueFromRemainingArguments = $true)][string[]]$TrainArgs
+  [Parameter(Mandatory = $true)][string]$TrainCmd
 )
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $py = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
 $sup = Join-Path $Out "supervisor.log"
 function Log($m) { "[$(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')] $m" | Add-Content $sup }
-$TrainArgs = @($TrainArgs | Where-Object { $_ -ne "--" })
+$TrainArgs = @($TrainCmd -split '\s+' | Where-Object { $_ })
 for ($n = 0; $n -le $MaxRestarts; $n++) {
   if (Test-Path (Join-Path $Out "STOP")) { Log "STOP file present; not starting"; break }
   Log "start #$n"
