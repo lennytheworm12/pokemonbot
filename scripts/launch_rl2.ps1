@@ -4,7 +4,7 @@
 #   powershell -ExecutionPolicy Bypass -File scripts\launch_rl2.ps1 -Init runs\rl1\snapshots\it00550.pt
 #   Get-Content runs\rl2\run.log -Wait          # follow progress
 #   New-Item runs\rl2\STOP                      # stop cleanly after the current iteration
-# Evals (1600 games incl. EMA took ~17 min) are every 220 iterations (~12 h, as Bi asked), EMA weights saved but not evaluated.
+# Evals (1600 games incl. EMA took ~17 min) are every 110 iterations (~6 h, as Bi asked), EMA weights saved but not evaluated.
 # Rerun the same command after a reboot: it resumes from runs\rl2\state.pt (the saved settings win).
 param(
   [Parameter(Mandatory = $true)][string]$Init,       # best rl1 checkpoint (from the snapshot tournament)
@@ -33,7 +33,7 @@ $cmd = @("scripts/train_rl.py",
   "--self-share", "0.40", "--past-share", "0.35", "--anchor-share", "0.20", "--baseline-share", "0.05",
   "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03",
   "--ema-decay", "0.98", "--no-eval-ema",
-  "--snapshot-every", "10", "--eval-every", "220", "--eval-games", "400",
+  "--snapshot-every", "10", "--eval-every", "110", "--eval-games", "400",
   "--eval-vs", "rl1,bc2", "--gate", "rl1", "--gate-min", "0.42")
 if ($Extra2) {
   if (-not (Test-Path "runs\$Name\anchor2.pt")) { Copy-Item $Extra2 "runs\$Name\anchor2.pt" }
