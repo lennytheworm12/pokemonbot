@@ -372,6 +372,8 @@ class Trainer:
                     self.gate_fails += 1
                     if self.gate_fails >= 2 and (self.out / "best_weights.pt").exists():
                         self.model.load_state_dict(torch.load(self.out / "best_weights.pt", map_location=self.dev))
+                        if self.ema is not None:  # restart the average from the restored weights
+                            self.ema.load_state_dict(self.model.state_dict())
                         self.opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.ppo.lr, weight_decay=0.0)
                         self.lr_scale *= 0.5
                         self._set_lr()

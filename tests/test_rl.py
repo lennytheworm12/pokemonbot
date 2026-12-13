@@ -241,3 +241,26 @@ def test_training_with_ref_and_ema(tiny_ckpt, tmp_path):
     assert tr2.ref_ckpt == str(tiny_ckpt) and tr2.init_ckpt == str(start)
     for a, b in zip(tr2.ema.parameters(), tr.ema.parameters()):
         assert torch.equal(a, b)
+
+
+@needs_node
+def test_resume_state_from_before_ref_and_ema(tiny_ckpt, tmp_path):
+    """A state.pt written before --ref/EMA/pfsp_anchors existed (rl1's) still resumes."""
+    from pokebot.rl.train import RLConfig, Trainer
+
+    cfg = RLConfig(iters=1, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0,
+                   snapshot_every=1, eval_every=10, baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    out = tmp_path / "rl"
+    Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None).run()
+    st = torch.load(out / "state.pt", weights_only=False)
+    for k in ("ref_ckpt", "ema"):
+        del st[k]
+    for k in ("ema_decay", "eval_ema"):
+        del st["cfg"][k]
+    del st["league"]["cfg"]["pfsp_anchors"]
+    torch.save(st, out / "state.pt")
+    tr = Trainer(out, cfg, "ignored.pt", {}, log=lambda m: None)
+    assert tr.iter == 1 and tr.ref_ckpt == str(tiny_ckpt) and tr.ema is None
+    tr.cfg.iters = 2
+    tr.run()
+    assert tr.iter == 2
