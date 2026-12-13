@@ -147,6 +147,13 @@ export function priorFor(speciesForme) {
 
 // --- particles ---------------------------------------------------------------------------
 
+const NATURES = new Map();
+function natureOf(name) {
+  let n = NATURES.get(name);
+  if (n === undefined) NATURES.set(name, n = Dex.natures.get(name));
+  return n;
+}
+
 function hashString(s) {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
@@ -165,9 +172,31 @@ function rng(seed) {
   };
 }
 
-function pick(r, list, weightOf = x => x[1]) {
-  let total = 0;
-  for (const x of list) total += weightOf(x);
+// Per prior: move ids with their draw weights, and the totals pick() would sum, computed once
+// (the same additions in the same order, so the same numbers) instead of once per particle.
+const DRAW_CACHE = new WeakMap();
+function drawCache(prior) {
+  let c = DRAW_CACHE.get(prior);
+  if (c === undefined) {
+    const total = (list, weightOf) => {
+      let t = 0;
+      for (const x of list) t += weightOf(x);
+      return t;
+    };
+    DRAW_CACHE.set(prior, c = {
+      moveIds: prior.moves.map(([m]) => m),
+      odds: prior.moves.map(([, p]) => Math.min(p, 0.99) / (1 - Math.min(p, 0.99))),
+      spreads: total(prior.spreads, x => x.p),
+      items: total(prior.items, x => x[1]),
+      abilities: total(prior.abilities, x => x[1]),
+      tera: total(prior.tera, x => x[1]),
+    });
+  }
+  return c;
+}
+
+/** pick() with the list's total weight already known. */
+function pickWithTotal(r, list, total, weightOf) {
   if (total <= 0) return null;
   let u = r() * total;
   for (const x of list) {
@@ -178,14 +207,30 @@ function pick(r, list, weightOf = x => x[1]) {
 }
 
 /** Fills up to four moves. Weights are odds p/(1-p), which keeps each move's inclusion rate
- * close to its usage rate when drawing several without replacement. */
+ * close to its usage rate when drawing several without replacement. (Same draws as picking
+ * from a pool that drops each chosen move, without building the pools.) */
 function drawMoves(r, prior, fixed) {
   const chosen = fixed.slice(0, 4);
-  let pool = prior.moves.filter(([m]) => !chosen.includes(m)).map(([m, p]) => [m, Math.min(p, 0.99) / (1 - Math.min(p, 0.99))]);
-  while (chosen.length < 4 && pool.length) {
-    const [m] = pick(r, pool);
-    chosen.push(m);
-    pool = pool.filter(([x]) => x !== m);
+  const {moveIds: ids, odds} = drawCache(prior);
+  while (chosen.length < 4) {
+    let total = 0;
+    let left = 0;
+    for (let i = 0; i < ids.length; i++) {
+      if (chosen.includes(ids[i])) continue;
+      total += odds[i];
+      left++;
+    }
+    if (!left) break;
+    if (total <= 0) throw new TypeError(`no move to draw for ${prior.species}`);
+    let u = r() * total;
+    let at = -1;
+    for (let i = 0; i < ids.length; i++) {
+      if (chosen.includes(ids[i])) continue;
+      at = i;
+      u -= odds[i];
+      if (u <= 0) break;
+    }
+    chosen.push(ids[at]);
   }
   return chosen;
 }
@@ -218,19 +263,21 @@ export function drawParticles(speciesForme, hard, n = N_PARTICLES) {
   const prior = priorFor(speciesForme);
   const r = rng(hashString(prior.species + JSON.stringify(hard)));
   const out = [];
+  const tot = drawCache(prior);
+  const second = x => x[1];
   for (let i = 0; i < n; i++) {
-    const spread = pick(r, prior.spreads, s => s.p) || prior.spreads[0] || {nature: 'Serious', evs: {hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84}};
+    const spread = pickWithTotal(r, prior.spreads, tot.spreads, s => s.p) || prior.spreads[0] || {nature: 'Serious', evs: {hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84}};
     const set = {
       moves: drawMoves(r, prior, hard.moves),
-      item: hard.item || (pick(r, prior.items) || [''])[0],
-      ability: hard.ability || (pick(r, prior.abilities) || [''])[0],
-      tera: hard.tera || (pick(r, prior.tera) || [''])[0],
+      item: hard.item || (pickWithTotal(r, prior.items, tot.items, second) || [''])[0],
+      ability: hard.ability || (pickWithTotal(r, prior.abilities, tot.abilities, second) || [''])[0],
+      tera: hard.tera || (pickWithTotal(r, prior.tera, tot.tera, second) || [''])[0],
       nature: spread.nature,
       evs: spread.evs,
     };
     // Usage stats don't record IVs; special and defensive sets with a -Atk nature and no Atk
     // EVs nearly always run 0 Atk IVs (less Foul Play and confusion damage).
-    if (Dex.natures.get(set.nature).minus === 'atk' && !set.evs.atk) set.ivs = {atk: 0};
+    if (natureOf(set.nature).minus === 'atk' && !set.evs.atk) set.ivs = {atk: 0};
     out.push(set);
   }
   return out;
@@ -511,11 +558,22 @@ function setKey(s) {
     STATS.map(k => s.evs[k] || 0).join('/') + '|' + (s.ivs ? s.ivs.atk : '');
 }
 
-const NATURES = new Map();
 function natureMult(nature, stat) {
-  let n = NATURES.get(nature);
-  if (n === undefined) NATURES.set(nature, n = Dex.natures.get(nature));
+  const n = natureOf(nature);
   return n.plus === stat ? 'p' : n.minus === stat ? 'm' : 'n';
+}
+
+// Per particle (sets are kept until the next redraw and scored against every observation):
+// the key's head and each stat's part, built once.
+const KEY_PARTS = new WeakMap();
+function keyParts(s) {
+  let k = KEY_PARTS.get(s);
+  if (k === undefined) {
+    k = {head: s.item + '|' + s.ability + '|'};
+    for (const st of STATS) k[st] = (s.evs[st] || 0) + natureMult(s.nature, st) + (s.ivs?.[st] ?? 31);
+    KEY_PARTS.set(s, k);
+  }
+  return k;
 }
 
 /** The only parts of a set an observation depends on: the item, the ability, and the one or
@@ -523,21 +581,32 @@ function natureMult(nature, stat) {
  * once per distinct key instead of once per particle. */
 function relevantKey(obs, s) {
   const stat = k => (s.evs[k] || 0) + natureMult(s.nature, k) + (s.ivs?.[k] ?? 31);
-  const head = s.item + '|' + s.ability + '|';
+  const p = keyParts(s);
   switch (obs.kind) {
-    case 'hit_by': return head + stat(obs.attackStat);
-    case 'hit': return head + stat('hp') + '|' + stat(obs.defenseStat);
-    case 'order': return head + stat('spe');
-    default: return head;
+    case 'hit_by': return p.head + (p[obs.attackStat] ?? stat(obs.attackStat));
+    case 'hit': return p.head + p.hp + '|' + (p[obs.defenseStat] ?? stat(obs.defenseStat));
+    case 'order': return p.head + p.spe;
+    default: return p.head;
   }
 }
 
 const r4 = x => Math.round(x * 1e4) / 1e4;
 
+/** {value: probability}, most likely first (ties in first-seen order). A Map keeps the same
+ * insertion order a plain object would for these keys (ids and type names, never integers). */
 function marginal(sets, get) {
-  const out = {};
-  for (const s of sets) for (const v of [].concat(get(s))) if (v) out[v] = (out[v] || 0) + s.p;
-  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, r4(v)]));
+  const out = new Map();
+  const add = (v, p) => {
+    if (v) out.set(v, (out.get(v) || 0) + p);
+  };
+  for (const s of sets) {
+    const v = get(s);
+    if (Array.isArray(v)) for (const x of v) add(x, s.p);
+    else add(v, s.p);
+  }
+  const res = {};
+  for (const [k, v] of [...out].sort((a, b) => b[1] - a[1])) res[k] = r4(v);
+  return res;
 }
 
 function quantile(pairs, q) { // pairs sorted by value: [value, prob]

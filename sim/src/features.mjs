@@ -350,14 +350,42 @@ export function calcDamage(attacker, defender, moveName, field) {
   return fastcalc.damage(a.h, d.h, wmoveOf(moveName), wfieldOf(field));
 }
 
+/** Damage table for one attacker, defender and field: moveId -> [lo, hi] (fractions of max HP),
+ * filled as moves are asked for. A decision asks for every move of several attackers against
+ * the same few defenders, so this builds one memo key per pair instead of one per move. */
+export function pairTable(attacker, defender, field) {
+  return remember('P|' + keyOf(attacker) + keyOf(defender) + keyOf(field), () => new Map());
+}
+
+/** percent() with the pair's table already looked up. */
+export function percentIn(table, attacker, defender, moveId, field) {
+  let v = table.get(moveId);
+  if (v === undefined) {
+    const info = moveInfo(moveId);
+    if (info.category === 'Status') {
+      v = [0, 0];
+    } else {
+      const [lo, hi, max] = calcRange(attacker, defender, info.name, field);
+      v = [lo / max, hi / max];
+    }
+    table.set(moveId, v);
+  }
+  return v;
+}
+
+/** [lo, hi] damage of one move as fractions of the defender's max HP. */
 export function percent(attacker, defender, moveId, field) {
-  const info = moveInfo(moveId);
-  if (info.category === 'Status') return [0, 0];
-  const key = 'd|' + moveId + '|' + keyOf(attacker) + keyOf(defender) + keyOf(field);
-  return remember(key, () => {
-    const [lo, hi, max] = calcRange(attacker, defender, info.name, field);
-    return [lo / max, hi / max];
-  });
+  return percentIn(pairTable(attacker, defender, field), attacker, defender, moveId, field);
+}
+
+/** Highest [i] (0 lo, 1 hi) over `moveIds` for one pair, 0 when there are none: the same as
+ * Math.max(...moveIds.map(id => percent(...)[i])) without the intermediate arrays. */
+function bestOf(attacker, defender, moveIds, field, i) {
+  if (!moveIds.length) return 0;
+  const t = pairTable(attacker, defender, field);
+  let best = -Infinity;
+  for (const id of moveIds) best = Math.max(best, percentIn(t, attacker, defender, id, field)[i]);
+  return best;
 }
 
 export function speedOf(spec) {
@@ -414,7 +442,19 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null, {e
     const set = setFor(ownSets, activeReq);
     const base = ownSpec(activeReq, set, {boosts: activeBoosts, view: myView});
     const tera = active.canTerastallize ? ownSpec(activeReq, set, {tera: true, boosts: activeBoosts, view: myView}) : null;
-    const range = (att, id) => [avg(m => percent(att, m.spec, id, ourField)[0]), avg(m => percent(att, m.spec, id, ourField)[1])];
+    // Both ends in one pass; each is the same left-to-right weighted sum avg() makes.
+    const range = (att, tables, id) => {
+      let lo = 0;
+      let hi = 0;
+      for (let i = 0; i < mix.length; i++) {
+        const v = percentIn(tables[i], att, mix[i].spec, id, ourField);
+        lo += mix[i].w * v[0];
+        hi += mix[i].w * v[1];
+      }
+      return [lo, hi];
+    };
+    const baseT = mix.map(m => pairTable(base, m.spec, ourField));
+    const teraT = tera ? mix.map(m => pairTable(tera, m.spec, ourField)) : null;
     moves = active.moves.map(m => {
       const info = moveInfo(m.id);
       return {
@@ -422,8 +462,8 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null, {e
         category: info.category,
         priority: info.priority,
         accuracy: info.accuracy,
-        dmg: range(base, m.id),
-        tera_dmg: tera ? range(tera, m.id) : null,
+        dmg: range(base, baseT, m.id),
+        tera_dmg: tera ? range(tera, teraT, m.id) : null,
       };
     });
   }
@@ -441,8 +481,8 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null, {e
     const myTypes = rp.terastallized && rp.terastallized !== 'Stellar' ? [rp.terastallized] : typesOf(mon);
     const field = rp.active ? theirFieldOnUs : theirField;
     const out = {
-      best_dmg: avg(m => maxOf(rp.moves.map(id => percent(mon, m.spec, id, ourField)[1]))),
-      opp_best_known_dmg: oppMoves.length ? avg(m => maxOf(oppMoves.map(id => percent(m.spec, mon, id, field)[1]))) : null,
+      best_dmg: avg(m => bestOf(mon, m.spec, rp.moves, ourField, 1)),
+      opp_best_known_dmg: oppMoves.length ? avg(m => bestOf(m.spec, mon, oppMoves, field, 1)) : null,
       opp_stab_eff: oppTypes.length ? Math.max(...oppTypes.map(t => typeEff(t, myTypes))) : 1,
       speed: speedOf(mon),
     };
