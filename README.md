@@ -123,6 +123,13 @@ the field, ready for a transformer and policy/value heads.
   sends them, and field/hazards/screens/turn. `encoder.feature_names()` labels every column.
 - **Belief hook**: pass `belief=` any object with `dim` and `features(obs) -> [n_opp, dim]`
   (see `BeliefModel`); its rows are concatenated onto each opponent Pokemon's vector.
+- **Encoding in the sim workers**: during play, a learned agent's states are encoded by the
+  Node sim workers (`sim/src/encode.mjs`, a port of the encoder whose layouts come from
+  `StateEncoder.worker_spec()`), which run in parallel, instead of on the actor's one Python
+  thread; the agent receives the finished arrays. Python stays the reference: if you change
+  `encoder.py` or `BeliefFeatures.row`, change `encode.mjs` the same way and run
+  `python scripts/check_worker_encode.py` (and `tests/test_worker_encode.py`), which require
+  byte-identical arrays. `PolicyAgent(encode_in_worker=False)` turns it off.
 
 ## Belief over opponent sets
 
