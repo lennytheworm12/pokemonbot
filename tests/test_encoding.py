@@ -234,3 +234,26 @@ def test_encodes_every_decision_of_real_battles(enc):
             assert np.isfinite(arr).all() and (arr.size == 0 or np.abs(arr).max() <= 1.5), k
     for k in ("species", "moves", "items", "abilities"):
         assert (batch[k] != OTHER).all(), f"{k} id missing from the vocab"
+
+
+def test_stab_keeps_original_types_after_tera(enc):
+    """Terastallized Gliscor (Tera Normal) shows only Normal as its type, but Earthquake (its
+    original Ground type) keeps STAB in Gen 9."""
+    def tera(o):
+        g = o["me"]["team"][0]
+        g["tera"], g["types"] = "Normal", ["Normal"]
+    st = encode(enc, "midgame", tera)
+    L = enc.move.slices
+    eq = [m["id"] for m in OBS["midgame"]["obs"]["request"]["active"][0]["moves"]].index("earthquake")
+    assert st.move_feats[0, eq][L["stab"]] == 1
+    assert mon_feat(enc, st, 0, "types")[enc.vocab.type_index("Ground")] == 0
+    assert encode(enc, "midgame").move_feats[0, eq][L["stab"]] == 1
+
+
+def test_removed_opponent_item_stays_known_after_switching_out(enc):
+    def gone(o):
+        o["opp"]["team"][1]["item_gone"] = True  # knocked off earlier, no itemremoved volatile any more
+    st = encode(enc, "midgame", gone)
+    slot = 6 + 1
+    assert st.items[slot] == enc.vocab.items.index(None) and mon_feat(enc, st, slot, "item_known")[0] == 1
+    assert encode(enc, "midgame").items[slot] == UNKNOWN

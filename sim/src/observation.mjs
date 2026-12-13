@@ -3,6 +3,7 @@
 // Everything here is what that player could know online. Our own team comes from the request
 // (exact HP, stats, moves, items). The opponent comes from the client view: only what has been
 // revealed so far, with HP as a percentage like the real client shows it.
+import {teraOf} from './clientfix.mjs';
 
 function boosts(p) {
   const out = {};
@@ -19,8 +20,10 @@ function viewPokemon(p, active) {
     fainted: !!p.fainted,
     active,
     types: p.types,
-    tera: p.terastallized || null,
+    tera: teraOf(p),
     item: p.item || null,
+    // Knocked off / eaten / used: the client clears `itemremoved` on switch-out but keeps lastItem.
+    item_gone: !p.item && !!p.lastItem,
     ability: p.ability || null,
     moves: p.moveSlots.map(m => m.id),
     boosts: boosts(p),

@@ -1,7 +1,7 @@
 """Convert downloaded replays (scripts/fetch_replays.py) into training shards.
 
     python scripts/build_dataset.py --min-rating 1500 --workers 8
-    python scripts/build_dataset.py --inputs "data/replays/raw/showdown-*.jsonl.gz" --out data/replays/val
+    python scripts/build_dataset.py --inputs "data/replays/raw/showdown-*.jsonl.gz" --out data/replays/shards
 
 Each replay becomes two trajectories (one per player). Every worker process runs its own
 Node converter (sim/src/replay.mjs) and encoder, so this scales with CPU cores. Roughly
@@ -93,8 +93,12 @@ def main() -> None:
 
     since = int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) if args.since else 0
     opts = {"features": not args.no_features, "belief": not args.no_belief}
-    writer = ShardWriter(Path(args.out), args.prefix, args.per_shard)
-    val_writer = ShardWriter(Path(args.out).parent / "val", args.prefix, args.per_shard)
+    out_dir, val_dir = Path(args.out), Path(args.out).parent / "val"
+    if out_dir.resolve() == val_dir.resolve():
+        # Both writers would number shards from the same files and overwrite each other.
+        ap.error(f"--out {args.out} is the validation folder (<out>/../val); pick another name, e.g. {out_dir.parent / 'train'}")
+    writer = ShardWriter(out_dir, args.prefix, args.per_shard)
+    val_writer = ShardWriter(val_dir, args.prefix, args.per_shard)
 
     def batches():
         b = []

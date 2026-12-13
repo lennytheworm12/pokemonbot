@@ -106,13 +106,13 @@ export function compare(made, steps) {
     const got = meaningOf(st);
     const same = want.switchTo ? got.switchTo === want.switchTo : (got.move === want.move && got.tera === want.tera);
     if (same) out.right++;
+    else out.wrong.push({turn: st.turn, kind: st.kind, got, want: {switchTo: want.switchTo, move: want.move, tera: want.tera}});
     // How close the rebuilt observation is to the real one.
     const sp = o => o.me.team.map(m => m.species.split('-')[0]).join(',');
     if (sp(st.obs) === sp(want.obs)) out.orderOk++;
     out.hpErr += st.obs.me.team.reduce((a, m, i) => a + Math.abs(m.hp - (want.obs.me.team[i]?.hp ?? m.hp)), 0) / 6;
     const opp = o => JSON.stringify(o.opp.team.map(m => [m.species, Math.round(m.hp * 100), m.moves, m.item, m.status]));
     if (opp(st.obs) === opp(want.obs)) out.oppOk++;
-    else out.wrong.push({turn: st.turn, kind: st.kind, got, want});
   }
   out.missed += made.length - j;
   return out;

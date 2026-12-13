@@ -21,6 +21,9 @@ class Agent:
     #: Whether this agent wants the belief over opponent sets (`obs["belief"]`); when the
     #: agent also uses features, they then average over the belief instead of one guess.
     needs_belief: bool = False
+    #: Whether this agent reads the belief-only party features `opp_best_dmg_exp` and
+    #: `p_outspeed` (costly; the learned policy's encoder doesn't use them).
+    needs_feature_extras: bool = False
     #: Whether this agent reads the raw Showdown protocol (`Decision.protocol`, and the final
     #: lines through `protocol_end`), like an external bot connected to a server would.
     needs_protocol: bool = False

@@ -3,7 +3,7 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every and
+flags, except --device, --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every,
 --[no-]eval-ema, --snapshot-cache and --recycle-every). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
@@ -30,7 +30,7 @@ def main() -> int:
                     "checkpoint while staying near the BC policy")
     ap.add_argument("--anchor", action="append", default=[], help="name=path of a frozen opponent, repeatable")
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--iters", type=int, default=1000)
+    ap.add_argument("--iters", type=int, default=None, help="default 1000; can be changed when resuming")
     ap.add_argument("--hours", type=float)
     ap.add_argument("--games", type=int, default=256, help="games per iteration")
     ap.add_argument("--workers", type=int, default=None, help="sim processes (default 6; can be changed when resuming)")
@@ -41,9 +41,10 @@ def main() -> int:
     ap.add_argument("--actors", type=int, default=None,
                     help="rollout processes, each with --workers sim workers (default 1; same games; can be "
                          "changed when resuming)")
-    ap.add_argument("--micro-batch", type=int, default=0,
+    ap.add_argument("--micro-batch", type=int, default=None,
                     help="split each minibatch into pieces of this many decisions (gradient accumulation; "
-                         "same result, less GPU memory). Can be changed when resuming.")
+                         "same result, less GPU memory; default off). Can be changed when resuming; omitted, a resumed "
+                         "run keeps its saved value.")
     ap.add_argument("--epochs", type=int, default=3)
     ap.add_argument("--minibatch", type=int, default=4096)
     ap.add_argument("--beta-start", type=float, default=0.10)
@@ -91,13 +92,13 @@ def main() -> int:
         os.environ["POKESIM_ENGINE"] = args.engine
 
     anchors = dict(a.split("=", 1) for a in args.anchor)
-    cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
+    cfg = RLConfig(iters=args.iters or 1000, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
                    device=args.device, variants=args.variants, beta_start=args.beta_start, beta_end=args.beta_end,
                    beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
                    eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
                    ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
-                   ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch,
+                   ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch or 0,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
                                  ent_coef=args.ent_coef),
                    league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
@@ -116,8 +117,10 @@ def main() -> int:
     tr = Trainer(args.out, cfg, args.init, anchors, log=log, ref_ckpt=args.ref)
     # Settings a resumed run takes from the command line: length, and micro-batching (which
     # changes memory use, not results).
-    tr.cfg.iters = args.iters
-    tr.cfg.ppo.micro_steps = args.micro_batch
+    if args.iters is not None:
+        tr.cfg.iters = args.iters
+    if args.micro_batch is not None:
+        tr.cfg.ppo.micro_steps = args.micro_batch
     if args.actors:
         tr.cfg.actors = args.actors
     if args.workers:

@@ -145,7 +145,7 @@ def cmd_play(args) -> int:
                 st = RunStats()
                 score, ties, n = 0.0, 0, 0
                 while n < need:
-                    k = min(args.chunk, need - n)
+                    k = max(2, min(args.chunk, need - n))  # paired: 2 games at a time at least
                     rng = random.Random(f"{args.seed}|{a}|{b}|{have + n}")
                     specs = paired_specs(packed, a, b, k // 2, rng, args.format, next_id)
                     next_id += len(specs)

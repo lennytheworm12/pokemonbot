@@ -34,6 +34,7 @@ import {Generations} from '@pkmn/data';
 import {Dex as DataDex} from '@pkmn/dex';
 import {Dex} from '@pkmn/dex';
 
+import {teraOf} from './clientfix.mjs';
 import {buildObservation} from './observation.mjs';
 import {buildFeatures} from './features.mjs';
 import {BeliefTracker, drawParticles, coherence, priorKey} from './belief.mjs';
@@ -153,7 +154,7 @@ export function reconstructTeams(lines) {
         moves: p ? p.moveSlots.filter(m => !m.virtual && m.id !== 'struggle').map(m => m.id) : [],
         item: info.get(k)?.item || '',
         ability: p ? (p.baseAbility || '') : '',
-        tera: p ? (p.terastallized || '') : '',
+        tera: p ? (teraOf(p) || '') : '',
       };
       if (hard.moves.length > 4) throw new ReplayError('too_many_moves', `${k} revealed ${hard.moves.length} moves`);
       const s = likeliestSet(forme, hard);
@@ -238,7 +239,7 @@ class PlayerTrack {
   /** The player's view of their party right now, as a Showdown request. */
   request(force) {
     const me = this.view[this.side];
-    const teraUsed = me.team.some(p => p.terastallized);
+    const teraUsed = me.team.some(p => teraOf(p));
     const pokemon = this.order.map((k, i) => {
       const set = this.byKey.get(k);
       const p = me.team.find(q => keyOf(this.side, q.speciesForme) === k);
@@ -253,7 +254,9 @@ class PlayerTrack {
       else if (p && p.lastItem) item = '';
       return {
         ident: `${this.side}: ${set.name}`,
-        details: forme + (p?.gender && p.gender !== 'N' ? ', ' + p.gender : ''),
+        // Same details string the client keeps (level, gender, shiny, tera), or it can't match the
+        // entry to its Pokemon and replaces it with a blank one.
+        details: seen ? p.details : forme,
         condition,
         active: i === 0 && this.started,
         stats: {atk: stats.atk, def: stats.def, spa: stats.spa, spd: stats.spd, spe: stats.spe},
@@ -265,7 +268,7 @@ class PlayerTrack {
         commanding: false,
         reviving: false,
         teraType: set.teraType,
-        terastallized: p?.terastallized || '',
+        terastallized: (p && teraOf(p)) || '',
       };
     });
     const req = {side: {name: this.side, id: this.side, pokemon}, rqid: this.steps.length};

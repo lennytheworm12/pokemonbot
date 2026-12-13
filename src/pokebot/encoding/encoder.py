@@ -265,8 +265,15 @@ class StateEncoder:
             ti = v.type_index(t)
             if ti >= 0:
                 f[L["types"]][ti] = 1
+        # STAB types for this Pokemon's moves. Terastallizing replaces its types with the Tera type
+        # (what the types columns show), but Gen 9 keeps STAB on the original types too.
+        self._stab = f[L["types"]].copy()
         if mon.get("tera"):
             f[L["terastallized"]] = 1
+            for t in (data["types"] if data else []):
+                ti = v.type_index(t)
+                if ti >= 0:
+                    self._stab[ti] = 1
         if data:
             f[L["base_stats"]] = np.asarray(data["base"], np.float32) / BASE_SCALE
         fallen = 0
@@ -325,7 +332,8 @@ class StateEncoder:
         sid = to_id(mon["species"])
         out.species[s] = v.species.index(sid)
         # Hidden info: empty means "not revealed", unless the item was visibly removed.
-        removed = "itemremoved" in {to_id(x) for x in mon.get("volatiles") or ()}
+        # (`itemremoved` goes away when it switches out; `item_gone` stays.)
+        removed = "itemremoved" in {to_id(x) for x in mon.get("volatiles") or ()} or bool(mon.get("item_gone"))
         item = mon.get("item")
         if item in (None, "", "(exists)"):
             out.items[s] = v.items.index(None) if removed else UNKNOWN
@@ -362,7 +370,7 @@ class StateEncoder:
         g[:] = static
         L = self.move.slices
         if ti >= 0:
-            g[L["stab"]] = mon_f[self._mon_types.start + ti]
+            g[L["stab"]] = self._stab[ti]
         if req_move is not None:
             g[L["pp_known"]] = 1
             g[L["pp"]] = req_move.get("pp", 0) / max(req_move.get("maxpp", 1), 1)

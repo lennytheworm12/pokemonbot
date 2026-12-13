@@ -30,6 +30,7 @@ SWITCH_MARGIN = 0.2
 
 class HeuristicAgent(Agent):
     needs_features = True
+    needs_feature_extras = True
 
     def choose(self, d: Decision, rng: random.Random) -> Action:
         f = d.features

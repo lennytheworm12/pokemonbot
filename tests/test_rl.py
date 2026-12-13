@@ -131,7 +131,7 @@ def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):
     from pokebot.rl.train import RLConfig, Trainer
 
     cfg = RLConfig(iters=2, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=1,
-                   snapshot_every=1, eval_every=2, eval_games=4, eval_vs="bc,heuristic", gate="bc",
+                   snapshot_every=1, eval_every=2, eval_games=4, eval_vs="bc,heuristic", gate="bc", gate_min=0.0,
                    baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
     out = tmp_path / "rl"
     tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
@@ -264,6 +264,59 @@ def test_resume_state_from_before_ref_and_ema(tiny_ckpt, tmp_path):
     tr.cfg.iters = 2
     tr.run()
     assert tr.iter == 2
+
+
+@needs_node
+def test_gate_rolls_back_to_the_initial_policy_and_keeps_failures_out_of_the_league(tiny_ckpt, tmp_path):
+    """Two failing evals at the start roll back to the init weights (not the failing ones), and
+    the rolled-back iteration's policy is not snapshotted into the league."""
+    from pokebot.rl.train import RLConfig, Trainer
+
+    cfg = RLConfig(iters=4, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0,
+                   snapshot_every=1, eval_every=1, eval_games=4, eval_vs="bc", gate="bc", gate_min=0.42,
+                   baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256, lr=1e-2))
+    out = tmp_path / "rl"
+    tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    init = {k: v.clone() for k, v in tr.model.state_dict().items()}
+    scores = iter([0.35, 0.38, 0.60, 0.30])
+    tr.evaluate = lambda pool, model=None: {"bc": next(scores)}
+    with WorkerPool(1) as pool:
+        tr.step(pool)  # 0.35: fail 1; still a snapshot
+        assert "it00001" in tr.league.members and tr.gate_fails == 1 and tr.best["iter"] is None
+        tr.step(pool)  # 0.38: fail 2 -> rollback to the initial weights, no snapshot
+        assert tr.gate_fails == 0 and tr.lr_scale == 0.5
+        assert all(torch.equal(v, init[k]) for k, v in tr.model.state_dict().items())
+        assert "it00002" not in tr.league.members and not (out / "snapshots" / "it00002.pt").exists()
+        assert not (out / "best.pt").exists()
+        tr.step(pool)  # 0.60 passes: new rollback target
+        assert tr.best == {"score": 0.60, "iter": 3} and (out / "best.pt").exists()
+        assert "it00003" in tr.league.members
+
+
+def test_resume_takes_the_device_from_the_command_line(tiny_ckpt, tmp_path):
+    from pokebot.rl.train import RLConfig, Trainer
+
+    cfg = RLConfig(iters=1, device="cpu", baselines="heuristic")
+    out = tmp_path / "rl"
+    tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    assert (out / "best_weights.pt").exists()  # rollback target seeded from the init checkpoint
+    tr._save_state()
+    st = torch.load(out / "state.pt", weights_only=False)
+    st["cfg"]["device"] = "cuda"  # as if the run had started on a GPU machine
+    torch.save(st, out / "state.pt")
+    tr2 = Trainer(out, RLConfig(device="cpu"), str(tiny_ckpt), {}, log=lambda m: None)
+    assert tr2.cfg.device == "cpu" and next(tr2.model.parameters()).device.type == "cpu"
+
+
+def test_material_counts_unrevealed_preview_opponents_as_full_hp():
+    from pokebot.rl.rollout import material
+
+    me = [{"hp": 1.0, "fainted": False}] * 6
+    # Gen 9 team preview: all six listed, only the lead seen (hp 0 = not sent out yet).
+    opp = [{"hp": 1.0, "fainted": False}] + [{"hp": 0, "fainted": False}] * 5
+    assert material({"me": {"team": me}, "opp": {"team": opp, "total": 6}}) == 0.0
+    opp[1] = {"hp": 0, "fainted": True}
+    assert abs(material({"me": {"team": me}, "opp": {"team": opp, "total": 6}}) - 1 / 6) < 1e-9
 
 
 @needs_node
