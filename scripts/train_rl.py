@@ -3,7 +3,8 @@
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
-flags, except --iters, --hours, --micro-batch, --actors, --workers, --per-worker and --engine). Create runs/rl1/STOP to stop cleanly after the iteration.
+flags, except --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every and
+--[no-]eval-ema). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -53,7 +54,8 @@ def main() -> int:
     ap.add_argument("--value-warmup", type=int, default=3,
                     help="iterations that train only the value head first (0 when starting from an RL checkpoint)")
     ap.add_argument("--snapshot-every", type=int, default=10)
-    ap.add_argument("--eval-every", type=int, default=10)
+    ap.add_argument("--eval-every", type=int, default=None,
+                    help="gate eval every N iterations (default 10; can be changed when resuming)")
     ap.add_argument("--eval-games", type=int, default=200)
     ap.add_argument("--eval-vs", default="bc2,heuristic_belief")
     ap.add_argument("--gate", default="bc2")
@@ -63,7 +65,8 @@ def main() -> int:
     ap.add_argument("--ema-decay", type=float, default=0.0,
                     help="also keep an exponential moving average of the weights (e.g. 0.99), saved as ema.pt "
                          "and snapshots/emaNNNNN.pt")
-    ap.add_argument("--eval-ema", action="store_true", help="also run the gate evals with the EMA weights")
+    ap.add_argument("--eval-ema", action=argparse.BooleanOptionalAction, default=None,
+                    help="also run the gate evals with the EMA weights (can be turned off when resuming)")
     ap.add_argument("--baselines", default="heuristic_belief,heuristic,maxdmg")
     ap.add_argument("--self-share", type=float, default=0.35)
     ap.add_argument("--past-share", type=float, default=0.30)
@@ -85,9 +88,9 @@ def main() -> int:
     cfg = RLConfig(iters=args.iters, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
                    device=args.device, variants=args.variants, beta_start=args.beta_start, beta_end=args.beta_end,
                    beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
-                   eval_every=args.eval_every, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
+                   eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
-                   ema_decay=args.ema_decay, eval_ema=args.eval_ema, value_warmup_iters=args.value_warmup,
+                   ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
                    ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
                                  ent_coef=args.ent_coef),
@@ -115,6 +118,10 @@ def main() -> int:
         tr.cfg.workers = args.workers  # throughput only, not results
     if args.per_worker:
         tr.cfg.per_worker = args.per_worker
+    if args.eval_every:  # evals cost wall time, not results
+        tr.cfg.eval_every = args.eval_every
+    if args.eval_ema is not None:
+        tr.cfg.eval_ema = args.eval_ema
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0
