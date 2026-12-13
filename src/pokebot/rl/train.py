@@ -109,11 +109,13 @@ class Trainer:
         (self.out / "snapshots").mkdir(exist_ok=True)
         self.log = log
         self.dev = torch.device(cfg.device)
+        cli_device = cfg.device
         state_path = self.out / "state.pt"
         resume = state_path.exists()
         state = torch.load(state_path, map_location=self.dev, weights_only=False) if resume else None
         if state is not None:
-            cfg = RLConfig.from_dict(state["cfg"])  # a resumed run keeps its own settings
+            cfg = RLConfig.from_dict(state["cfg"])  # a resumed run keeps its own settings...
+            cfg.device = cli_device  # ...except the device, which is where it runs now, not a result
             init_ckpt = state["init_ckpt"]
             anchor_ckpts = state["anchor_ckpts"]
             ref_ckpt = state.get("ref_ckpt")
@@ -158,6 +160,15 @@ class Trainer:
                 self.league.add(Member(b, "baseline", agent=b))
             ref = "" if self.ref_ckpt == init_ckpt else f" (KL reference {self.ref_ckpt})"
             self.log(f"new run from {init_ckpt}{ref}; league: {', '.join(self.league.members)}")
+        if not (self.out / "best_weights.pt").exists():
+            # The gate's rollback target starts as the initial policy, so a run whose first evals
+            # fail still has somewhere to go back to.
+            if state is None:
+                _atomic_save(self.model.state_dict(), self.out / "best_weights.pt")
+            else:
+                init_model, _, _ = load_policy(self.init_ckpt, self.dev)
+                _atomic_save(init_model.state_dict(), self.out / "best_weights.pt")
+                del init_model
         self._set_lr()
         self._loaded: OrderedDict[str, PolicyAgent] = OrderedDict()
         self.meta_teams = load_dir(TEAMS_DIR / cfg.fmt)
@@ -349,13 +360,7 @@ class Trainer:
                  f"clip {upd.get('clipfrac', 0):.2f} ev {upd.get('explained_var', 0):.2f}  "
                  f"{rec['collect_s']}s play + {rec['update_s']}s update")
 
-        if self.iter % cfg.snapshot_every == 0:
-            path = self.out / "snapshots" / f"it{self.iter:05d}.pt"
-            self._save_policy(path)
-            self.league.add(Member(f"it{self.iter:05d}", "past", ckpt=str(path), added_iter=self.iter))
-            if self.ema is not None:
-                self._save_policy(self.out / "snapshots" / f"ema{self.iter:05d}.pt", {"ema": cfg.ema_decay}, self.ema)
-                self._save_policy(self.out / "ema.pt", {"ema": cfg.ema_decay}, self.ema)
+        rolled_back = False
         if self.iter % cfg.eval_every == 0:
             ev = self.evaluate(pool)
             if self.ema is not None and cfg.eval_ema:
@@ -364,7 +369,9 @@ class Trainer:
             self.log(f"  eval (greedy, paired, {cfg.eval_games}/opp): {ev}")
             g = ev.get(cfg.gate)
             if g is not None:
-                if g > self.best["score"]:
+                # Only a passing eval may become the rollback target; otherwise a run whose first
+                # evals both fail would "roll back" to the failing weights.
+                if g >= cfg.gate_min and g > self.best["score"]:
                     self.best = {"score": g, "iter": self.iter}
                     self._save_policy(self.out / "best.pt", {"gate": cfg.gate, "gate_score": g})
                     _atomic_save(self.model.state_dict(), self.out / "best_weights.pt")
@@ -378,12 +385,21 @@ class Trainer:
                         self.lr_scale *= 0.5
                         self._set_lr()
                         self.gate_fails = 0
-                        self.log(f"  gate: {g:.3f} < {cfg.gate_min} twice; rolled back to iteration "
-                                 f"{self.best['iter']}, lr x{self.lr_scale}")
+                        rolled_back = True
+                        self.log(f"  gate: {g:.3f} < {cfg.gate_min} twice; rolled back to "
+                                 f"{'iteration ' + str(self.best['iter']) if self.best['iter'] else 'the initial policy'}, lr x{self.lr_scale}")
                         self._append("eval.jsonl", {"iter": self.iter, "rollback_to": self.best["iter"],
                                                     "lr_scale": self.lr_scale})
                 else:
                     self.gate_fails = 0
+        # Snapshots come after the gate, so a policy that was just rolled back never joins the league.
+        if self.iter % cfg.snapshot_every == 0 and not rolled_back:
+            path = self.out / "snapshots" / f"it{self.iter:05d}.pt"
+            self._save_policy(path)
+            self.league.add(Member(f"it{self.iter:05d}", "past", ckpt=str(path), added_iter=self.iter))
+            if self.ema is not None:
+                self._save_policy(self.out / "snapshots" / f"ema{self.iter:05d}.pt", {"ema": cfg.ema_decay}, self.ema)
+                self._save_policy(self.out / "ema.pt", {"ema": cfg.ema_decay}, self.ema)
         self._save_state()
         return rec
 
