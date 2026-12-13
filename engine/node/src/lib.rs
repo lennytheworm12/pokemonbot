@@ -22,8 +22,19 @@ fn side_id(side: &str) -> Result<SideID> {
 
 #[napi]
 pub struct NativeBattle {
-    inner: RsBattle,
+    // None after free(): the battle's memory is native, so V8 doesn't count it and would only
+    // free it whenever its own GC happens to finalize this object (hundreds of MB per worker).
+    inner: Option<RsBattle>,
     queue: Queue,
+}
+
+impl NativeBattle {
+    fn b(&mut self) -> Result<&mut RsBattle> {
+        self.inner.as_mut().ok_or_else(|| Error::from_reason("battle was freed"))
+    }
+    fn r(&self) -> Result<&RsBattle> {
+        self.inner.as_ref().ok_or_else(|| Error::from_reason("battle was freed"))
+    }
 }
 
 #[napi]
@@ -48,14 +59,14 @@ impl NativeBattle {
             q.push(kind.to_string());
             q.push(data.to_string());
         }));
-        Ok(NativeBattle { inner, queue })
+        Ok(NativeBattle { inner: Some(inner), queue })
     }
 
     /// Like Battle.choose in JS: false if the choice was rejected (an |error| sideupdate is queued).
     #[napi]
     pub fn choose(&mut self, side: String, choice: String) -> Result<bool> {
         let sid = side_id(&side)?;
-        let inner = &mut self.inner;
+        let inner = self.b()?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.choose(sid, &choice)))
             .map_err(|_| Error::from_reason(format!("engine panicked on {side} \"{choice}\"")))
     }
@@ -63,7 +74,7 @@ impl NativeBattle {
     /// Flushes pending output and returns it as a flat [type, data, type, data, ...] list.
     #[napi]
     pub fn take_sends(&mut self) -> Result<Vec<String>> {
-        let inner = &mut self.inner;
+        let inner = self.b()?;
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| inner.send_updates()))
             .map_err(|_| Error::from_reason("engine panicked while sending updates"))?;
         Ok(std::mem::take(&mut *self.queue.lock().unwrap()))
@@ -72,30 +83,40 @@ impl NativeBattle {
     #[napi]
     pub fn is_choice_done(&mut self, side: String) -> Result<bool> {
         let sid = side_id(&side)?;
-        let pts = self.inner.rule_table.as_ref().and_then(|rt| rt.picked_team_size);
+        let inner = self.b()?;
+        let pts = inner.rule_table.as_ref().and_then(|rt| rt.picked_team_size);
         let idx = sid as usize;
-        Ok(self.inner.sides[idx].is_choice_done(pts))
+        Ok(inner.sides[idx].is_choice_done(pts))
     }
 
     #[napi(getter)]
-    pub fn ended(&self) -> bool {
-        self.inner.ended
+    pub fn ended(&self) -> Result<bool> {
+        Ok(self.r()?.ended)
     }
 
     /// Winner's player name, "" for a tie, undefined while running (JS sim.winner).
     #[napi(getter)]
-    pub fn winner(&self) -> Option<String> {
-        if self.inner.ended { Some(self.inner.winner.clone().unwrap_or_default()) } else { None }
+    pub fn winner(&self) -> Result<Option<String>> {
+        let b = self.r()?;
+        Ok(if b.ended { Some(b.winner.clone().unwrap_or_default()) } else { None })
     }
 
     #[napi(getter)]
-    pub fn turn(&self) -> i32 {
-        self.inner.turn as i32
+    pub fn turn(&self) -> Result<i32> {
+        Ok(self.r()?.turn as i32)
     }
 
     /// Input log, replayable in @pkmn/sim.
     #[napi(getter)]
-    pub fn input_log(&self) -> Vec<String> {
-        self.inner.input_log.clone()
+    pub fn input_log(&self) -> Result<Vec<String>> {
+        Ok(self.r()?.input_log.clone())
+    }
+
+    /// Drops the battle now instead of whenever V8's GC finalizes this object. Any later call
+    /// on it throws. Safe to call twice.
+    #[napi]
+    pub fn free(&mut self) {
+        self.inner = None;
+        self.queue.lock().unwrap().clear();
     }
 }

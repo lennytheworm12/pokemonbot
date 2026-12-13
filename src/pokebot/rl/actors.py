@@ -58,6 +58,19 @@ def _opponent(name: str, spec: dict[str, Any], cache: int):
     return agent
 
 
+def _release_gpu() -> None:
+    """Hand cached-but-unused GPU blocks back to the driver. Several processes share one GPU
+    (the trainer and every actor); PyTorch's caching allocator otherwise keeps each process's
+    high-water mark forever, and on Windows the sum spills into (slow) shared system memory."""
+    import gc
+
+    import torch
+
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
+
 def _warm(init_ckpt: str) -> int:
     import os
     import time
@@ -90,6 +103,8 @@ def _play(job: dict[str, Any]) -> dict[str, Any]:
                 if t is not None:
                     trajs[side] = t
         out.append((r, trajs))
+    del learner, agents
+    _release_gpu()
     return {"results": out, "decisions": st.decisions, "wall_s": st.wall_s, "host_s": st.host_s}
 
 
