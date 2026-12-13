@@ -306,3 +306,14 @@ def test_resume_takes_the_device_from_the_command_line(tiny_ckpt, tmp_path):
     torch.save(st, out / "state.pt")
     tr2 = Trainer(out, RLConfig(device="cpu"), str(tiny_ckpt), {}, log=lambda m: None)
     assert tr2.cfg.device == "cpu" and next(tr2.model.parameters()).device.type == "cpu"
+
+
+def test_material_counts_unrevealed_preview_opponents_as_full_hp():
+    from pokebot.rl.rollout import material
+
+    me = [{"hp": 1.0, "fainted": False}] * 6
+    # Gen 9 team preview: all six listed, only the lead seen (hp 0 = not sent out yet).
+    opp = [{"hp": 1.0, "fainted": False}] + [{"hp": 0, "fainted": False}] * 5
+    assert material({"me": {"team": me}, "opp": {"team": opp, "total": 6}}) == 0.0
+    opp[1] = {"hp": 0, "fainted": True}
+    assert abs(material({"me": {"team": me}, "opp": {"team": opp, "total": 6}}) - 1 / 6) < 1e-9

@@ -30,7 +30,9 @@ def material(obs: dict[str, Any]) -> float:
     opposing Pokemon count as full HP. Used as a shaping potential."""
     mine = sum(m["hp"] for m in obs["me"]["team"] if not m["fainted"])
     opp_team = obs["opp"]["team"]
-    theirs = sum(p["hp"] for p in opp_team if not p["fainted"]) + max(0, obs["opp"].get("total", 6) - len(opp_team))
+    # Team preview lists all six; one not sent out yet has hp 0 but isn't fainted: count it as full.
+    theirs = sum(p["hp"] if p["hp"] > 0 else 1.0 for p in opp_team if not p["fainted"]) \
+        + max(0, obs["opp"].get("total", 6) - len(opp_team))
     return (mine - theirs) / 6.0
 
 
