@@ -12,6 +12,11 @@ Wire protocol (one JSON object per line each way):
     <- {"results": [{"id", "decisions": [{"side", "obs", "features"?}], "ended",
                      "winner"?, "turns"?, "log"?}], "host_ms"}
 
+       With "encode": {"p1": id} (a layout registered by the "encoder" op), that side's
+       decisions are {"side", "enc": base64 of the encoded arrays, "potential"} (sim/src/encode.mjs).
+    -> {"op": "encoder", "id": str, "spec": StateEncoder.worker_spec()}
+    <- {"result": id}
+
     -> {"op": "stats", "teams": [packed, ...]}      real stats of each set (for evaluation)
     <- {"results": [{species: {"hp", "atk", "def", "spa", "spd", "spe"}}]}
     -> {"op": "convert", "replays": [{"id", "log"}], "features": bool, "belief": bool}
@@ -77,6 +82,7 @@ class SimWorker:
         if not (sim_dir / "node_modules" / "@pkmn" / "sim").exists():
             raise SimError("not_installed", f"run `npm install` in {sim_dir}")
         self.tag = tag
+        self.encoders: set[str] = set()  # state-encoder layouts registered in this process
         self._replies = replies if replies is not None else queue.Queue()
         self._stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
         self._proc = subprocess.Popen(
@@ -189,6 +195,17 @@ class WorkerPool:
             except queue.Empty:
                 return out
             out.append((i, self.workers[i].decode(line)))
+
+    def register_encoder(self, enc_id: str, spec: dict[str, Any]) -> None:
+        """Make a state-encoder layout known to every worker (once per worker process).
+        Must not overlap with other traffic on the pool."""
+        for i, w in enumerate(self.workers):
+            if enc_id in w.encoders:
+                continue
+            self.send(i, {"op": "encoder", "id": enc_id, "spec": spec})
+            j, _ = self.recv_any()
+            assert j == i, (j, i)
+            w.encoders.add(enc_id)
 
     def validate(self, fmt: str, teams: list[str]) -> list[dict[str, Any]]:
         """Must not overlap with other traffic on the pool."""

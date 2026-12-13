@@ -9,6 +9,8 @@ Decisions from many battles are scored in one batch.
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import random
 from typing import Any
 
@@ -28,7 +30,7 @@ class PolicyAgent(Agent):
     belief_sets = 1  # BeliefFeatures reads only the top set's probability
 
     def __init__(self, model: Any, encoder: Any, window: int = 32, greedy: bool = True,
-                 temperature: float = 1.0, device: str | torch.device = "cpu"):
+                 temperature: float = 1.0, device: str | torch.device = "cpu", encode_in_worker: bool = True):
         self.model = model.eval()
         self.encoder = encoder
         self.window = window
@@ -37,6 +39,18 @@ class PolicyAgent(Agent):
         self.device = torch.device(device)
         self.needs_belief = encoder.belief is not None
         self.memory: dict[Any, dict[str, Any]] = {}  # battle -> {"steps": [tensor d], "prev": int}
+        # Encode in the sim workers (in parallel) rather than on this process's one thread.
+        self.encode_in_worker = encode_in_worker
+        self._worker_encoder: tuple[str, dict[str, Any]] | None | bool = False
+
+    def worker_encoder(self) -> tuple[str, dict[str, Any]] | None:
+        if not self.encode_in_worker:
+            return None
+        if self._worker_encoder is False:
+            spec = self.encoder.worker_spec()
+            self._worker_encoder = None if spec is None else (
+                hashlib.sha1(json.dumps(spec, sort_keys=True).encode()).hexdigest()[:16], spec)
+        return self._worker_encoder  # type: ignore[return-value]
 
     @staticmethod
     def from_checkpoint(path: str, device: str = "cpu", **kw: Any) -> "PolicyAgent":
@@ -75,8 +89,12 @@ class PolicyAgent(Agent):
         states (numpy, batched) and each decision's memory entry. Appends this step's vector
         to each battle's history (the caller sets mem["prev"] once it has picked)."""
         m, dev = self.model, self.device
-        states = [self.encoder.encode(d.obs, d.features) for d, _ in items]
-        batch = stack(states)
+        enc = self.encoder
+        if all(d.encoded is not None for d, _ in items):  # encoded by the sim workers
+            batch = enc.decode_worker_batch([d.encoded for d, _ in items])
+        else:
+            batch = stack([enc.decode_worker(d.encoded) if d.encoded is not None else enc.encode(d.obs, d.features)
+                           for d, _ in items])
         mems = [self.memory.setdefault((d.battle, d.side), {"steps": [], "prev": NO_ACTION}) for d, _ in items]
         flat = {k: torch.from_numpy(batch[k]).to(dev) for k in STEP_KEYS}
         prev = torch.tensor([mem["prev"] for mem in mems], device=dev)

@@ -91,7 +91,7 @@ class RolloutAgent(PolicyAgent):
                 "action": a,
                 "logp": float(logp_all[i][a]),
                 "value": float(value[i]),
-                "potential": material(d.obs),
+                "potential": d.potential if d.potential is not None else material(d.obs),
             })
             mems[i]["prev"] = a
             out.append(Action(a))

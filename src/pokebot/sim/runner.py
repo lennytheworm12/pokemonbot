@@ -73,7 +73,7 @@ class _Live:
     def resolve_belief(self, wire: dict) -> dict:
         """Puts back belief entries the worker sent as {"same": ident} (unchanged since this
         side's last decision), so the observation is exactly what it would be without dedup."""
-        bel = wire["obs"].get("belief")
+        bel = wire["obs"].get("belief") if "obs" in wire else None
         if bel is not None:
             seen = self.belief_seen.setdefault(wire["side"], {})
             for i, m in enumerate(bel):
@@ -103,6 +103,13 @@ def play_battles(
     run_key = next(_RUNS)  # battle ids can repeat across calls; agents' memory keys can't
     t0 = time.perf_counter()
 
+    # Agents whose state encoding the workers compute (Agent.worker_encoder): register each
+    # layout with every worker once, before any battle asks for it.
+    encoders = {name: (a.worker_encoder() if hasattr(a, "worker_encoder") else None) for name, a in agents.items()}
+    for spec in {e[0]: e for e in encoders.values() if e is not None}.values():
+        pool.register_encoder(*spec)
+    enc_id = {name: (e[0] if e is not None else None) for name, e in encoders.items()}
+
     def start_list(w: int) -> list[dict]:
         start = []
         while queue and len(live[w]) < per_worker:
@@ -114,6 +121,7 @@ def play_battles(
                                        "p2": agents[spec.p2_agent].needs_features},
                           "featureExtras": {"p1": getattr(agents[spec.p1_agent], "needs_feature_extras", False),
                                             "p2": getattr(agents[spec.p2_agent], "needs_feature_extras", False)},
+                          "encode": {"p1": enc_id[spec.p1_agent], "p2": enc_id[spec.p2_agent]},
                           "keepLog": keep_logs, "dedupBelief": dedup_belief,
                           "beliefSets": {"p1": getattr(agents[spec.p1_agent], "belief_sets", 8),
                                          "p2": getattr(agents[spec.p2_agent], "belief_sets", 8)},

@@ -27,13 +27,14 @@ Everything is scaled to roughly [0, 1] (boosts to [-1, 1]) so no input dominates
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, fields
 from typing import Any, Protocol, Sequence
 
 import numpy as np
 
 from ..actions import N_ACTIONS, legal_actions
-from .vocab import PAD, UNKNOWN, Vocab, load_vocab, to_id
+from .vocab import DEX_PATH, N_RESERVED, NONE, OTHER, PAD, UNKNOWN, Vocab, load_vocab, to_id
 
 N_SLOTS = 6
 N_MOVES = 4
@@ -203,10 +204,83 @@ class StateEncoder:
         self._type_cache: dict[str | None, int] = {}
         self._species_cache: dict[str, tuple] = {}
         self._stats_cache: dict[tuple, np.ndarray] = {}
+        self._wire: tuple | None = None
 
     @property
     def belief_dim(self) -> int:
         return self.belief.dim if self.belief is not None else 0
+
+    def worker_spec(self) -> dict[str, Any] | None:
+        """Everything sim/src/encode.mjs needs to make exactly this encoder's arrays in the sim
+        worker (layouts, constant lists, vocab file), or None if this encoder can't be run
+        there (a custom vocab or belief model). Python stays the reference: the worker port is
+        checked against `encode` by tests/test_worker_encode.py."""
+        from ..actions import MOVE0, SWITCH0, TERA0
+        from ..belief import BeliefFeatures
+
+        if self.vocab is not load_vocab():
+            return None
+        if self.belief is not None and type(self.belief) is not BeliefFeatures:
+            return None
+        blocks = lambda lay: {k: [sl.start, sl.stop - sl.start] for k, sl in lay.slices.items()}
+        v = self.vocab
+        spec: dict[str, Any] = {
+            "dex_path": str(DEX_PATH), "n_reserved": N_RESERVED, "pad": PAD, "unknown": UNKNOWN,
+            "none": NONE, "other": OTHER,
+            "vocab_sizes": {k: len(getattr(v, k).ids) for k in ("species", "moves", "items", "abilities")},
+            "types": list(v.types), "n_slots": N_SLOTS, "n_moves": N_MOVES, "n_actions": N_ACTIONS,
+            "move0": MOVE0, "tera0": TERA0, "switch0": SWITCH0,
+            "mon_dim": self.mon.dim, "move_dim": self.move.dim, "glob_dim": self.glob.dim,
+            "belief_dim": self.belief_dim,
+            "mon_blocks": blocks(self.mon), "move_blocks": blocks(self.move), "glob_blocks": blocks(self.glob),
+            "statuses": list(STATUSES), "boosts": list(BOOSTS), "stats": list(STATS),
+            "volatiles": list(VOLATILES), "move_flags": list(MOVE_FLAGS), "categories": list(CATEGORIES),
+            "weathers": list(WEATHERS), "weather_aliases": dict(_WEATHER_ALIASES), "terrains": list(TERRAINS),
+            "pseudo_weathers": list(PSEUDO_WEATHERS), "side_conditions": [list(x) for x in SIDE_CONDITIONS],
+            "stat_scale": STAT_SCALE, "base_scale": BASE_SCALE,
+            # sum() of floats is compensated from Python 3.12 on; the port copies whichever this is.
+            "py_sum_neumaier": sys.version_info >= (3, 12),
+        }
+        if self.belief is not None:
+            spec["belief"] = self.belief.worker_spec()
+        return spec
+
+    def _wire_layout(self) -> tuple[list[tuple[str, tuple[int, ...], Any, int, int]], int]:
+        """(name, shape, wire dtype, byte offset, byte size) per EncodedState field, and the
+        total size, of the bytes sim/src/encode.mjs sends."""
+        if self._wire is None:
+            n, m = 2 * N_SLOTS, N_MOVES
+            fields_ = (("species", (n,), np.int32), ("items", (n,), np.int32), ("abilities", (n,), np.int32),
+                       ("moves", (n, m), np.int32), ("mon_feats", (n, self.mon.dim), np.float32),
+                       ("move_feats", (n, m, self.move.dim), np.float32),
+                       ("global_feats", (self.glob.dim,), np.float32),
+                       ("belief", (N_SLOTS, self.belief_dim), np.float32), ("action_mask", (N_ACTIONS,), np.uint8))
+            out, at = [], 0
+            for name, shape, dt in fields_:
+                size = int(np.prod(shape)) * np.dtype(dt).itemsize
+                out.append((name, shape, dt, at, size))
+                at += size
+            self._wire = (out, at)
+        return self._wire
+
+    def decode_worker_batch(self, bufs: Sequence[bytes]) -> dict[str, np.ndarray]:
+        """Many decisions' worker encodings (see decode_worker) straight into batched arrays,
+        as `stack([decode_worker(b) for b in bufs])` would give."""
+        layout, total = self._wire_layout()
+        raw = np.frombuffer(b"".join(bufs), np.uint8)
+        if raw.size != total * len(bufs):
+            raise ValueError(f"worker encodings have {raw.size} bytes, expected {len(bufs)} x {total}")
+        raw = raw.reshape(len(bufs), total)
+        out = {}
+        for name, shape, dt, at, size in layout:
+            a = raw[:, at:at + size].copy().view(dt).reshape((len(bufs),) + shape)  # copy: writable, aligned
+            out[name] = a.astype(np.int64) if dt is np.int32 else a.astype(bool) if dt is np.uint8 else a
+        return out
+
+    def decode_worker(self, buf: bytes) -> EncodedState:
+        """The arrays sim/src/encode.mjs sent (each field's bytes in field order, ids as int32,
+        the mask as bytes; base64-decoded by Decision.from_wire), as `encode` returns them."""
+        return EncodedState(**{k: v[0] for k, v in self.decode_worker_batch([buf]).items()})
 
     def feature_names(self) -> dict[str, list[str]]:
         return {"mon_feats": self.mon.names, "move_feats": self.move.names, "global_feats": self.glob.names}

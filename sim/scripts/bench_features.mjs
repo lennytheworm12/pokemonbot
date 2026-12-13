@@ -15,6 +15,8 @@
 // --out           per-game SHA-256 of every decision's JSON, plus timing
 // --dump          also write each game's decisions as JSON lines (for locating a difference)
 // --dedup 1       send unchanged belief entries as {"same": ident}, as the Python runner asks
+// --encoder f     also record the sim-side state encoding of each decision (spec file from
+//                 scripts/check_worker_encode.py, which then compares it with the Python encoder)
 //
 // The choice policy depends only on the game seed and the request, never on features, so both
 // versions see the same battles as long as their output agrees.
@@ -198,6 +200,19 @@ function choose(r, req) {
 
 const a = args();
 const {BattleHost} = await import(pathToFileURL(resolve(a.src, 'host.mjs')).href);
+// --encoder spec.json (StateEncoder.worker_spec(), see scripts/check_worker_encode.py): add each
+// decision's worker-side encoding ("enc", "potential") to the dump, to compare with Python's.
+let encodeCheck = null;
+if (a.encoder) {
+  if (a.dedup === '1') throw new Error('--encoder needs whole belief entries: leave out --dedup 1');
+  const enc = await import(pathToFileURL(resolve(a.src, 'encode.mjs')).href);
+  enc.registerEncoder('check', JSON.parse(readFileSync(a.encoder, 'utf8')));
+  encodeCheck = d => {
+    if (d.obs.request.teamPreview) return;
+    d.enc = enc.encodeObservation('check', d.obs, d.features ?? null);
+    d.potential = enc.material('check', d.obs);
+  };
+}
 const host = new BattleHost();
 const ou = a.teams === 'ou' ? ouTeams() : null;
 const pool = a.teams === 'usage' ? usageTeams() : null;
@@ -228,6 +243,7 @@ for (let g = 0; g < a.games; g++) {
   const dump = a.dump ? [] : null;
   const record = res => {
     for (const d of res.decisions) {
+      if (encodeCheck) encodeCheck(d);
       const s = JSON.stringify(d);
       hash.update(s);
       hash.update('\n');
