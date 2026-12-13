@@ -12,7 +12,9 @@ param(
   [string]$Name = "rl2",
   [string]$Engine = "native",                         # native needs engine\node\pokesim_node.node
   [double]$Hours = 40,
-  [int]$Games = 512
+  [int]$Games = 512,
+  [int]$EvalEvery = 110,
+  [switch]$NoSupervise                                # default: restart from the last save after a crash
 )
 Set-Location (Split-Path $PSScriptRoot -Parent)
 $py = if (Test-Path ".venv\Scripts\python.exe") { ".venv\Scripts\python.exe" } else { "python" }
@@ -33,12 +35,18 @@ $cmd = @("scripts/train_rl.py",
   "--self-share", "0.40", "--past-share", "0.35", "--anchor-share", "0.20", "--baseline-share", "0.05",
   "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03",
   "--ema-decay", "0.98", "--no-eval-ema",
-  "--snapshot-every", "10", "--eval-every", "110", "--eval-games", "400",
+  "--snapshot-every", "10", "--eval-every", "$EvalEvery", "--eval-games", "400",
   "--eval-vs", "rl1,bc2", "--gate", "rl1", "--gate-min", "0.42")
 if ($Extra2) {
   if (-not (Test-Path "runs\$Name\anchor2.pt")) { Copy-Item $Extra2 "runs\$Name\anchor2.pt" }
   $cmd += @("--anchor", "rl1b=runs/$Name/anchor2.pt")
 }
-$p = Start-Process $py -ArgumentList $cmd -WindowStyle Hidden -PassThru `
-       -RedirectStandardOutput "runs\$Name\stdout.log" -RedirectStandardError "runs\$Name\stderr.log"
-"started RL run '$Name', PID $($p.Id); log: runs\$Name\run.log"
+if ($NoSupervise) {
+  $p = Start-Process $py -ArgumentList $cmd -WindowStyle Hidden -PassThru `
+         -RedirectStandardOutput "runs\$Name\stdout.log" -RedirectStandardError "runs\$Name\stderr.log"
+} else {
+  # Supervisor: reruns the same command (= resume from state.pt) after a crash, keeping each crash's stderr.
+  $sup = @("-ExecutionPolicy", "Bypass", "-File", "scripts\supervise_rl.ps1", "-Out", "runs\$Name", "--") + $cmd
+  $p = Start-Process powershell -ArgumentList $sup -WindowStyle Hidden -PassThru
+}
+"started RL run '$Name', PID $($p.Id); log: runs\$Name\run.log (supervisor: runs\$Name\supervisor.log)"

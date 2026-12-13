@@ -169,3 +169,24 @@ def test_sim_error_survives_pickling():
     """Actor processes send errors back pickled; a SimError that can't be unpickled breaks the pool."""
     e = pickle.loads(pickle.dumps(SimError("internal", "bad handle")))
     assert (e.kind, e.message, str(e)) == ("internal", "bad handle", "[internal] bad handle")
+
+
+def test_cut_off_reply_reports_worker_death():
+    """A reply line cut off mid-JSON (worker died while writing) becomes SimError("worker_died")
+    with the exit code and stderr, not a bare JSONDecodeError."""
+    import subprocess
+    import sys
+    import tempfile
+
+    from pokebot.sim.worker import SimError, SimWorker
+
+    w = object.__new__(SimWorker)
+    w._stderr = tempfile.TemporaryFile(mode="w+", encoding="utf-8")
+    w._stderr.write("FATAL: something broke\n")
+    w._proc = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(3)"])
+    w._proc.wait()
+    with pytest.raises(SimError) as e:
+        w.decode('{"results": [{"id": 1, "decisions": "abc')
+    assert e.value.kind == "worker_died"
+    assert "exit code 3" in e.value.message and "something broke" in e.value.message
+    w._stderr.close()
