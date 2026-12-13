@@ -14,6 +14,7 @@ import {buildObservation} from './observation.mjs';
 import {buildFeatures} from './features.mjs';
 import {BeliefTracker} from './belief.mjs';
 import {ENGINE, NativeSim} from './native.mjs';
+import {encodeObservation, hasEncoder, material} from './encode.mjs';
 
 const GENS = new Generations(DataDex);
 const SIDES = ['p1', 'p2'];
@@ -74,7 +75,7 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, featureExtras, belief, keepLog, protocol, dedupBelief}) {
+  constructor({id, format, seed, p1, p2, features, featureExtras, belief, beliefSets, encode, keepLog, protocol, dedupBelief}) {
     this.id = id;
     // With dedupBelief, a belief entry that is unchanged since this side's last decision is sent
     // as {"same": ident}; the caller substitutes what it received last time (runner.py does).
@@ -96,6 +97,16 @@ class HostedBattle {
       this.features[side] = features === true || !!features?.[side];
       this.featureExtras[side] = featureExtras === undefined || featureExtras === true || !!featureExtras?.[side];
     }
+    // Sides whose decisions arrive already encoded for the learned policy ({p1, p2}: an encoder
+    // id registered with the 'encoder' op, see encode.mjs): {side, enc, potential} instead of
+    // the observation, belief and features. Team preview still sends the full decision.
+    this.encode = {};
+    for (const side of SIDES) {
+      const e = encode?.[side];
+      if (e === undefined || e === null) continue;
+      if (!hasEncoder(e)) throw new SimError('unknown_encoder', `battle ${id}: encoder ${e} is not registered`);
+      this.encode[side] = e;
+    }
     this.keepLog = !!keepLog;
     this.spectatorLog = [];
     this.requests = {p1: null, p2: null};
@@ -108,8 +119,13 @@ class HostedBattle {
     this.views = {p1: new ClientBattle(GENS, 'p1'), p2: new ClientBattle(GENS, 'p2')};
     // Belief over the opponent's hidden sets, per side that asked for it (true, or {p1, p2}).
     this.beliefs = {};
+    // How many of the likeliest complete sets each belief entry lists ({p1, p2}; default 8).
+    // The learned policy reads only the top one's probability, and the full list was the
+    // largest part of the reply.
+    this.beliefSets = {};
     for (const side of SIDES) {
       if (belief === true || belief?.[side]) this.beliefs[side] = new BeliefTracker(side, this.sets[side]);
+      this.beliefSets[side] = beliefSets?.[side] ?? 8;
     }
     this.pendingLines = {p1: [], p2: []};
     const send = (type, data) => this.onSend(type, data);
@@ -173,8 +189,19 @@ class HostedBattle {
       if (!req || req.wait || this.sim.getSide(side).isChoiceDone()) continue;
       const decision = {side, obs: buildObservation(this.views[side], side, req)};
       const tracker = this.beliefs[side];
+      if (this.encode[side] !== undefined && !req.teamPreview) {
+        const obs = decision.obs;
+        if (tracker) obs.belief = tracker.summary(this.views[side], {topSets: this.beliefSets[side]});
+        const features = this.features[side]
+          ? buildFeatures(this.views[side], side, req, this.sets[side], tracker, {extras: this.featureExtras[side]})
+          : null;
+        const enc = {side, enc: encodeObservation(this.encode[side], obs, features), potential: material(this.encode[side], obs)};
+        if (this.protocol[side]) enc.protocol = this.drainProtocol(side, true);
+        out.push(enc);
+        continue;
+      }
       if (tracker) {
-        let summary = tracker.summary(this.views[side]);
+        let summary = tracker.summary(this.views[side], {topSets: this.beliefSets[side]});
         if (this.dedupBelief) {
           const sent = this.sentBelief[side];
           summary = summary.map(e => {

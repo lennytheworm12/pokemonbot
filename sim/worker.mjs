@@ -4,6 +4,7 @@ import {createInterface} from 'node:readline';
 import {BattleHost, SimError, teamStats, validateTeam} from './src/host.mjs';
 import {dexInfo} from './src/dex.mjs';
 import {convertReplay} from './src/replay.mjs';
+import {registerEncoder} from './src/encode.mjs';
 
 const host = new BattleHost();
 
@@ -28,6 +29,8 @@ function handle(msg) {
           return {id: r.id, ok: false, error: {kind: e.kind || 'internal', message: e.message}};
         }
       })};
+    case 'encoder': // register a state-encoder layout for battles started with encode: {side: id}
+      return {result: registerEncoder(msg.id, msg.spec)};
     case 'ping':
       return {pong: true, battles: host.battles.size};
     default:

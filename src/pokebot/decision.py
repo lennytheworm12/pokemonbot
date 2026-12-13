@@ -1,10 +1,11 @@
 """What an agent sees when it must act: one player's observation at one decision point."""
 from __future__ import annotations
 
+import base64
 from dataclasses import dataclass, field
 from typing import Any
 
-from .actions import Action, legal_actions
+from .actions import N_ACTIONS, Action, legal_actions
 from .belief import OpponentBelief
 
 
@@ -18,9 +19,20 @@ class Decision:
     # Raw Showdown protocol since this side last decided, {"lines": [...], "request": "|request|..."};
     # only for agents with needs_protocol (external bots that parse the protocol themselves).
     protocol: dict[str, Any] | None = None
+    # Decisions for an agent whose state encoding runs in the sim worker (Agent.worker_encoder):
+    # the encoded arrays' bytes (see StateEncoder.decode_worker) and the material balance, in
+    # place of the observation (obs is then {}).
+    encoded: bytes | None = None
+    potential: float | None = None
 
     @staticmethod
     def from_wire(d: dict[str, Any], battle: Any = None) -> "Decision":
+        if "enc" in d:
+            buf = base64.b64decode(d["enc"])
+            # The encoding ends with the legal-action mask, which is legal_actions(request).
+            legal = [Action(i) for i, ok in enumerate(buf[-N_ACTIONS:]) if ok]
+            return Decision(side=d["side"], obs={}, features=None, legal=legal, battle=battle,
+                            protocol=d.get("protocol"), encoded=buf, potential=d["potential"])
         return Decision(
             side=d["side"],
             obs=d["obs"],
@@ -41,7 +53,8 @@ class Decision:
 
     @property
     def is_team_preview(self) -> bool:
-        return bool(self.request.get("teamPreview"))
+        req = self.obs.get("request")
+        return bool(req and req.get("teamPreview"))
 
     @property
     def team_size(self) -> int:

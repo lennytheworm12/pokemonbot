@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+from typing import Any
 
 from ..actions import Action, team_order_choice
 from ..decision import Decision
@@ -24,9 +25,16 @@ class Agent:
     #: Whether this agent reads the belief-only party features `opp_best_dmg_exp` and
     #: `p_outspeed` (costly; the learned policy's encoder doesn't use them).
     needs_feature_extras: bool = False
+    #: How many of the likeliest complete sets each belief entry lists (`MonBelief.sets`).
+    belief_sets: int = 8
     #: Whether this agent reads the raw Showdown protocol (`Decision.protocol`, and the final
     #: lines through `protocol_end`), like an external bot connected to a server would.
     needs_protocol: bool = False
+
+    def worker_encoder(self) -> tuple[str, dict[str, Any]] | None:
+        """(id, spec) of a state encoding the sim worker should compute for this agent's
+        decisions (sim/src/encode.mjs); they then arrive as Decision.encoded, not obs."""
+        return None
 
     def act(self, d: Decision, rng: random.Random) -> str:
         if d.is_team_preview:

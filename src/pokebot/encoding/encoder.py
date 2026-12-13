@@ -27,13 +27,14 @@ Everything is scaled to roughly [0, 1] (boosts to [-1, 1]) so no input dominates
 """
 from __future__ import annotations
 
+import sys
 from dataclasses import dataclass, fields
 from typing import Any, Protocol, Sequence
 
 import numpy as np
 
 from ..actions import N_ACTIONS, legal_actions
-from .vocab import PAD, UNKNOWN, Vocab, load_vocab, to_id
+from .vocab import DEX_PATH, N_RESERVED, NONE, OTHER, PAD, UNKNOWN, Vocab, load_vocab, to_id
 
 N_SLOTS = 6
 N_MOVES = 4
@@ -189,12 +190,97 @@ class StateEncoder:
         self.mon = _mon_layout(self.vocab)
         self.move = _move_layout(self.vocab)
         self.glob = _global_layout()
-        self._mon_types = self.mon.slices["types"]
         self._move_cache: dict[str, tuple[int, np.ndarray, int]] = {}
+        # Integer positions of the one-column blocks, and the starts/slices of the wide ones.
+        self._mi = {k: sl.start for k, sl in self.mon.slices.items() if sl.stop - sl.start == 1}
+        self._vi = {k: sl.start for k, sl in self.move.slices.items() if sl.stop - sl.start == 1}
+        ms = self.mon.slices
+        self._types_sl, self._types0 = ms["types"], ms["types"].start
+        self._tera0 = ms["tera_type"].start
+        self._base_sl, self._stats_sl = ms["base_stats"], ms["stats"]
+        self._status_pos = {x: ms["status"].start + i for i, x in enumerate(STATUSES)}
+        self._boost_pos = {x: ms["boosts"].start + i for i, x in enumerate(BOOSTS)}
+        self._vol_pos = {x: ms["volatiles"].start + i for i, x in enumerate(VOLATILES)}
+        self._type_cache: dict[str | None, int] = {}
+        self._species_cache: dict[str, tuple] = {}
+        self._stats_cache: dict[tuple, np.ndarray] = {}
+        self._wire: tuple | None = None
 
     @property
     def belief_dim(self) -> int:
         return self.belief.dim if self.belief is not None else 0
+
+    def worker_spec(self) -> dict[str, Any] | None:
+        """Everything sim/src/encode.mjs needs to make exactly this encoder's arrays in the sim
+        worker (layouts, constant lists, vocab file), or None if this encoder can't be run
+        there (a custom vocab or belief model). Python stays the reference: the worker port is
+        checked against `encode` by tests/test_worker_encode.py."""
+        from ..actions import MOVE0, SWITCH0, TERA0
+        from ..belief import BeliefFeatures
+
+        if self.vocab is not load_vocab():
+            return None
+        if self.belief is not None and type(self.belief) is not BeliefFeatures:
+            return None
+        blocks = lambda lay: {k: [sl.start, sl.stop - sl.start] for k, sl in lay.slices.items()}
+        v = self.vocab
+        spec: dict[str, Any] = {
+            "dex_path": str(DEX_PATH), "n_reserved": N_RESERVED, "pad": PAD, "unknown": UNKNOWN,
+            "none": NONE, "other": OTHER,
+            "vocab_sizes": {k: len(getattr(v, k).ids) for k in ("species", "moves", "items", "abilities")},
+            "types": list(v.types), "n_slots": N_SLOTS, "n_moves": N_MOVES, "n_actions": N_ACTIONS,
+            "move0": MOVE0, "tera0": TERA0, "switch0": SWITCH0,
+            "mon_dim": self.mon.dim, "move_dim": self.move.dim, "glob_dim": self.glob.dim,
+            "belief_dim": self.belief_dim,
+            "mon_blocks": blocks(self.mon), "move_blocks": blocks(self.move), "glob_blocks": blocks(self.glob),
+            "statuses": list(STATUSES), "boosts": list(BOOSTS), "stats": list(STATS),
+            "volatiles": list(VOLATILES), "move_flags": list(MOVE_FLAGS), "categories": list(CATEGORIES),
+            "weathers": list(WEATHERS), "weather_aliases": dict(_WEATHER_ALIASES), "terrains": list(TERRAINS),
+            "pseudo_weathers": list(PSEUDO_WEATHERS), "side_conditions": [list(x) for x in SIDE_CONDITIONS],
+            "stat_scale": STAT_SCALE, "base_scale": BASE_SCALE,
+            # sum() of floats is compensated from Python 3.12 on; the port copies whichever this is.
+            "py_sum_neumaier": sys.version_info >= (3, 12),
+        }
+        if self.belief is not None:
+            spec["belief"] = self.belief.worker_spec()
+        return spec
+
+    def _wire_layout(self) -> tuple[list[tuple[str, tuple[int, ...], Any, int, int]], int]:
+        """(name, shape, wire dtype, byte offset, byte size) per EncodedState field, and the
+        total size, of the bytes sim/src/encode.mjs sends."""
+        if self._wire is None:
+            n, m = 2 * N_SLOTS, N_MOVES
+            fields_ = (("species", (n,), np.int32), ("items", (n,), np.int32), ("abilities", (n,), np.int32),
+                       ("moves", (n, m), np.int32), ("mon_feats", (n, self.mon.dim), np.float32),
+                       ("move_feats", (n, m, self.move.dim), np.float32),
+                       ("global_feats", (self.glob.dim,), np.float32),
+                       ("belief", (N_SLOTS, self.belief_dim), np.float32), ("action_mask", (N_ACTIONS,), np.uint8))
+            out, at = [], 0
+            for name, shape, dt in fields_:
+                size = int(np.prod(shape)) * np.dtype(dt).itemsize
+                out.append((name, shape, dt, at, size))
+                at += size
+            self._wire = (out, at)
+        return self._wire
+
+    def decode_worker_batch(self, bufs: Sequence[bytes]) -> dict[str, np.ndarray]:
+        """Many decisions' worker encodings (see decode_worker) straight into batched arrays,
+        as `stack([decode_worker(b) for b in bufs])` would give."""
+        layout, total = self._wire_layout()
+        raw = np.frombuffer(b"".join(bufs), np.uint8)
+        if raw.size != total * len(bufs):
+            raise ValueError(f"worker encodings have {raw.size} bytes, expected {len(bufs)} x {total}")
+        raw = raw.reshape(len(bufs), total)
+        out = {}
+        for name, shape, dt, at, size in layout:
+            a = raw[:, at:at + size].copy().view(dt).reshape((len(bufs),) + shape)  # copy: writable, aligned
+            out[name] = a.astype(np.int64) if dt is np.int32 else a.astype(bool) if dt is np.uint8 else a
+        return out
+
+    def decode_worker(self, buf: bytes) -> EncodedState:
+        """The arrays sim/src/encode.mjs sent (each field's bytes in field order, ids as int32,
+        the mask as bytes; base64-decoded by Decision.from_wire), as `encode` returns them."""
+        return EncodedState(**{k: v[0] for k, v in self.decode_worker_batch([buf]).items()})
 
     def feature_names(self) -> dict[str, list[str]]:
         return {"mon_feats": self.mon.names, "move_feats": self.move.names, "global_feats": self.glob.names}
@@ -206,7 +292,6 @@ class StateEncoder:
         return self.encode(d.obs, d.features)
 
     def encode(self, obs: dict[str, Any], features: dict[str, Any] | None = None) -> EncodedState:
-        v = self.vocab
         n = 2 * N_SLOTS
         out = EncodedState(
             species=np.zeros(n, np.int64),
@@ -235,8 +320,9 @@ class StateEncoder:
             self._opp_mon(out, N_SLOTS + j, mon)
 
         self._global(out.global_feats, obs, features)
+        mask = out.action_mask
         for a in legal_actions(request):
-            out.action_mask[a.index] = True
+            mask[a.index] = True
 
         if self.belief is not None:
             rows = np.asarray(self.belief.features(obs), np.float32)
@@ -248,75 +334,121 @@ class StateEncoder:
         return out
 
     # ---- per Pokemon -----------------------------------------------------------------------
+    #
+    # These run for every Pokemon of every decision on the rollout's main thread, so columns
+    # are addressed by precomputed integer positions (self._mi / self._vi) rather than slices,
+    # and everything that depends only on the species or the move is computed once and cached.
+    # The numbers are exactly what the slice-by-slice version wrote (tests/test_encoding.py and
+    # the PR's parity run compare whole encoded states).
+
+    def _type_idx(self, name: str | None) -> int:
+        """vocab.type_index, memoised."""
+        ti = self._type_cache.get(name)
+        if ti is None:
+            ti = self._type_cache[name] = self.vocab.type_index(name)
+        return ti
+
+    def _species_static(self, sid: str) -> tuple[int, Any, list[int], np.ndarray | None]:
+        """(embedding id, dex entry, dex type positions in the types block, base stats/255)."""
+        hit = self._species_cache.get(sid)
+        if hit is None:
+            v = self.vocab
+            data = v.species_data.get(sid)
+            dex_types = [ti for ti in map(self._type_idx, data["types"] if data else []) if ti >= 0]
+            base = np.asarray(data["base"], np.float32) / BASE_SCALE if data else None
+            hit = self._species_cache[sid] = (v.species.index(sid), data, dex_types, base)
+        return hit
 
     def _common(self, f: np.ndarray, mon: dict[str, Any], species_id: str) -> None:
-        L, v = self.mon.slices, self.vocab
-        f[L["present"]] = 1
-        f[L["active"]] = float(mon.get("active", False))
-        f[L["fainted"]] = float(mon.get("fainted", False))
-        if mon.get("status") in STATUSES:
-            f[L["status"]][STATUSES.index(mon["status"])] = 1
-        for k, b in (mon.get("boosts") or {}).items():
-            if k in BOOSTS:
-                f[L["boosts"]][BOOSTS.index(k)] = b / 6
-        data = v.species_data.get(species_id)
-        types = mon.get("types") or (data["types"] if data else [])
-        for t in types:
-            ti = v.type_index(t)
-            if ti >= 0:
-                f[L["types"]][ti] = 1
+        I = self._mi
+        f[I["present"]] = 1
+        if mon.get("active", False):
+            f[I["active"]] = 1
+        if mon.get("fainted", False):
+            f[I["fainted"]] = 1
+        st = self._status_pos.get(mon.get("status"))
+        if st is not None:
+            f[st] = 1
+        boosts = mon.get("boosts")
+        if boosts:
+            bp = self._boost_pos
+            for k, b in boosts.items():
+                pos = bp.get(k)
+                if pos is not None:
+                    f[pos] = b / 6
+        _, data, dex_types, base = self._species_static(species_id)
+        t0 = self._types0
+        types = mon.get("types")
+        if types:
+            for t in types:
+                ti = self._type_idx(t)
+                if ti >= 0:
+                    f[t0 + ti] = 1
+        else:
+            for ti in dex_types:
+                f[t0 + ti] = 1
         # STAB types for this Pokemon's moves. Terastallizing replaces its types with the Tera type
         # (what the types columns show), but Gen 9 keeps STAB on the original types too.
-        self._stab = f[L["types"]].copy()
+        self._stab = f[self._types_sl].copy()
         if mon.get("tera"):
-            f[L["terastallized"]] = 1
-            for t in (data["types"] if data else []):
-                ti = v.type_index(t)
-                if ti >= 0:
-                    self._stab[ti] = 1
-        if data:
-            f[L["base_stats"]] = np.asarray(data["base"], np.float32) / BASE_SCALE
+            f[I["terastallized"]] = 1
+            for ti in dex_types:
+                self._stab[ti] = 1
+        if base is not None:
+            f[self._base_sl] = base
         fallen = 0
-        for vol in mon.get("volatiles") or ():
-            vid = to_id(vol)
-            if vid in VOLATILES:
-                f[L["volatiles"]][VOLATILES.index(vid)] = 1
-            elif vid.startswith(("protosynthesis", "quarkdrive")):
-                f[L["booster_active"]] = 1
-            elif vid.startswith("fallen") and vid[6:].isdigit():
-                fallen = int(vid[6:])
-        f[L["fallen"]] = fallen / 5
+        vols = mon.get("volatiles")
+        if vols:
+            vp = self._vol_pos
+            for vol in vols:
+                vid = to_id(vol)
+                pos = vp.get(vid)
+                if pos is not None:
+                    f[pos] = 1
+                elif vid.startswith(("protosynthesis", "quarkdrive")):
+                    f[I["booster_active"]] = 1
+                elif vid.startswith("fallen") and vid[6:].isdigit():
+                    fallen = int(vid[6:])
+        if fallen:
+            f[I["fallen"]] = fallen / 5
+
+    def _own_stats(self, key: tuple) -> np.ndarray:
+        hit = self._stats_cache.get(key)
+        if hit is None:
+            if len(self._stats_cache) >= 50_000:
+                self._stats_cache.clear()
+            hit = self._stats_cache[key] = np.asarray(key, np.float32) / STAT_SCALE
+        return hit
 
     def _own_mon(self, out: EncodedState, s: int, mon: dict[str, Any], rp: dict[str, Any],
                  calc: dict[str, Any] | None, active_req: dict[str, Any] | None,
                  move_calc: list[dict[str, Any]]) -> None:
-        v, L = self.vocab, self.mon.slices
+        v, I = self.vocab, self._mi
         f = out.mon_feats[s]
         sid = to_id(mon["species"])
-        out.species[s] = v.species.index(sid)
+        out.species[s] = self._species_static(sid)[0]
         out.items[s] = v.items.index(mon.get("item"))  # ours: None really means no item
         out.abilities[s] = v.abilities.index(mon.get("ability"))
         self._common(f, mon, sid)
-        f[L["is_mine"]] = 1
-        f[L["revealed"]] = 1
-        f[L["hp"]] = mon["hp"]
-        f[L["level"]] = _level(rp.get("details", "")) / 100
-        ti = v.type_index(mon.get("tera") or mon.get("tera_type"))
+        f[I["is_mine"]] = 1
+        f[I["revealed"]] = 1
+        f[I["hp"]] = mon["hp"]
+        f[I["level"]] = _level(rp.get("details", "")) / 100
+        ti = self._type_idx(mon.get("tera") or mon.get("tera_type"))
         if ti >= 0:
-            f[L["tera_type"]][ti] = 1
+            f[self._tera0 + ti] = 1
         stats = mon.get("stats") or {}
-        f[L["stats_known"]] = 1
-        f[L["stats"]] = np.asarray([mon.get("maxhp", 0)] + [stats.get(k, 0) for k in STATS[1:]],
-                                   np.float32) / STAT_SCALE
-        f[L["item_known"]] = f[L["ability_known"]] = f[L["moves_known"]] = 1
+        f[I["stats_known"]] = 1
+        f[self._stats_sl] = self._own_stats((mon.get("maxhp", 0),) + tuple(stats.get(k, 0) for k in STATS[1:]))
+        f[I["item_known"]] = f[I["ability_known"]] = f[I["moves_known"]] = 1
         if calc:
-            f[L["calc_present"]] = 1
-            f[L["calc_best_dmg"]] = min(calc["best_dmg"], 1.0)
+            f[I["calc_present"]] = 1
+            f[I["calc_best_dmg"]] = min(calc["best_dmg"], 1.0)
             if calc.get("opp_best_known_dmg") is not None:
-                f[L["calc_opp_best_dmg"]] = min(calc["opp_best_known_dmg"], 1.0)
-                f[L["calc_opp_dmg_known"]] = 1
-            f[L["calc_opp_stab_eff"]] = calc["opp_stab_eff"] / 4
-            f[L["calc_speed"]] = calc["speed"] / STAT_SCALE
+                f[I["calc_opp_best_dmg"]] = min(calc["opp_best_known_dmg"], 1.0)
+                f[I["calc_opp_dmg_known"]] = 1
+            f[I["calc_opp_stab_eff"]] = calc["opp_stab_eff"] / 4
+            f[I["calc_speed"]] = calc["speed"] / STAT_SCALE
 
         # Moves: the active's come from the request (order = move actions, with PP/disabled).
         req_moves = (active_req or {}).get("moves")
@@ -327,15 +459,15 @@ class StateEncoder:
             self._move(out, s, k, mid, f, rm, mc)
 
     def _opp_mon(self, out: EncodedState, s: int, mon: dict[str, Any]) -> None:
-        v, L = self.vocab, self.mon.slices
+        v, I = self.vocab, self._mi
         f = out.mon_feats[s]
         sid = to_id(mon["species"])
-        out.species[s] = v.species.index(sid)
+        out.species[s] = self._species_static(sid)[0]
         # Hidden info: empty means "not revealed", unless the item was visibly removed.
         # (`itemremoved` goes away when it switches out; `item_gone` stays.)
-        removed = "itemremoved" in {to_id(x) for x in mon.get("volatiles") or ()} or bool(mon.get("item_gone"))
         item = mon.get("item")
         if item in (None, "", "(exists)"):
+            removed = bool(mon.get("item_gone")) or any(to_id(x) == "itemremoved" for x in mon.get("volatiles") or ())
             out.items[s] = v.items.index(None) if removed else UNKNOWN
         else:
             out.items[s] = v.items.index(item)
@@ -343,16 +475,19 @@ class StateEncoder:
         self._common(f, mon, sid)
         # The client reports HP 0 for team-preview Pokemon it hasn't seen yet; they are at full HP.
         seen = mon["hp"] > 0 or mon.get("fainted", False)
-        f[L["revealed"]] = float(seen)
-        f[L["hp"]] = mon["hp"] if seen else 1.0
-        f[L["level"]] = mon.get("level", 100) / 100
-        ti = v.type_index(mon.get("tera"))
+        if seen:
+            f[I["revealed"]] = 1
+        f[I["hp"]] = mon["hp"] if seen else 1.0
+        f[I["level"]] = mon.get("level", 100) / 100
+        ti = self._type_idx(mon.get("tera"))
         if ti >= 0:
-            f[L["tera_type"]][ti] = 1
-        f[L["item_known"]] = float(out.items[s] != UNKNOWN)
-        f[L["ability_known"]] = float(out.abilities[s] != UNKNOWN)
-        known = list(mon.get("moves") or [])
-        f[L["moves_known"]] = min(len(known), N_MOVES) / N_MOVES
+            f[self._tera0 + ti] = 1
+        if out.items[s] != UNKNOWN:
+            f[I["item_known"]] = 1
+        if out.abilities[s] != UNKNOWN:
+            f[I["ability_known"]] = 1
+        known = mon.get("moves") or ()
+        f[I["moves_known"]] = min(len(known), N_MOVES) / N_MOVES
         for k in range(N_MOVES):
             if k < len(known):
                 self._move(out, s, k, known[k], f, None, None)
@@ -363,23 +498,27 @@ class StateEncoder:
 
     def _move(self, out: EncodedState, s: int, k: int, move_id: str, mon_f: np.ndarray,
               req_move: dict[str, Any] | None, calc: dict[str, Any] | None) -> None:
-        mid = to_id(move_id)
-        idx, static, ti = self._move_static(mid)
+        idx, static, ti = self._move_static(to_id(move_id))
         out.moves[s, k] = idx
         g = out.move_feats[s, k]
         g[:] = static
-        L = self.move.slices
+        J = self._vi
         if ti >= 0:
-            g[L["stab"]] = self._stab[ti]
+            g[J["stab"]] = self._stab[ti]
         if req_move is not None:
-            g[L["pp_known"]] = 1
-            g[L["pp"]] = req_move.get("pp", 0) / max(req_move.get("maxpp", 1), 1)
-            g[L["disabled"]] = float(bool(req_move.get("disabled")))
+            g[J["pp_known"]] = 1
+            g[J["pp"]] = req_move.get("pp", 0) / max(req_move.get("maxpp", 1), 1)
+            if req_move.get("disabled"):
+                g[J["disabled"]] = 1
         if calc is not None:
-            g[L["calc_present"]] = 1
-            g[L["dmg_lo"]], g[L["dmg_hi"]] = (min(x, 1.0) for x in calc["dmg"])
+            g[J["calc_present"]] = 1
+            lo, hi = calc["dmg"]
+            g[J["dmg_lo"]] = min(lo, 1.0)
+            g[J["dmg_hi"]] = min(hi, 1.0)
             if calc.get("tera_dmg"):
-                g[L["tera_dmg_lo"]], g[L["tera_dmg_hi"]] = (min(x, 1.0) for x in calc["tera_dmg"])
+                lo, hi = calc["tera_dmg"]
+                g[J["tera_dmg_lo"]] = min(lo, 1.0)
+                g[J["tera_dmg_hi"]] = min(hi, 1.0)
 
     def _move_static(self, mid: str) -> tuple[int, np.ndarray, int]:
         """Embedding id, the move's dex features and its type index; cached per move."""

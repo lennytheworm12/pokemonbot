@@ -109,22 +109,23 @@ TERA_TYPES = (
     "Normal", "Fire", "Water", "Electric", "Grass", "Ice", "Fighting", "Poison", "Ground", "Flying",
     "Psychic", "Bug", "Rock", "Ghost", "Dragon", "Dark", "Steel", "Fairy", "Stellar",
 )
-# Move roles worth knowing about before they're used.
+# Move roles worth knowing about before they're used. Tuples, not sets: the product in `row`
+# then runs in a fixed order, so every process (and the sim worker's port) gets the same bits.
 MOVE_ROLES = {
-    "priority": {"suckerpunch", "extremespeed", "bulletpunch", "aquajet", "iceshard", "shadowsneak",
+    "priority": ("suckerpunch", "extremespeed", "bulletpunch", "aquajet", "iceshard", "shadowsneak",
                  "machpunch", "grassyglide", "thunderclap", "firstimpression", "quickattack",
-                 "vacuumwave", "jetpunch", "accelerock"},
-    "setup": {"swordsdance", "dragondance", "nastyplot", "calmmind", "bulkup", "quiverdance",
+                 "vacuumwave", "jetpunch", "accelerock"),
+    "setup": ("swordsdance", "dragondance", "nastyplot", "calmmind", "bulkup", "quiverdance",
               "shellsmash", "tailglow", "irondefense", "curse", "agility", "bellydrum", "tidyup",
-              "clangoroussoul", "victorydance", "coil", "growth", "cosmicpower"},
-    "recovery": {"recover", "roost", "slackoff", "softboiled", "moonlight", "morningsun",
-                 "synthesis", "shoreup", "strengthsap", "rest", "wish", "junglehealing", "lunarblessing"},
-    "hazards": {"stealthrock", "spikes", "toxicspikes", "stickyweb", "ceaselessedge", "stoneaxe"},
-    "removal": {"rapidspin", "defog", "mortalspin", "courtchange", "tidyup"},
-    "pivot": {"uturn", "voltswitch", "flipturn", "partingshot", "teleport", "chillyreception", "shedtail"},
-    "status": {"willowisp", "thunderwave", "toxic", "spore", "sleeppowder", "stunspore", "nuzzle",
-               "glare", "yawn"},
-    "phazing": {"whirlwind", "roar", "dragontail", "circlethrow", "haze", "clearsmog"},
+              "clangoroussoul", "victorydance", "coil", "growth", "cosmicpower"),
+    "recovery": ("recover", "roost", "slackoff", "softboiled", "moonlight", "morningsun",
+                 "synthesis", "shoreup", "strengthsap", "rest", "wish", "junglehealing", "lunarblessing"),
+    "hazards": ("stealthrock", "spikes", "toxicspikes", "stickyweb", "ceaselessedge", "stoneaxe"),
+    "removal": ("rapidspin", "defog", "mortalspin", "courtchange", "tidyup"),
+    "pivot": ("uturn", "voltswitch", "flipturn", "partingshot", "teleport", "chillyreception", "shedtail"),
+    "status": ("willowisp", "thunderwave", "toxic", "spore", "sleeppowder", "stunspore", "nuzzle",
+               "glare", "yawn"),
+    "phazing": ("whirlwind", "roar", "dragontail", "circlethrow", "haze", "clearsmog"),
 }
 
 
@@ -147,6 +148,11 @@ class BeliefFeatures:
         # opponent's belief is unchanged (see runner.resolve_belief). The entry is kept with its
         # row, so its id can't be reused while cached.
         self._rows: dict[int, tuple[dict[str, Any], np.ndarray]] = {}
+
+    def worker_spec(self) -> dict[str, Any]:
+        """The constants sim/src/encode.mjs needs to compute `row` in the sim worker."""
+        return {"item_slots": list(ITEM_SLOTS), "tera_types": list(TERA_TYPES),
+                "move_roles": [list(ids) for ids in MOVE_ROLES.values()], "speed_scale": self.SPEED_SCALE}
 
     def row(self, m: MonBelief) -> np.ndarray:
         items = [m.items.get(i, 0.0) for i in ITEM_SLOTS]
