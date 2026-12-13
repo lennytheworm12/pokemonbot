@@ -6,6 +6,7 @@
 // moves, items, EVs, or the random rolls ahead).
 import {Battle, Teams, TeamValidator, toID} from '@pkmn/sim';
 import {Battle as ClientBattle} from '@pkmn/client';
+import './clientfix.mjs';
 import {Generations} from '@pkmn/data';
 import {Dex as DataDex} from '@pkmn/dex';
 
@@ -73,7 +74,7 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, belief, keepLog, protocol, dedupBelief}) {
+  constructor({id, format, seed, p1, p2, features, featureExtras, belief, keepLog, protocol, dedupBelief}) {
     this.id = id;
     // With dedupBelief, a belief entry that is unchanged since this side's last decision is sent
     // as {"same": ident}; the caller substitutes what it received last time (runner.py does).
@@ -86,7 +87,15 @@ class HostedBattle {
     for (const side of SIDES) {
       if (protocol === true || protocol?.[side]) this.protocol[side] = {lines: [], request: null};
     }
-    this.features = !!features;
+    // Damage features per side: true, or {p1, p2}. featureExtras (true, or {p1, p2}; default
+    // true) adds the belief-only party fields only the heuristic reads (opp_best_dmg_exp,
+    // p_outspeed): about a third of the calcs, so learned agents skip them.
+    this.features = {};
+    this.featureExtras = {};
+    for (const side of SIDES) {
+      this.features[side] = features === true || !!features?.[side];
+      this.featureExtras[side] = featureExtras === undefined || featureExtras === true || !!featureExtras?.[side];
+    }
     this.keepLog = !!keepLog;
     this.spectatorLog = [];
     this.requests = {p1: null, p2: null};
@@ -176,7 +185,10 @@ class HostedBattle {
         }
         decision.obs.belief = summary;
       }
-      if (this.features) decision.features = buildFeatures(this.views[side], side, req, this.sets[side], tracker);
+      if (this.features[side]) {
+        decision.features = buildFeatures(this.views[side], side, req, this.sets[side], tracker,
+                                          {extras: this.featureExtras[side]});
+      }
       if (this.protocol[side]) decision.protocol = this.drainProtocol(side, true);
       out.push(decision);
     }

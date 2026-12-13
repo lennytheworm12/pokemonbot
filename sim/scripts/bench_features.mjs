@@ -3,7 +3,7 @@
 // that two versions of sim/src produce byte-identical output.
 //
 //   node sim/scripts/bench_features.mjs --games 200 --teams ou [--src sim/src] [--out run.json]
-//                                       [--dump dir] [--features 0] [--belief 0] [--dedup 1] [--seed 1]
+//                                       [--dump dir] [--features 0] [--extras 0] [--belief 0] [--dedup 1] [--seed 1]
 //
 // --teams ou      our team vs the four opponent teams in teams/gen9ou
 //         usage   teams drawn from the OU usage stats (species by usage, sets by frequency)
@@ -235,7 +235,7 @@ for (let g = 0; g < a.games; g++) {
       decisions++;
     }
   };
-  let res = host.start({id: g, format, seed, p1, p2, dedupBelief: a.dedup === '1', features: a.features !== '0', belief: a.belief !== '0' ? {p1: true, p2: true} : false});
+  let res = host.start({id: g, format, seed, p1, p2, dedupBelief: a.dedup === '1', features: a.features !== '0', featureExtras: a.extras !== '0', belief: a.belief !== '0' ? {p1: true, p2: true} : false});
   record(res);
   let steps = 0;
   const t = performance.now();

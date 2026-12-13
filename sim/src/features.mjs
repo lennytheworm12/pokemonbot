@@ -51,14 +51,29 @@ export function moveInfo(id) {
   return v;
 }
 
-export function sideState(conditions) {
+/**
+ * The calc's view of one side. The calc only uses hazards to decide whether a defender at full
+ * HP would keep Multiscale / Shadow Shield / Tera Shell after switching in, so a Pokemon that is
+ * already on the field (`onField`) must not see them, or those abilities are ignored (2x damage).
+ */
+export function sideState(conditions, {onField = false} = {}) {
   return {
     isReflect: !!conditions.reflect,
     isLightScreen: !!conditions.lightscreen,
     isAuroraVeil: !!conditions.auroraveil,
-    isSR: !!conditions.stealthrock,
-    spikes: conditions.spikes ? conditions.spikes.level : 0,
+    isSR: !onField && !!conditions.stealthrock,
+    spikes: !onField && conditions.spikes ? conditions.spikes.level : 0,
   };
+}
+
+/** Booster Energy / sun / terrain boost: which stat (the client keeps it on the volatile). */
+export function boostedStatOf(p) {
+  return (p?.volatiles?.protosynthesis || p?.volatiles?.quarkdrive)?.stat || undefined;
+}
+
+/** Supreme Overlord: fainted allies, which the client shows as a "fallenN" volatile. */
+export function alliesFaintedOf(p) {
+  return Number(Object.keys(p?.volatiles || {}).find(v => /^fallen\d$/.test(v))?.slice(6)) || undefined;
 }
 
 /**
@@ -107,7 +122,7 @@ export function setFor(sets, reqMon) {
   return set;
 }
 
-function ownSpec(reqMon, set, {tera = false, boosts = {}} = {}) {
+function ownSpec(reqMon, set, {tera = false, boosts = {}, view = null} = {}) {
   const [hpPart, status] = reqMon.condition.split(' ');
   const [hp, maxhp] = hpPart.split('/').map(Number);
   const {species, level} = details(reqMon);
@@ -123,6 +138,9 @@ function ownSpec(reqMon, set, {tera = false, boosts = {}} = {}) {
       boosts,
       status: status && status !== 'fnt' ? status : '',
       teraType: tera ? reqMon.teraType : (reqMon.terastallized || undefined),
+      // Only the Pokemon on the field has these (from its client view).
+      boostedStat: boostedStatOf(view),
+      alliesFainted: alliesFaintedOf(view),
     },
     hpFrac: hpBucket(maxhp ? hp / maxhp : 0),
   };
@@ -369,7 +387,7 @@ function typeEff(attackType, defTypes) {
  * fields appear per party member: `opp_best_dmg_exp` (expected damage of their best move,
  * revealed or not) and `p_outspeed` (probability we move first at equal priority).
  */
-export function buildFeatures(view, sideId, request, ownSets, tracker = null) {
+export function buildFeatures(view, sideId, request, ownSets, tracker = null, {extras = true} = {}) {
   const me = view[sideId];
   const foe = me.foe;
   const oppView = foe.active[0];
@@ -377,8 +395,11 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null) {
   if (!request.side || !oppView || oppView.fainted || request.teamPreview) return null;
   const weather = view.field.weather;
   const terrain = view.field.terrain;
-  const ourField = {weather, terrain, attackerSide: sideState(me.sideConditions), defenderSide: sideState(foe.sideConditions)};
+  // Their active is on the field; of ours, the active is too, but a benched Pokemon would take
+  // hazards switching in.
+  const ourField = {weather, terrain, attackerSide: sideState(me.sideConditions), defenderSide: sideState(foe.sideConditions, {onField: true})};
   const theirField = {weather, terrain, attackerSide: sideState(foe.sideConditions), defenderSide: sideState(me.sideConditions)};
+  const theirFieldOnUs = {...theirField, defenderSide: sideState(me.sideConditions, {onField: true})};
   // The opponent as a weighted mixture of candidate sets (one plain guess without a tracker).
   const mix = tracker ? tracker.mixture(oppView) : [{spec: foeSpec(oppView), set: null, w: 1}];
   const avg = f => mix.reduce((a, m) => a + m.w * f(m), 0);
@@ -391,8 +412,8 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null) {
   const activeReq = reqTeam.find(rp => rp.active);
   if (active && activeReq) {
     const set = setFor(ownSets, activeReq);
-    const base = ownSpec(activeReq, set, {boosts: activeBoosts});
-    const tera = active.canTerastallize ? ownSpec(activeReq, set, {tera: true, boosts: activeBoosts}) : null;
+    const base = ownSpec(activeReq, set, {boosts: activeBoosts, view: myView});
+    const tera = active.canTerastallize ? ownSpec(activeReq, set, {tera: true, boosts: activeBoosts, view: myView}) : null;
     const range = (att, id) => [avg(m => percent(att, m.spec, id, ourField)[0]), avg(m => percent(att, m.spec, id, ourField)[1])];
     moves = active.moves.map(m => {
       const info = moveInfo(m.id);
@@ -410,22 +431,25 @@ export function buildFeatures(view, sideId, request, ownSets, tracker = null) {
   // Every party member (request order): our best hit on their active, their best revealed
   // hit on us, how well their types hit us, and speed. null for fainted members.
   const oppMoves = oppView.moveSlots.map(m => m.id).filter(id => moveInfo(id).category !== 'Status');
-  const oppTypes = oppView.types.filter(t => Dex.types.get(t).exists);
+  // Their STAB types: after Terastallizing, the Tera type and the original ones.
+  const oppTypes = [...new Set([...oppView.types, ...oppView.getTypes(true)])].filter(t => Dex.types.get(t).exists);
   const maxOf = xs => (xs.length ? Math.max(...xs) : 0);
   const party = reqTeam.map(rp => {
     if (rp.condition.endsWith(' fnt') || rp.condition.startsWith('0')) return null;
-    const mon = ownSpec(rp, setFor(ownSets, rp), {boosts: rp.active ? activeBoosts : {}});
-    const myTypes = typesOf(mon);
+    const mon = ownSpec(rp, setFor(ownSets, rp), {boosts: rp.active ? activeBoosts : {}, view: rp.active ? myView : null});
+    // Defending types: a Terastallized Pokemon has only its Tera type (Stellar keeps its own).
+    const myTypes = rp.terastallized && rp.terastallized !== 'Stellar' ? [rp.terastallized] : typesOf(mon);
+    const field = rp.active ? theirFieldOnUs : theirField;
     const out = {
       best_dmg: avg(m => maxOf(rp.moves.map(id => percent(mon, m.spec, id, ourField)[1]))),
-      opp_best_known_dmg: oppMoves.length ? avg(m => maxOf(oppMoves.map(id => percent(m.spec, mon, id, theirField)[1]))) : null,
+      opp_best_known_dmg: oppMoves.length ? avg(m => maxOf(oppMoves.map(id => percent(m.spec, mon, id, field)[1]))) : null,
       opp_stab_eff: oppTypes.length ? Math.max(...oppTypes.map(t => typeEff(t, myTypes))) : 1,
       speed: speedOf(mon),
     };
-    if (tracker) {
+    if (tracker && extras) {
       const known = mix.some(m => m.set.moves.some(id => moveInfo(id).category !== 'Status'));
       out.opp_best_dmg_exp = known
-        ? avg(m => maxOf(m.set.moves.filter(id => moveInfo(id).category !== 'Status').map(id => percent(m.spec, mon, id, theirField)[1])))
+        ? avg(m => maxOf(m.set.moves.filter(id => moveInfo(id).category !== 'Status').map(id => percent(m.spec, mon, id, field)[1])))
         : null;
       out.p_outspeed = tracker.outspeedProb(view, rp, rp.active ? myView : null, out.speed, mix);
     }

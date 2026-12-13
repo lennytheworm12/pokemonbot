@@ -26,6 +26,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import {Dex} from '@pkmn/dex';
 
+import {teraOf} from './clientfix.mjs';
 import {calcDamage, hpBucket, keyOf, makeMon, moveInfo, nameOf, remember, sideState} from './features.mjs';
 
 export const N_PARTICLES = 128;
@@ -253,7 +254,7 @@ function snapMon(p) {
     status: p.status || '',
     hp: p.hp,
     maxhp: p.maxhp,
-    tera: p.terastallized || '',
+    tera: teraOf(p) || '',
     item: p.item || '',
     itemGone: !p.item && !!p.lastItem,
     ability: p.ability || '',
@@ -272,8 +273,9 @@ function snapField(view, me, foe) {
     weather: view.field.weather,
     terrain: view.field.terrain,
     trickRoom: !!view.field.pseudoWeather.trickroom,
-    me: sideState(me.sideConditions),
-    foe: sideState(foe.sideConditions),
+    // Every hit the belief explains lands on a Pokemon already on the field.
+    me: sideState(me.sideConditions, {onField: true}),
+    foe: sideState(foe.sideConditions, {onField: true}),
     meTailwind: !!me.sideConditions.tailwind,
     foeTailwind: !!foe.sideConditions.tailwind,
   };
@@ -353,10 +355,11 @@ export function effectiveSpeed(stat, mon, item, ability, field, tailwind) {
   if ((ability === 'swiftswim' && RAIN.includes(w)) || (ability === 'chlorophyll' && SUN.includes(w)) ||
       (ability === 'sandrush' && w === 'Sand') || (ability === 'slushrush' && (w === 'Snow' || w === 'Hail')) ||
       (ability === 'surgesurfer' && field.terrain === 'Electric') ||
-      (ability === 'unburden' && mon.volatiles.includes('unburden'))) s *= 2;
+      (ability === 'unburden' && mon.volatiles.includes('itemremoved'))) s *= 2; // the client's name for it
   if (mon.boostedStat === 'spe') s = Math.floor(s * 1.5);
-  if (mon.status === 'par') s = ability === 'quickfeet' ? s : Math.floor(s / 2);
-  else if (mon.status && ability === 'quickfeet') s = Math.floor(s * 1.5);
+  // Quick Feet: x1.5 with any status, and paralysis doesn't halve.
+  if (mon.status && ability === 'quickfeet') s = Math.floor(s * 1.5);
+  else if (mon.status === 'par') s = Math.floor(s / 2);
   if (tailwind) s *= 2;
   return s;
 }
@@ -452,7 +455,7 @@ class MonBelief {
       moves: p.moveSlots.filter(m => !m.virtual && m.id !== 'struggle').map(m => m.id),
       item: this.origItem,
       ability: p.baseAbility || '',
-      tera: p.terastallized || '',
+      tera: teraOf(p) || '',
     };
   }
 
@@ -697,7 +700,8 @@ export class BeliefTracker {
     const from = kw.find(k => k.startsWith('[from]')) || '';
     const isFoe = ident.slice(0, 2) === this.foeSide;
     if (isFoe && /Stealth Rock|Spikes/.test(from)) {
-      this.mon(target).obs.push({kind: 'not_item', items: ['heavydutyboots']});
+      // Only says something about the item it started with (not after Knock Off, Trick...).
+      if (snapMon(target).itemOriginal) this.mon(target).obs.push({kind: 'not_item', items: ['heavydutyboots']});
       return;
     }
     const pd = this.pending;
