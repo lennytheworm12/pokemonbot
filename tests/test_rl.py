@@ -264,3 +264,34 @@ def test_resume_state_from_before_ref_and_ema(tiny_ckpt, tmp_path):
     tr.cfg.iters = 2
     tr.run()
     assert tr.iter == 2
+
+
+@needs_node
+def test_recycle_and_retry_after_worker_death(tiny_ckpt, tmp_path, monkeypatch):
+    """Processes are recycled every N iterations, and an iteration whose sim process dies is
+    retried on fresh processes from the last saved state."""
+    from pokebot.rl import train as train_mod
+    from pokebot.rl.train import RLConfig, Trainer
+    from pokebot.sim import SimError
+
+    cfg = RLConfig(iters=3, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0, recycle_every=1,
+                   snapshot_every=10, eval_every=10, baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    out = tmp_path / "rl"
+    logs = []
+    tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=logs.append)
+    real_collect = Trainer.collect
+    calls = {"n": 0}
+
+    def flaky(self, pool):
+        calls["n"] += 1
+        if calls["n"] == 2:  # second iteration: the worker "dies" mid-play
+            raise SimError("worker_died", "sim worker sent a cut-off reply")
+        return real_collect(self, pool)
+
+    monkeypatch.setattr(Trainer, "collect", flaky)
+    tr._save_state()  # a state.pt to retry from before the first iteration
+    tr.run()
+    assert tr.iter == 3
+    assert sum("recycling" in m for m in logs) >= 1
+    assert sum("retrying on fresh processes" in m for m in logs) == 1
+    assert len((out / "metrics.jsonl").read_text().splitlines()) == 3

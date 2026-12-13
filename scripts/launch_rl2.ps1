@@ -34,7 +34,7 @@ $cmd = @("scripts/train_rl.py",
   "--lr", "3e-5", "--beta-start", "0.005", "--beta-end", "0.005", "--value-warmup", "0",
   "--self-share", "0.40", "--past-share", "0.35", "--anchor-share", "0.20", "--baseline-share", "0.05",
   "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03",
-  "--ema-decay", "0.98", "--no-eval-ema",
+  "--ema-decay", "0.98", "--no-eval-ema", "--recycle-every", "25",
   "--snapshot-every", "10", "--eval-every", "$EvalEvery", "--eval-games", "400",
   "--eval-vs", "rl1,bc2", "--gate", "rl1", "--gate-min", "0.42")
 if ($Extra2) {
