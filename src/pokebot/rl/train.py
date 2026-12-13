@@ -40,7 +40,7 @@ import torch
 from ..agents import AGENTS
 from ..agents.learned import PolicyAgent
 from ..imitation.train import load_policy, save_checkpoint
-from ..sim import BattleSpec, RunStats, WorkerPool, play_battles
+from ..sim import BattleSpec, RunStats, SimError, WorkerPool, play_battles
 from ..teams import TEAMS_DIR, FixedPool, Team, load_dir
 from .league import League, LeagueConfig, Member
 from .ppo import PPOConfig, ppo_update
@@ -72,6 +72,8 @@ class RLConfig:
     ema_decay: float = 0.0            # >0: keep an exponential moving average of the weights too
                                       # (saved as ema.pt and snapshots/emaNNNNN.pt)
     eval_ema: bool = False            # also run the gate evals with the EMA weights ("ema/<opp>")
+    recycle_every: int = 0            # >0: restart the actor and sim processes every N iterations, which
+                                      # frees memory they build up over a long run (laptop GPU/RAM spill)
     anchors: str = "bc2"              # name=path or names resolved from --anchor-ckpt
     baselines: str = "heuristic_belief,heuristic,maxdmg"
     snapshot_cache: int = 12          # past snapshots kept loaded at once
@@ -332,6 +334,8 @@ class Trainer:
         warm = self.iter < cfg.value_warmup_iters
         upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
                          beta=beta, shaping=shaping, train_policy=not warm)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()  # give the update's peak back to the actors sharing the GPU
         if self.ema is not None:
             if warm:
                 self.ema.load_state_dict(self.model.state_dict())  # policy unchanged; keep value head in step
@@ -387,30 +391,83 @@ class Trainer:
         self._save_state()
         return rec
 
+    def _start_actors(self) -> None:
+        if self.cfg.actors > 1:
+            from .actors import ActorPool
+            self.actors = ActorPool(self.cfg.actors, self.cfg.workers, self.cfg.device)
+            self.actors.warm(self.init_ckpt)
+            self.log(f"{self.cfg.actors} actor processes x {self.cfg.workers} sim workers")
+
+    def _stop_actors(self) -> None:
+        if self.actors is not None:
+            try:
+                self.actors.close()
+            except Exception as e:  # a broken pool may not shut down cleanly
+                self.log(f"  closing actors: {type(e).__name__}: {e}")
+            self.actors = None
+        self._loaded.clear()
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()
+
     def run(self, hours: float | None = None) -> None:
         cfg = self.cfg
         deadline = time.time() + hours * 3600 if hours else math.inf
-        if cfg.actors > 1:
-            from .actors import ActorPool
-            self.actors = ActorPool(cfg.actors, cfg.workers, cfg.device)
-            self.actors.warm(self.init_ckpt)
-            self.log(f"{cfg.actors} actor processes x {cfg.workers} sim workers")
         try:
             self._run(cfg, deadline)
         finally:
-            if self.actors is not None:
-                self.actors.close()
-                self.actors = None
+            self._stop_actors()
         self._save_policy(self.out / "last.pt")
 
     def _run(self, cfg: RLConfig, deadline: float) -> None:
-        # With actors, the main process only validates teams and runs the gate evals.
-        with WorkerPool(cfg.workers) as pool:
-            if cfg.variants and self.variant_src is None:
-                from ..variants import VariantConfig, build_variant_source
-                self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
-            while self.iter < cfg.iters and time.time() < deadline:
-                if (self.out / "STOP").exists():
-                    self.log("STOP file found; stopping")
-                    break
-                self.step(pool)
+        """Iterations in segments: each segment gets fresh actor and sim processes. A segment ends
+        after `recycle_every` iterations, or when a process dies mid-iteration (the iteration is
+        then retried on fresh processes; nothing of it was saved). With actors, the main process
+        only validates teams and runs the gate evals."""
+        from concurrent.futures.process import BrokenProcessPool
+
+        failures = 0
+        while self.iter < cfg.iters and time.time() < deadline:
+            if (self.out / "STOP").exists():
+                self.log("STOP file found; stopping")
+                break
+            self._start_actors()
+            done_here = 0
+            try:
+                with WorkerPool(cfg.workers) as pool:
+                    if cfg.variants and self.variant_src is None:
+                        from ..variants import VariantConfig, build_variant_source
+                        self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
+                    while self.iter < cfg.iters and time.time() < deadline:
+                        if (self.out / "STOP").exists():
+                            break
+                        if cfg.recycle_every and done_here >= cfg.recycle_every:
+                            self.log(f"  recycling actor and sim processes after {done_here} iterations")
+                            break
+                        self.step(pool)
+                        done_here += 1
+                        failures = 0
+            except (SimError, BrokenProcessPool) as e:
+                failures += 1
+                self.log(f"  iteration {self.iter + 1} failed ({type(e).__name__}: {str(e)[:2000]}); "
+                         f"retrying on fresh processes ({failures}/3)")
+                if failures >= 3:
+                    raise
+                # The iteration's games were drawn from the RNG but nothing was saved: reload the
+                # last saved state so the retry is the same as a restart from state.pt.
+                self._reload_state()
+            finally:
+                self._stop_actors()
+
+    def _reload_state(self) -> None:
+        state = torch.load(self.out / "state.pt", map_location=self.dev, weights_only=False)
+        self.model.load_state_dict(state["model"])
+        self.opt.load_state_dict(state["opt"])
+        self.league = League.from_dict(state["league"])
+        self.rng.setstate(state["rng"])
+        self.iter = state["iter"]
+        self.lr_scale = state.get("lr_scale", 1.0)
+        self._set_lr()
+        self.gate_fails = state.get("gate_fails", 0)
+        self.best = state.get("best", self.best)
+        if self.ema is not None:
+            self.ema.load_state_dict(state.get("ema") or state["model"])

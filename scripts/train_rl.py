@@ -4,7 +4,7 @@
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
 flags, except --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every and
---[no-]eval-ema). Create runs/rl1/STOP to stop cleanly after the iteration.
+--[no-]eval-ema, --snapshot-cache and --recycle-every). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -65,6 +65,12 @@ def main() -> int:
     ap.add_argument("--ema-decay", type=float, default=0.0,
                     help="also keep an exponential moving average of the weights (e.g. 0.99), saved as ema.pt "
                          "and snapshots/emaNNNNN.pt")
+    ap.add_argument("--snapshot-cache", type=int, default=None,
+                    help="opponent networks each process keeps loaded between iterations (default 12; each "
+                         "is ~22 MB of GPU memory plus working space; can be changed when resuming)")
+    ap.add_argument("--recycle-every", type=int, default=None,
+                    help="restart actor/sim processes every N iterations to free memory they build up "
+                         "(0 = never; can be changed when resuming)")
     ap.add_argument("--eval-ema", action=argparse.BooleanOptionalAction, default=None,
                     help="also run the gate evals with the EMA weights (can be turned off when resuming)")
     ap.add_argument("--baselines", default="heuristic_belief,heuristic,maxdmg")
@@ -122,6 +128,10 @@ def main() -> int:
         tr.cfg.eval_every = args.eval_every
     if args.eval_ema is not None:
         tr.cfg.eval_ema = args.eval_ema
+    if args.snapshot_cache is not None:
+        tr.cfg.snapshot_cache = args.snapshot_cache
+    if args.recycle_every is not None:
+        tr.cfg.recycle_every = args.recycle_every
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0

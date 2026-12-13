@@ -117,8 +117,21 @@ class SimWorker:
 
     def decode(self, line: str) -> dict[str, Any]:
         if not line:
-            raise SimError("worker_died", f"sim worker exited; stderr: {self.stderr_tail()}")
-        return _parse(line)
+            raise SimError("worker_died", f"sim worker exited{self._exit_info()}; stderr: {self.stderr_tail()}")
+        try:
+            return _parse(line)
+        except json.JSONDecodeError as e:
+            # A cut-off reply line: the worker died while its reply was still being written
+            # (a reply line can only end without "\n" at EOF). Say why, not just "bad JSON".
+            raise SimError("worker_died", f"sim worker sent a cut-off reply ({len(line)} chars, {e}){self._exit_info()}; "
+                                          f"stderr: {self.stderr_tail()}") from e
+
+    def _exit_info(self) -> str:
+        try:
+            code = self._proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            return " (process still running)"
+        return f" (exit code {code}, 0x{code & 0xFFFFFFFF:08X})" if code is not None else ""
 
     def request(self, msg: dict[str, Any], timeout_s: float = DEFAULT_TIMEOUT_S) -> dict[str, Any]:
         self.send(msg)
