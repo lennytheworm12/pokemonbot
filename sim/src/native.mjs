@@ -46,4 +46,6 @@ export class NativeSim {
   get winner() { return this.b.winner; }
   get turn() { return this.b.turn; }
   get inputLog() { return this.b.inputLog; }
+  /** Frees the native battle now (V8 can't see its memory, so its GC would free it late). */
+  free() { this.b.free(); }
 }

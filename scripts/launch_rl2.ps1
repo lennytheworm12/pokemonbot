@@ -30,11 +30,11 @@ $cmd = @("scripts/train_rl.py",
   "--anchor", "rl1=runs/$Name/init.pt", "--anchor", "bc2=runs/bc2/best.pt",
   "--out", "runs/$Name", "--iters", "2000", "--hours", "$Hours", "--games", "$Games",
   "--device", "cuda", "--variants", "--engine", $Engine,
-  "--workers", "3", "--actors", "3", "--per-worker", "24", "--minibatch", "1024", "--micro-batch", "512",
+  "--workers", "3", "--actors", "2", "--per-worker", "24", "--minibatch", "1024", "--micro-batch", "512",
   "--lr", "3e-5", "--beta-start", "0.005", "--beta-end", "0.005", "--value-warmup", "0",
   "--self-share", "0.40", "--past-share", "0.35", "--anchor-share", "0.20", "--baseline-share", "0.05",
   "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03",
-  "--ema-decay", "0.98", "--no-eval-ema", "--recycle-every", "25",
+  "--ema-decay", "0.98", "--no-eval-ema", "--snapshot-cache", "4", "--recycle-every", "100",
   "--snapshot-every", "10", "--eval-every", "$EvalEvery", "--eval-games", "400",
   "--eval-vs", "rl1,bc2", "--gate", "rl1", "--gate-min", "0.42")
 if ($Extra2) {

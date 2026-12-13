@@ -243,7 +243,10 @@ export class BattleHost {
 
   finish(b) {
     const r = b.result();
-    if (r.ended) this.battles.delete(b.id);
+    if (r.ended) {
+      this.battles.delete(b.id);
+      b.sim.free?.(); // native engine: release the battle's memory now (no-op for @pkmn/sim)
+    }
     return r;
   }
 }

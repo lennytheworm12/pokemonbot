@@ -334,6 +334,8 @@ class Trainer:
         warm = self.iter < cfg.value_warmup_iters
         upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
                          beta=beta, shaping=shaping, train_policy=not warm)
+        if torch.cuda.is_available():
+            torch.cuda.empty_cache()  # give the update's peak back to the actors sharing the GPU
         if self.ema is not None:
             if warm:
                 self.ema.load_state_dict(self.model.state_dict())  # policy unchanged; keep value head in step
