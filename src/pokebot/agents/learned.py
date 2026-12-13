@@ -25,6 +25,7 @@ from .base import Agent
 class PolicyAgent(Agent):
     needs_features = True
     needs_belief = True
+    belief_sets = 1  # BeliefFeatures reads only the top set's probability
 
     def __init__(self, model: Any, encoder: Any, window: int = 32, greedy: bool = True,
                  temperature: float = 1.0, device: str | torch.device = "cpu"):
@@ -88,13 +89,16 @@ class PolicyAgent(Agent):
             if len(mem["steps"]) > self.window:
                 mem["steps"] = mem["steps"][-self.window:]
             hist.append(mem["steps"])
-        L = max(len(h) for h in hist)
+        # One stack and one masked copy for the whole batch (row-major order of `valid` is the
+        # order of `flat`), rather than two small device ops per decision.
+        lens = [len(h) for h in hist]
+        L = max(lens)
         d_model = step.shape[-1]
+        valid_np = np.arange(L)[None, :] < np.asarray(lens)[:, None]
+        valid = torch.from_numpy(valid_np).to(dev)
+        flat = [s for h in hist for s in h]
         x = torch.zeros(len(items), L, d_model, device=dev)
-        valid = torch.zeros(len(items), L, dtype=torch.bool, device=dev)
-        for i, h in enumerate(hist):
-            x[i, : len(h)] = torch.stack(h)
-            valid[i, : len(h)] = True
+        x[valid] = torch.stack(flat)
         h = m.run_history(x, valid)
         last = torch.tensor([len(hh) - 1 for hh in hist], device=dev)
         h_t = h[torch.arange(len(items), device=dev), last]

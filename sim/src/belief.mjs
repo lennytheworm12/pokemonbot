@@ -833,7 +833,7 @@ export class BeliefTracker {
       b.noteItem(p);
       const changed = b.update(p, this.n);
       const snap = snapMon(p);
-      const key = p.speciesForme + '|' + snap.itemGone;
+      const key = p.speciesForme + '|' + snap.itemGone + '|' + topSets;
       if (!changed && b.summaryKey === key) return b.cachedSummary;
       b.summaryKey = key;
       return b.cachedSummary = this.summarise(b, p, snap, topSets);

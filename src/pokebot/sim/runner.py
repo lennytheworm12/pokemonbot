@@ -115,6 +115,8 @@ def play_battles(
                           "featureExtras": {"p1": getattr(agents[spec.p1_agent], "needs_feature_extras", False),
                                             "p2": getattr(agents[spec.p2_agent], "needs_feature_extras", False)},
                           "keepLog": keep_logs, "dedupBelief": dedup_belief,
+                          "beliefSets": {"p1": getattr(agents[spec.p1_agent], "belief_sets", 8),
+                                         "p2": getattr(agents[spec.p2_agent], "belief_sets", 8)},
                           "belief": {"p1": agents[spec.p1_agent].needs_belief,
                                      "p2": agents[spec.p2_agent].needs_belief},
                           "protocol": {"p1": agents[spec.p1_agent].needs_protocol,

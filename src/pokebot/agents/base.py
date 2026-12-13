@@ -24,6 +24,8 @@ class Agent:
     #: Whether this agent reads the belief-only party features `opp_best_dmg_exp` and
     #: `p_outspeed` (costly; the learned policy's encoder doesn't use them).
     needs_feature_extras: bool = False
+    #: How many of the likeliest complete sets each belief entry lists (`MonBelief.sets`).
+    belief_sets: int = 8
     #: Whether this agent reads the raw Showdown protocol (`Decision.protocol`, and the final
     #: lines through `protocol_end`), like an external bot connected to a server would.
     needs_protocol: bool = False

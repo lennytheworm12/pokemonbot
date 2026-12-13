@@ -74,7 +74,7 @@ function splitUpdate(lines) {
 }
 
 class HostedBattle {
-  constructor({id, format, seed, p1, p2, features, featureExtras, belief, keepLog, protocol, dedupBelief}) {
+  constructor({id, format, seed, p1, p2, features, featureExtras, belief, beliefSets, keepLog, protocol, dedupBelief}) {
     this.id = id;
     // With dedupBelief, a belief entry that is unchanged since this side's last decision is sent
     // as {"same": ident}; the caller substitutes what it received last time (runner.py does).
@@ -108,8 +108,13 @@ class HostedBattle {
     this.views = {p1: new ClientBattle(GENS, 'p1'), p2: new ClientBattle(GENS, 'p2')};
     // Belief over the opponent's hidden sets, per side that asked for it (true, or {p1, p2}).
     this.beliefs = {};
+    // How many of the likeliest complete sets each belief entry lists ({p1, p2}; default 8).
+    // The learned policy reads only the top one's probability, and the full list was the
+    // largest part of the reply.
+    this.beliefSets = {};
     for (const side of SIDES) {
       if (belief === true || belief?.[side]) this.beliefs[side] = new BeliefTracker(side, this.sets[side]);
+      this.beliefSets[side] = beliefSets?.[side] ?? 8;
     }
     this.pendingLines = {p1: [], p2: []};
     const send = (type, data) => this.onSend(type, data);
@@ -174,7 +179,7 @@ class HostedBattle {
       const decision = {side, obs: buildObservation(this.views[side], side, req)};
       const tracker = this.beliefs[side];
       if (tracker) {
-        let summary = tracker.summary(this.views[side]);
+        let summary = tracker.summary(this.views[side], {topSets: this.beliefSets[side]});
         if (this.dedupBelief) {
           const sent = this.sentBelief[side];
           summary = summary.map(e => {
