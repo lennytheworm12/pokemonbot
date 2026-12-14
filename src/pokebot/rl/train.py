@@ -450,9 +450,12 @@ class Trainer:
             done_here = 0
             try:
                 with WorkerPool(cfg.workers) as pool:
-                    if cfg.variants and self.variant_src is None:
-                        from ..variants import VariantConfig, build_variant_source
-                        self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
+                    if cfg.variants:
+                        from ..variants import VariantConfig, build_variant_source, pool_validator
+                        if self.variant_src is None:
+                            self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
+                        else:  # new segment: the old pool is closed, validate on this one
+                            self.variant_src.validate = pool_validator(cfg.fmt, pool)
                     while self.iter < cfg.iters and time.time() < deadline:
                         if (self.out / "STOP").exists():
                             break

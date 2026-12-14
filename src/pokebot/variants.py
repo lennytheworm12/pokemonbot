@@ -300,15 +300,22 @@ class VariantSource:
         return FixedPool(tuple(self.sample_many(n, random.Random(seed))))
 
 
+def pool_validator(fmt: str, pool) -> Validate:
+    """`Validate` backed by a sim `WorkerPool` (or `SimWorker`). It holds on to that pool, so a
+    source whose pool is closed (e.g. processes recycled) needs a new one: `source.validate =
+    pool_validator(fmt, new_pool)`."""
+    def validate(texts: list[str]) -> list[list[str]]:
+        return [r["errors"] for r in pool.validate(fmt, texts)]
+    return validate
+
+
 def build_variant_source(fmt: str, pool, base: FixedPool, config: VariantConfig = VariantConfig(),
                          stats: UsageStats | None = None) -> tuple[VariantSource, dict[str, list[str]]]:
     """Wires stats, legality pruning, dex facts and validation to a sim `WorkerPool` (or
     `SimWorker`). Returns the source and what pruning dropped. Takes a few seconds."""
     from .usage import load_stats, prune_illegal
 
-    def validate(texts: list[str]) -> list[list[str]]:
-        return [r["errors"] for r in pool.validate(fmt, texts)]
-
+    validate = pool_validator(fmt, pool)
     stats, dropped = prune_illegal(stats or load_stats(fmt), validate)
     members = {s.species for t in base.teams for s in parse_team(t.text)}
     dex = DexFacts.from_sim(pool.dex, stats, members)
