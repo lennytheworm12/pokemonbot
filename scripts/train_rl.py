@@ -4,7 +4,16 @@
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
 flags, except --device, --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every,
---[no-]eval-ema, --snapshot-cache and --recycle-every). Create runs/rl1/STOP to stop cleanly after the iteration.
+--[no-]eval-ema, --snapshot-cache, --recycle-every and the --import/--target/--export-dir paths). Create runs/rl1/STOP to stop cleanly after the iteration.
+Exploiters (AlphaStar-style main exploiters): a second run trains only against the main run's
+newest snapshots and freezes a copy into --export-dir whenever it beats them often enough; the
+main run picks those up from --import-dir (scripts/sync_league.py moves them between machines):
+
+    python scripts/train_rl.py --init runs/bc2/best.pt --out runs/rl3x --target-dir runs/rl3/snapshots \
+        --export-dir runs/rl3/exploiters --self-share 0 --past-share 0 --anchor-share 0 --baseline-share 0 \
+        --target-share 1 --gate "" --eval-vs target
+    python scripts/train_rl.py ... --out runs/rl3 --import-dir runs/rl3/exploiters --exploiter-share 0.15
+
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -83,6 +92,28 @@ def main() -> int:
     ap.add_argument("--pfsp-anchors", action="store_true", help="pick among several anchors by PFSP too")
     ap.add_argument("--league-ema", type=float, default=0.05, help="weight of each game in a member's win rate")
     ap.add_argument("--max-past", type=int, default=30)
+    ap.add_argument("--exploiter-share", type=float, default=0.0,
+                    help="share of games against frozen exploiters from --import-dir (picked by PFSP)")
+    ap.add_argument("--target-share", type=float, default=0.0,
+                    help="exploiter runs: share of games against the target's newest snapshots (PFSP)")
+    ap.add_argument("--max-target", type=int, default=3, help="target snapshots kept in play")
+    ap.add_argument("--max-exploiters", type=int, default=20, help="exploiters kept in play (newest)")
+    ap.add_argument("--import-dir", default=None,
+                    help="main run: directory where frozen exploiters (*.pt) appear; they join the league. "
+                         "Can be changed when resuming")
+    ap.add_argument("--target-dir", default=None,
+                    help="exploiter run: the main run's snapshots directory; its newest itNNNNN.pt joins as a "
+                         "target each iteration. Can be changed when resuming")
+    ap.add_argument("--export-dir", default=None,
+                    help="exploiter run: where frozen exploiters are written (the main's --import-dir). "
+                         "Can be changed when resuming")
+    ap.add_argument("--export-at", type=float, default=0.7,
+                    help="export once the training score vs the newest target reaches this")
+    ap.add_argument("--export-min-games", type=int, default=300)
+    ap.add_argument("--export-timeout", type=int, default=0,
+                    help="also export after this many iterations without reaching --export-at (0 = never)")
+    ap.add_argument("--no-reset-on-export", action="store_true",
+                    help="keep training the same exploiter after an export (default: restart from --init)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--engine", choices=["js", "native"], default=None,
                     help="battle simulator for the sim workers: js (@pkmn/sim) or native (Rust engine, build with "
@@ -98,13 +129,19 @@ def main() -> int:
                    eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
                    ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
+                   import_dir=args.import_dir or "", target_dir=args.target_dir or "",
+                   export_dir=args.export_dir or "", export_at=args.export_at,
+                   export_min_games=args.export_min_games, export_timeout=args.export_timeout,
+                   reset_on_export=not args.no_reset_on_export,
                    ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch or 0,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
                                  ent_coef=args.ent_coef),
                    league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
                                        anchor_share=args.anchor_share, baseline_share=args.baseline_share,
                                        pfsp_power=args.pfsp_power, pfsp_anchors=args.pfsp_anchors,
-                                       ema=args.league_ema, max_past=args.max_past))
+                                       ema=args.league_ema, max_past=args.max_past,
+                                       exploiter_share=args.exploiter_share, target_share=args.target_share,
+                                       max_target=args.max_target, max_exploiters=args.max_exploiters))
     args.out.mkdir(parents=True, exist_ok=True)
     log_f = open(args.out / "run.log", "a", encoding="utf-8")
 
@@ -135,6 +172,9 @@ def main() -> int:
         tr.cfg.snapshot_cache = args.snapshot_cache
     if args.recycle_every is not None:
         tr.cfg.recycle_every = args.recycle_every
+    for k in ("import_dir", "target_dir", "export_dir"):  # paths differ per machine
+        if getattr(args, k) is not None:
+            setattr(tr.cfg, k, getattr(args, k))
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0

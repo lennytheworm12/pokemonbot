@@ -77,6 +77,15 @@ class RLConfig:
     anchors: str = "bc2"              # name=path or names resolved from --anchor-ckpt
     baselines: str = "heuristic_belief,heuristic,maxdmg"
     snapshot_cache: int = 12          # past snapshots kept loaded at once
+    # League exploiters, AlphaStar style (see scripts/launch_exploiter.ps1):
+    import_dir: str = ""              # main run: frozen exploiters appear here (*.pt) and join the league
+    target_dir: str = ""              # exploiter run: the main run's snapshots/ dir; its newest itNNNNN.pt
+                                      # snapshots are the opponents ("target" bucket)
+    export_dir: str = ""              # exploiter run: frozen copies are written here (the main's import_dir)
+    export_at: float = 0.7            # export once the training score vs the newest target reaches this ...
+    export_min_games: int = 300       # ... over at least this many games against it
+    export_timeout: int = 0           # >0: also export after this many iterations without reaching it
+    reset_on_export: bool = True      # restart from the init checkpoint after each export
     device: str = "cpu"
     seed: int = 0
     ppo: PPOConfig = field(default_factory=PPOConfig)
@@ -101,6 +110,29 @@ def _atomic_save(obj: Any, path: Path) -> None:
     tmp = path.with_suffix(path.suffix + ".tmp")
     torch.save(obj, tmp)
     os.replace(tmp, path)
+
+
+def play_style(trajs: list) -> dict[str, float]:
+    """What the learner did this iteration, from its own decisions (not its network): how often
+    it switched when it could have attacked, how often and how early it Terastallized, how long
+    its games were. Cheap to log every iteration and comparable across runs and exploiters."""
+    from ..actions import SWITCH0, TERA0
+    free = switched = tera_games = 0
+    tera_at = []
+    for t in trajs:
+        mask = t.states["action_mask"].astype(bool)
+        can_move = mask[:, :SWITCH0].any(1)
+        free += int(can_move.sum())
+        switched += int(((t.action >= SWITCH0) & can_move).sum())
+        tera = (t.action >= TERA0) & (t.action < SWITCH0)
+        if tera.any():
+            tera_games += 1
+            tera_at.append(int(tera.argmax()) + 1)
+    n = max(1, len(trajs))
+    return {"switch_rate": round(switched / max(1, free), 4),
+            "tera_games": round(tera_games / n, 4),
+            "tera_decision": round(sum(tera_at) / len(tera_at), 2) if tera_at else None,
+            "decisions_per_game": round(sum(len(t) for t in trajs) / n, 2)}
 
 
 class Trainer:
@@ -137,6 +169,7 @@ class Trainer:
         self.lr_scale = 1.0
         self.gate_fails = 0
         self.best: dict[str, Any] = {"score": -1.0, "iter": None}
+        self.since_reset = 0  # exploiter runs: iterations since the last restart from init
         self.ema = None
         if cfg.ema_decay > 0:
             self.ema = copy.deepcopy(self.model)
@@ -153,6 +186,7 @@ class Trainer:
             self.lr_scale = state.get("lr_scale", 1.0)
             self.gate_fails = state.get("gate_fails", 0)
             self.best = state.get("best", self.best)
+            self.since_reset = state.get("since_reset", self.iter)
             self.log(f"resumed at iteration {self.iter} from {state_path}")
         else:
             self.league = League(cfg.league)
@@ -236,11 +270,70 @@ class Trainer:
             "init_ckpt": self.init_ckpt, "anchor_ckpts": self.anchor_ckpts, "ref_ckpt": self.ref_ckpt,
             "ema": self.ema.state_dict() if self.ema is not None else None,
             "lr_scale": self.lr_scale, "gate_fails": self.gate_fails, "best": self.best,
+            "since_reset": self.since_reset,
         }, self.out / "state.pt")
 
     def _append(self, name: str, rec: dict[str, Any]) -> None:
         with open(self.out / name, "a", encoding="utf-8") as f:
             f.write(json.dumps(rec) + "\n")
+
+    # ---- exploiters -----------------------------------------------------------------------
+
+    def _sync_league(self) -> None:
+        """Main run: frozen exploiters in import_dir join the league. Exploiter run: the target's
+        newest snapshot joins as a "target" member (only finished files: writers rename into place)."""
+        cfg = self.cfg
+        if cfg.import_dir and Path(cfg.import_dir).is_dir():
+            for f in sorted(Path(cfg.import_dir).glob("*.pt")):
+                name = f"x:{f.stem}"
+                if name not in self.league.members:
+                    self.league.add(Member(name, "exploiter", ckpt=str(f), added_iter=self.iter))
+                    self.log(f"  league: exploiter {f.name} joined")
+        if cfg.target_dir and Path(cfg.target_dir).is_dir():
+            snaps = sorted(Path(cfg.target_dir).glob("it[0-9]*.pt"))
+            if snaps:
+                f = snaps[-1]
+                name = f"t:{f.stem}"
+                if name not in self.league.members:
+                    self.league.add(Member(name, "target", ckpt=str(f), added_iter=int(f.stem[2:])))
+                    self.log(f"  league: target snapshot {f.name} joined")
+
+    def _maybe_export(self) -> dict[str, Any] | None:
+        """Exploiter run: freeze a copy into export_dir once it beats the newest target often
+        enough (or after export_timeout iterations), then optionally restart from init."""
+        cfg = self.cfg
+        t = self.league.newest("target")
+        if not cfg.export_dir or t is None:
+            return None
+        reached = t.games >= cfg.export_min_games and t.winrate >= cfg.export_at
+        timed_out = cfg.export_timeout > 0 and self.since_reset >= cfg.export_timeout
+        if not (reached or timed_out):
+            return None
+        out = Path(cfg.export_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        name = f"{self.out.name}_it{self.iter:05d}"
+        tmp = out / f"{name}.pt.tmp"
+        self._save_policy(tmp, {"exploiter": True, "target": t.name, "target_winrate": round(t.winrate, 4)})
+        os.replace(tmp, out / f"{name}.pt")
+        rec = {"iter": self.iter, "export": f"{name}.pt", "target": t.name, "winrate": round(t.winrate, 4),
+               "games": t.games, "why": "reached" if reached else "timeout", "since_reset": self.since_reset}
+        self._append("exports.jsonl", rec)
+        self.log(f"  export: {name}.pt (score {t.winrate:.3f} over {t.games} games vs {t.name}, "
+                 f"{rec['why']}, {self.since_reset} iterations since reset)")
+        if cfg.reset_on_export:
+            init_model, _, _ = load_policy(self.init_ckpt, self.dev)
+            self.model.load_state_dict(init_model.state_dict())
+            del init_model
+            if self.ema is not None:
+                self.ema.load_state_dict(self.model.state_dict())
+            self.opt = torch.optim.AdamW(self.model.parameters(), lr=cfg.ppo.lr, weight_decay=0.0)
+            self.lr_scale = 1.0
+            self._set_lr()
+            for m in self.league.members.values():  # scores were against the old policy
+                m.winrate, m.games = 0.5, 0
+            self.since_reset = 0
+            self.log("  reset to the init checkpoint")
+        return rec
 
     # ---- one iteration -------------------------------------------------------------------
 
@@ -248,6 +341,13 @@ class Trainer:
         cfg = self.cfg
         learner = RolloutAgent(self.model, self.encoder, window=self.window, device=cfg.device,
                                temperature=cfg.ppo.temperature)
+        self._sync_league()
+        while cfg.target_dir and self.league.newest("target") is None:  # exploiter run started first
+            if (self.out / "STOP").exists():
+                raise SystemExit("STOP file found while waiting for a target snapshot")
+            self.log(f"  waiting for a target snapshot in {cfg.target_dir}")
+            time.sleep(60)
+            self._sync_league()
         plan = []  # (opponent, learner side or "both", p1 team, p2 team)
         for _ in range(cfg.games_per_iter):
             opp = self.league.sample(self.rng)
@@ -307,7 +407,8 @@ class Trainer:
                 "sim_decisions_per_s": st.decisions_per_s, "play_s": st.wall_s,
                 "avg_turns": sum(r.turns for r in results) / max(1, len(results)),
                 "vs": {k: round(v[0] / v[1], 3) for k, v in by_opp.items()},
-                "n_vs": {k: v[1] for k, v in by_opp.items()}}
+                "n_vs": {k: v[1] for k, v in by_opp.items()},
+                "style": play_style(trajs)}
         return trajs, info
 
     def evaluate(self, pool: WorkerPool, model=None) -> dict[str, float]:
@@ -321,6 +422,9 @@ class Trainer:
         rng = random.Random(10_000 + self.iter)
         out = {}
         for opp in filter(None, cfg.eval_vs.split(",")):
+            if opp == "target":  # exploiter runs: the newest snapshot of the agent being exploited
+                t = self.league.newest("target")
+                opp = t.name if t is not None else opp
             if opp not in self.league.members:
                 continue
             specs = []
@@ -353,6 +457,7 @@ class Trainer:
             else:
                 self._update_ema()
         self.iter += 1
+        self.since_reset += 1
         rec = {"iter": self.iter, "time": time.strftime("%Y-%m-%d %H:%M:%S"), **info,
                "beta": beta, "shaping": shaping, "value_only": warm, "lr": self.opt.param_groups[0]["lr"],
                "collect_s": round(t1 - t0, 1), "update_s": round(time.time() - t1, 1),
@@ -404,6 +509,7 @@ class Trainer:
             if self.ema is not None:
                 self._save_policy(self.out / "snapshots" / f"ema{self.iter:05d}.pt", {"ema": cfg.ema_decay}, self.ema)
                 self._save_policy(self.out / "ema.pt", {"ema": cfg.ema_decay}, self.ema)
+        self._maybe_export()
         self._save_state()
         return rec
 
@@ -488,5 +594,6 @@ class Trainer:
         self._set_lr()
         self.gate_fails = state.get("gate_fails", 0)
         self.best = state.get("best", self.best)
+        self.since_reset = state.get("since_reset", self.iter)
         if self.ema is not None:
             self.ema.load_state_dict(state.get("ema") or state["model"])

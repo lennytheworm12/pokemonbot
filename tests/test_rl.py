@@ -349,3 +349,149 @@ def test_recycle_and_retry_after_worker_death(tiny_ckpt, tmp_path, monkeypatch):
     assert sum("recycling" in m for m in logs) >= 1
     assert sum("retrying on fresh processes" in m for m in logs) == 1
     assert len((out / "metrics.jsonl").read_text().splitlines()) == 3
+
+
+def test_league_exploiter_and_target_buckets():
+    cfg = LeagueConfig(self_share=0, past_share=0, anchor_share=0, baseline_share=0, exploiter_share=0.5,
+                       target_share=0.5, max_target=2)
+    lg = League(cfg)
+    for i, w in [(10, 0.9), (20, 0.9), (30, 0.2)]:
+        lg.add(Member(f"t:it{i:05d}", "target", ckpt="t", winrate=w, added_iter=i))
+    lg.add(Member("x:a", "exploiter", ckpt="a", winrate=0.95))
+    lg.add(Member("x:b", "exploiter", ckpt="b", winrate=0.25))
+    assert [m.name for m in lg.of_kind("target")] == ["t:it00020", "t:it00030"]  # newest max_target
+    assert lg.newest("target").name == "t:it00030"
+    rng = random.Random(1)
+    picks = [lg.sample(rng) for _ in range(4000)]
+    assert "t:it00010" not in picks
+    assert picks.count("t:it00030") > 20 * picks.count("t:it00020")  # PFSP inside each bucket
+    assert picks.count("x:b") > 20 * picks.count("x:a")
+    # A league saved before these buckets existed loads with them off.
+    d = League(LeagueConfig()).to_dict()
+    for k in ("exploiter_share", "target_share", "max_target", "max_exploiters"):
+        del d["cfg"][k]
+    assert League.from_dict(d).cfg.exploiter_share == 0.0
+
+
+def test_new_buckets_at_zero_share_leave_old_sampling_unchanged():
+    """Runs resumed on this code draw exactly the same opponents as before."""
+    lg = League(LeagueConfig())
+    lg.add(Member("bc2", "anchor", ckpt="a"))
+    lg.add(Member("heuristic", "baseline", agent="heuristic"))
+    for i in range(5):
+        lg.add(Member(f"it{i}", "past", ckpt="p", winrate=0.2 * i, added_iter=i))
+    rng = random.Random(3)
+    got = [lg.sample(rng) for _ in range(300)]
+    rng = random.Random(3)  # the pre-change sampler, inlined
+    want = []
+    for _ in range(300):
+        kind = rng.choices(["self", "past", "anchor", "baseline"], weights=[0.35, 0.30, 0.20, 0.15])[0]
+        if kind == "self":
+            want.append("self")
+            continue
+        ms = lg.of_kind(kind)
+        w = [max(1e-3, 1 - m.winrate) ** 2.0 for m in ms] if kind == "past" else [1.0] * len(ms)
+        want.append(rng.choices(ms, weights=w)[0].name)
+    assert got == want
+
+
+def test_play_style():
+    from pokebot.rl.train import play_style
+
+    def traj(actions, masks):
+        T = len(actions)
+        t = Trajectory(0, "p1", {"action_mask": np.asarray(masks, np.uint8)}, np.zeros(T, np.int64),
+                       np.asarray(actions, np.int64), np.zeros(T, np.float32), np.zeros(T, np.float32),
+                       np.zeros(T, np.float32))
+        return t
+
+    all_ok = [1] * 13
+    forced = [0] * 8 + [1] * 5
+    a = traj([0, 9, 5, 8], [all_ok, all_ok, all_ok, forced])  # switch by choice once, Tera at decision 3
+    b = traj([1, 2], [all_ok, all_ok])
+    s = play_style([a, b])
+    assert s["switch_rate"] == round(1 / 5, 4)  # the forced switch doesn't count
+    assert s["tera_games"] == 0.5 and s["tera_decision"] == 3
+    assert s["decisions_per_game"] == 3
+
+
+@needs_node
+def test_exploiter_exports_into_the_main_league(tiny_ckpt, tmp_path):
+    """An exploiter run plays only the main run's newest snapshot, freezes a copy into the
+    export dir once it scores enough, restarts from init; the main run then picks it up."""
+    from pokebot.rl.train import RLConfig, Trainer
+
+    main_snaps = tmp_path / "main" / "snapshots"
+    main_snaps.mkdir(parents=True)
+    shutil.copy(tiny_ckpt, main_snaps / "it00010.pt")
+    exports = tmp_path / "exports"
+    lg = LeagueConfig(self_share=0, past_share=0, anchor_share=0, baseline_share=0, target_share=1)
+    cfg = RLConfig(iters=2, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0, snapshot_every=10,
+                   eval_every=2, eval_games=4, eval_vs="target", gate="", baselines="", anchors="",
+                   target_dir=str(main_snaps), export_dir=str(exports), export_at=0.0, export_min_games=1,
+                   league=lg, ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    logs = []
+    tr = Trainer(tmp_path / "x1", cfg, str(tiny_ckpt), {}, log=logs.append)
+    tr.run()
+    assert "t:it00010" in tr.league.members and set(tr.league.members) == {"t:it00010"}
+    exported = sorted(p.name for p in exports.glob("*.pt"))
+    assert exported == ["x1_it00001.pt", "x1_it00002.pt"] and not list(exports.glob("*.tmp"))
+    assert tr.since_reset == 0 and any("reset to the init checkpoint" in m for m in logs)
+    assert json.loads((tmp_path / "x1" / "eval.jsonl").read_text().splitlines()[0]).get("t:it00010") is not None
+    rec = json.loads((tmp_path / "x1" / "metrics.jsonl").read_text().splitlines()[0])
+    assert set(rec["style"]) == {"switch_rate", "tera_games", "tera_decision", "decisions_per_game"}
+
+    main_cfg = RLConfig(iters=1, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0, eval_every=10,
+                        baselines="", import_dir=str(exports),
+                        league=LeagueConfig(self_share=0.5, past_share=0, anchor_share=0, baseline_share=0,
+                                            exploiter_share=0.5),
+                        ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    main = Trainer(tmp_path / "main", main_cfg, str(tiny_ckpt), {}, log=lambda m: None)
+    main.run()
+    assert {"x:x1_it00001", "x:x1_it00002"} <= set(main.league.members)
+    assert sum(m.games for m in main.league.of_kind("exploiter")) > 0
+
+
+def test_sync_league_push_and_pull(tmp_path):
+    import importlib.util
+    import subprocess
+    from pathlib import Path
+
+    spec = importlib.util.spec_from_file_location("sync_league", Path(__file__).parents[1] / "scripts" / "sync_league.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    releases: dict[str, dict[str, bytes]] = {}
+    private = {"v": "true"}
+
+    def fake(args):  # a tiny stand-in for the gh CLI
+        if args[0] == "api":
+            return private["v"] + "\n"
+        op, tag = args[1], args[2]
+        if op == "view":
+            if tag not in releases:
+                raise subprocess.CalledProcessError(1, ["gh", *args])
+            return json.dumps({"assets": [{"name": n} for n in releases[tag]]})
+        if op == "create":
+            releases[tag] = {}
+        elif op == "upload":
+            p = Path(args[3])
+            releases[tag][p.name] = p.read_bytes()
+        elif op == "download":
+            name, dst = args[args.index("-p") + 1], Path(args[args.index("-D") + 1])
+            (dst / name).write_bytes(releases[tag][name])
+        return ""
+
+    src = tmp_path / "snaps"
+    src.mkdir()
+    for n in ("it00010.pt", "it00020.pt", "it00030.pt.tmp"):
+        (src / n).write_bytes(n.encode())
+    s = mod.Syncer("me/private", run=fake, log=lambda m: None)
+    s.check_private()
+    assert s.push(src, "it*.pt", "main", latest=1) == ["it00020.pt"]
+    assert s.push(src, "it*.pt", "main", latest=1) == []  # already there
+    dst = tmp_path / "pulled"
+    assert s.pull("main", dst) == ["it00020.pt"] and (dst / "it00020.pt").read_bytes() == b"it00020.pt"
+    assert s.pull("main", dst) == [] and s.pull("missing", dst) == []
+    private["v"] = "false"
+    with pytest.raises(SystemExit):
+        s.check_private()
