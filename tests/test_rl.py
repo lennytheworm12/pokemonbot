@@ -327,8 +327,9 @@ def test_recycle_and_retry_after_worker_death(tiny_ckpt, tmp_path, monkeypatch):
     from pokebot.rl.train import RLConfig, Trainer
     from pokebot.sim import SimError
 
+    # variants on: the variant source validates teams on the sim pool, which each segment replaces
     cfg = RLConfig(iters=3, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=0, recycle_every=1,
-                   snapshot_every=10, eval_every=10, baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+                   variants=True, snapshot_every=10, eval_every=10, baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
     out = tmp_path / "rl"
     logs = []
     tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=logs.append)
