@@ -15,6 +15,7 @@
 // --out           per-game SHA-256 of every decision's JSON, plus timing
 // --dump          also write each game's decisions as JSON lines (for locating a difference)
 // --dedup 1       send unchanged belief entries as {"same": ident}, as the Python runner asks
+// --mem n         every n games, log memory after a full GC to stderr (run node with --expose-gc)
 // --encoder f     also record the sim-side state encoding of each decision (spec file from
 //                 scripts/check_worker_encode.py, which then compares it with the Python encoder)
 //
@@ -271,6 +272,12 @@ for (let g = 0; g < a.games; g++) {
     record(res);
   }
   if (!res.ended) host.battles.delete(g);
+  if (a.mem && (g + 1) % Number(a.mem) === 0) {
+    globalThis.gc?.();
+    const m = process.memoryUsage(), mb = x => Math.round(x / 2 ** 20);
+    console.error(JSON.stringify({games: g + 1, rss_mb: mb(m.rss), heap_used_mb: mb(m.heapUsed), heap_total_mb: mb(m.heapTotal),
+      external_mb: mb(m.external), live_battles: host.battles.size}));
+  }
   games.push({game: g, sha256: hash.digest('hex'), turns: res.turns ?? null, winner: res.winner ?? null, ms: performance.now() - t});
   if (dump) writeFileSync(resolve(a.dump, `game${g}.jsonl`), dump.join('\n') + '\n');
 }

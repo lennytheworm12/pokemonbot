@@ -16,7 +16,10 @@ const UNKNOWN_EVS = {hp: 84, atk: 84, def: 84, spa: 84, spd: 84, spe: 84};
 
 // Most calcs repeat turn to turn (same matchup, same field), and the calc is the main cost of
 // a decision, so results are memoised on the full description of their inputs.
-const MEMO_MAX = 200_000;
+// The cap sets the worker's memory, not its speed: V8 keeps the heap's high-water mark after a
+// clear, so 200k entries held ~1.1 GB per worker (RSS) against ~0.8 GB at 50k, at the same
+// ms/decision (bench_features --mem, ou and usage teams). POKEBOT_MEMO_MAX overrides it.
+const MEMO_MAX = Number(process.env.POKEBOT_MEMO_MAX) || 50_000;
 const memo = new Map();
 
 export function remember(key, compute) {
