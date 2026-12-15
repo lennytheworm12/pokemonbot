@@ -39,6 +39,22 @@ impl SharedEffectState {
     pub fn ref_count(&self) -> usize {
         Rc::strong_count(&self.0)
     }
+
+    /// Raw allocation identity for deep-clone aliasing preservation and verification.
+    pub fn ptr_id(&self) -> usize {
+        Rc::as_ptr(&self.0) as usize
+    }
+
+    /// Deep-clone the inner `EffectState`, preserving shared-reference identity via `memo`.
+    pub fn deep_clone(&self, memo: &mut rustc_hash::FxHashMap<usize, SharedEffectState>) -> Self {
+        let key = self.ptr_id();
+        if let Some(existing) = memo.get(&key) {
+            return existing.clone();
+        }
+        let cloned = Self::new(self.0.borrow().clone());
+        memo.insert(key, cloned.clone());
+        cloned
+    }
 }
 
 impl Clone for SharedEffectState {

@@ -26,6 +26,9 @@ impl Battle {
     // 	}
     //
     pub fn attr_last_move(&mut self, args: &[&str]) {
+        if self.search_mode {
+            return;
+        }
         // JS: if (this.lastMoveLine < 0) return;
         if self.last_move_line < 0 {
             return;

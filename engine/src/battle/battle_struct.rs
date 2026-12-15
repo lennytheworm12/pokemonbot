@@ -236,6 +236,9 @@ pub struct Battle {
     pub residual_pokemon: Vec<(usize, usize, i32)>,
     /// Set by Pokemon::set_ability when the SetAbility event returned null (JS returns null, not false)
     pub set_ability_null: bool,
+    /// When true, skips formatting/pushing protocol log strings (fast tree-search mode).
+    #[serde(default)]
+    pub search_mode: bool,
 }
 
 impl Battle {

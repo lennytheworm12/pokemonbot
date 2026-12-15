@@ -4,6 +4,9 @@ use pokemon_showdown::dex_data::SideID;
 use std::io::BufRead;
 use std::sync::{Arc, Mutex};
 
+#[global_allocator]
+static GLOBAL_ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 fn main() {
     let path = std::env::args().nth(1).unwrap();
     let verbose = std::env::args().nth(2).is_some();

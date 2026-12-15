@@ -33,6 +33,9 @@ impl Battle {
     // 	}
     //
     pub fn add(&mut self, event_type: &str, args: &[Arg]) {
+        if self.search_mode {
+            return;
+        }
         // JS: if (!parts.some(part => typeof part === 'function'))
         let has_split_fn = args.iter().any(|arg| matches!(arg, Arg::SplitFn(_)));
 

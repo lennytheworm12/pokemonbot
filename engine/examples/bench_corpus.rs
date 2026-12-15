@@ -5,6 +5,9 @@ use pokemon_showdown::dex_data::SideID;
 use std::io::BufRead;
 use std::time::Instant;
 
+#[global_allocator]
+static GLOBAL_ALLOC: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 struct Rec { format: String, seed: String, p1: String, p2: String, inputs: Vec<(SideID, String)> }
 
 fn main() {

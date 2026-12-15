@@ -16,12 +16,14 @@ impl Battle {
             return false;
         }
         // JavaScript: this.inputLog.push(side ? `>forcewin ${side}` : `>forcetie`);
-        let log_entry = if let Some(side_id) = side {
-            format!(">forcewin {}", side_id.to_str())
-        } else {
-            ">forcetie".to_string()
-        };
-        self.input_log.push(log_entry);
+        if !self.search_mode {
+            let log_entry = if let Some(side_id) = side {
+                format!(">forcewin {}", side_id.to_str())
+            } else {
+                ">forcetie".to_string()
+            };
+            self.input_log.push(log_entry);
+        }
 
         self.win(side)
     }

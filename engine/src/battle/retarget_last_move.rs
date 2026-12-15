@@ -13,6 +13,9 @@ impl Battle {
     // 	}
     //
     pub fn retarget_last_move(&mut self, new_target: (usize, usize)) {
+        if self.search_mode {
+            return;
+        }
         // JS: if (this.lastMoveLine < 0) return;
         if self.last_move_line < 0 {
             return;

@@ -124,6 +124,7 @@ impl Battle {
             faint_queue: Vec::new(),
             residual_pokemon: Vec::new(),
             set_ability_null: false,
+            search_mode: false,
         };
 
         // JS: this.add('t:', Math.floor(Date.now() / 1000));

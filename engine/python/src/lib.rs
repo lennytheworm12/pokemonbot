@@ -50,6 +50,28 @@ fn side_id(side: &str) -> PyResult<SideID> {
     }
 }
 
+fn attach_outbox(inner: &mut RsBattle) -> Arc<Mutex<Outbox>> {
+    let outbox = Arc::new(Mutex::new(Outbox::default()));
+    let ob = outbox.clone();
+    inner.send = Some(Box::new(move |kind: &str, data: &str| {
+        let mut o = ob.lock().unwrap();
+        match kind {
+            "update" => split_update(&mut o, data),
+            "sideupdate" => {
+                let (side, line) = data.split_once('\n').unwrap_or((data, ""));
+                if let Some(j) = line.strip_prefix("|request|") {
+                    let j = Some(j.to_string());
+                    if side == "p1" { o.req_p1 = j } else { o.req_p2 = j }
+                } else if let Some(e) = line.strip_prefix("|error|") {
+                    o.errors.push((side.to_string(), e.to_string()));
+                }
+            }
+            _ => {}
+        }
+    }));
+    outbox
+}
+
 /// A Gen 9 singles battle. Same seed + same choices give the same log as @pkmn/sim 0.11.2.
 #[pyclass(unsendable)]
 struct Battle {
@@ -76,26 +98,51 @@ impl Battle {
         let fid = ID::new(format);
         let mut inner = std::panic::catch_unwind(move || RsBattle::new(BattleOptions { format_id: fid, seed, p1, p2, ..Default::default() }))
             .map_err(|_| PyRuntimeError::new_err("engine panicked while creating the battle"))?;
-        let outbox = Arc::new(Mutex::new(Outbox::default()));
-        let ob = outbox.clone();
-        inner.send = Some(Box::new(move |kind: &str, data: &str| {
-            let mut o = ob.lock().unwrap();
-            match kind {
-                "update" => split_update(&mut o, data),
-                "sideupdate" => {
-                    let (side, line) = data.split_once('\n').unwrap_or((data, ""));
-                    if let Some(j) = line.strip_prefix("|request|") {
-                        let j = Some(j.to_string());
-                        if side == "p1" { o.req_p1 = j } else { o.req_p2 = j }
-                    } else if let Some(e) = line.strip_prefix("|error|") {
-                        o.errors.push((side.to_string(), e.to_string()));
-                    }
-                }
-                _ => {}
-            }
-        }));
+        let outbox = attach_outbox(&mut inner);
         inner.send_updates();
         Ok(Battle { inner, outbox })
+    }
+
+    /// Deep-clone this battle into an independent branch (with optional search_mode and reseed).
+    #[pyo3(signature = (search_mode=true, seed=None))]
+    fn fork(&self, search_mode: bool, seed: Option<&str>) -> PyResult<Self> {
+        let mut inner = if search_mode {
+            self.inner.deep_clone_for_search()
+        } else {
+            self.inner.deep_clone()
+        };
+        if let Some(s) = seed {
+            let parsed = PRNGSeed::from_string(s)
+                .map_err(|e| PyValueError::new_err(format!("bad seed {s:?}: {e:?}")))?;
+            inner.reseed(parsed);
+        }
+        let outbox = if search_mode {
+            Arc::new(Mutex::new(Outbox::default()))
+        } else {
+            attach_outbox(&mut inner)
+        };
+        Ok(Battle { inner, outbox })
+    }
+
+    fn set_search_mode(&mut self, enabled: bool) {
+        self.inner.search_mode = enabled;
+    }
+
+    fn reseed(&mut self, seed: &str) -> PyResult<()> {
+        let parsed = PRNGSeed::from_string(seed)
+            .map_err(|e| PyValueError::new_err(format!("bad seed {seed:?}: {e:?}")))?;
+        self.inner.reseed(parsed);
+        Ok(())
+    }
+
+    /// Current active request JSON for `side`, directly from battle state (works in search_mode).
+    fn get_request(&self, side: &str) -> PyResult<Option<String>> {
+        let sid = side_id(side)?;
+        let s = &self.inner.sides[sid.index()];
+        if self.inner.ended || s.request_state == pokemon_showdown::side::RequestState::None {
+            return Ok(None);
+        }
+        Ok(s.active_request_json.as_ref().map(|v| serde_json::to_string(v).unwrap_or_default()))
     }
 
     /// Submit a choice ("move 1", "switch 3", "move 2 terastallize", "team 123456", "default").

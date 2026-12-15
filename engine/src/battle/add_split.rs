@@ -14,6 +14,9 @@ impl Battle {
     // 	}
     //
     pub fn add_split(&mut self, side_id: &str, secret: &[&str], shared: Option<&[&str]>) {
+        if self.search_mode {
+            return;
+        }
         // JS: this.log.push(`|split|${side}`);
         self.log.push(format!("|split|{}", side_id));
 
