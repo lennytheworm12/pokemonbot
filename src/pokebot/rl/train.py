@@ -55,8 +55,15 @@ class RLConfig:
     per_worker: int = 24
     actors: int = 1                   # rollout processes; >1 spreads the main-thread work (same games)
     fmt: str = "gen9ou"
+    teams_dir: str = ""               # directory of .txt training teams (empty = teams/<fmt>)
+    eval_teams_dir: str = ""          # held-out directory of .txt teams for gate evals (empty = teams_dir)
+    ours_dir: str = ""                # .txt file or directory for specialist play (empty = ours_* in teams_dir)
     ours_share: float = 0.75          # how often the learner plays our team (else a meta/variant team)
     variants: bool = False            # opponents play usage-based variants of the meta teams
+    variant_swap_rate: float = 0.25
+    variant_max_swaps: int = 2
+    variant_tweak_rate: float = 0.30
+    variant_keep_base: float = 0.15
     value_warmup_iters: int = 3       # value head only, before the policy moves
     beta_start: float = 0.10          # KL(pi || pi_BC) weight ...
     beta_end: float = 0.01            # ... annealed linearly to this
@@ -173,26 +180,47 @@ class Trainer:
                 del init_model
         self._set_lr()
         self._loaded: OrderedDict[str, PolicyAgent] = OrderedDict()
-        self.meta_teams = load_dir(TEAMS_DIR / cfg.fmt)
-        self.ours = [t for t in self.meta_teams.teams if t.name.startswith("ours")] or list(self.meta_teams.teams)
-        self.opp_pool = FixedPool(tuple(t for t in self.meta_teams.teams if not t.name.startswith("ours")) or self.meta_teams.teams)
-        self._packed: dict[str, str] = {}
+        self._packed: OrderedDict[str, str] = OrderedDict()
         self.variant_src = None
         self.actors = None
+        self.load_teams()
 
     # ---- helpers -------------------------------------------------------------------------
+
+    def load_teams(self) -> None:
+        cfg = self.cfg
+        self.meta_teams = load_dir(Path(cfg.teams_dir)) if cfg.teams_dir else load_dir(TEAMS_DIR / cfg.fmt)
+        self.eval_teams = load_dir(Path(cfg.eval_teams_dir)) if cfg.eval_teams_dir else self.meta_teams
+        if cfg.ours_dir:
+            p = Path(cfg.ours_dir)
+            self.ours = [Team(p.stem, p.read_text(encoding="utf-8"))] if p.is_file() else list(load_dir(p).teams)
+        else:
+            self.ours = [t for t in self.meta_teams.teams if t.name.startswith("ours")] or list(self.meta_teams.teams)
+        if cfg.teams_dir:
+            self.opp_pool = self.meta_teams
+        else:
+            self.opp_pool = FixedPool(
+                tuple(t for t in self.meta_teams.teams if not t.name.startswith("ours")) or self.meta_teams.teams
+            )
+        self.variant_src = None
 
     def _set_lr(self) -> None:
         for g in self.opt.param_groups:
             g["lr"] = self.cfg.ppo.lr * self.lr_scale
 
-    def _pack(self, pool: WorkerPool, teams: list[Team]) -> list[str]:
+    def _pack(self, pool: WorkerPool, teams: list[Team], max_cache: int = 8192) -> list[str]:
         todo = sorted({t.text for t in teams if t.text not in self._packed})
         if todo:
             for text, r in zip(todo, pool.validate(self.cfg.fmt, todo)):
                 if not r["packed"]:
                     raise RuntimeError(f"team failed validation: {r['errors']}")
                 self._packed[text] = r["packed"]
+                self._packed.move_to_end(text)
+        limit = max(max_cache, len(teams))
+        while len(self._packed) > limit:
+            self._packed.popitem(last=False)
+        for t in teams:
+            self._packed.move_to_end(t.text)
         return [self._packed[t.text] for t in teams]
 
     def _opponent_agent(self, name: str):
@@ -316,7 +344,7 @@ class Trainer:
         cfg = self.cfg
         me = PolicyAgent(copy.deepcopy(model if model is not None else self.model), self.encoder,
                          window=self.window, device=cfg.device)
-        teams = list(self.meta_teams.teams)
+        teams = list(self.eval_teams.teams)
         packed = self._pack(pool, teams)
         rng = random.Random(10_000 + self.iter)
         out = {}
@@ -453,7 +481,13 @@ class Trainer:
                     if cfg.variants:
                         from ..variants import VariantConfig, build_variant_source, pool_validator
                         if self.variant_src is None:
-                            self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, VariantConfig())
+                            vcfg = VariantConfig(
+                                keep_base=cfg.variant_keep_base,
+                                swap_rate=cfg.variant_swap_rate,
+                                max_swaps=cfg.variant_max_swaps,
+                                tweak_rate=cfg.variant_tweak_rate,
+                            )
+                            self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, vcfg)
                         else:  # new segment: the old pool is closed, validate on this one
                             self.variant_src.validate = pool_validator(cfg.fmt, pool)
                     while self.iter < cfg.iters and time.time() < deadline:

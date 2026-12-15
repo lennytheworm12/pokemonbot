@@ -349,3 +349,63 @@ def test_recycle_and_retry_after_worker_death(tiny_ckpt, tmp_path, monkeypatch):
     assert sum("recycling" in m for m in logs) >= 1
     assert sum("retrying on fresh processes" in m for m in logs) == 1
     assert len((out / "metrics.jsonl").read_text().splitlines()) == 3
+
+
+def test_trainer_custom_teams_eval_teams_and_ours_share(tiny_ckpt, tmp_path):
+    """--teams, --eval-teams, --ours-teams and --ours-share configure generalist vs specialist pools,
+    and old state.pt files missing those fields still resume."""
+    from pokebot.rl.train import RLConfig, Trainer
+    from pokebot.teams import TEAMS_DIR, Team
+
+    base = TEAMS_DIR / "gen9ou"
+    train_dir = tmp_path / "train"
+    eval_dir = tmp_path / "eval"
+    train_dir.mkdir(); eval_dir.mkdir()
+    (train_dir / "t1.txt").write_text((base / "opp_balance.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    (train_dir / "t2.txt").write_text((base / "opp_stall.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    (eval_dir / "e1.txt").write_text((base / "opp_hyper_offense.txt").read_text(encoding="utf-8"), encoding="utf-8")
+    ours_file = tmp_path / "my_team.txt"
+    ours_file.write_text((base / "ours_balance.txt").read_text(encoding="utf-8"), encoding="utf-8")
+
+    # Pure generalist: ours_share=0.0 draws from train_dir (never ours_file), eval_teams uses eval_dir
+    cfg = RLConfig(teams_dir=str(train_dir), eval_teams_dir=str(eval_dir), ours_dir=str(ours_file),
+                   ours_share=0.0, baselines="heuristic")
+    tr = Trainer(tmp_path / "gen", cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    assert tr.meta_teams.names() == ["t1", "t2"]
+    assert tr.eval_teams.names() == ["e1"]
+    assert {tr._learner_team().name for _ in range(20)} <= {"t1", "t2"}
+
+    # Specialist: ours_share=1.0 with ours_dir pointing to a single .txt file always picks that team
+    cfg_spec = RLConfig(teams_dir=str(train_dir), eval_teams_dir=str(eval_dir), ours_dir=str(ours_file),
+                        ours_share=1.0, baselines="heuristic")
+    tr_spec = Trainer(tmp_path / "spec", cfg_spec, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    assert {tr_spec._learner_team().name for _ in range(10)} == {"my_team"}
+
+    # Backward-compatible resume when state.pt predates the new RLConfig fields
+    tr._save_state()
+    st = torch.load(tmp_path / "gen" / "state.pt", weights_only=False)
+    for k in ("teams_dir", "eval_teams_dir", "ours_dir",
+              "variant_swap_rate", "variant_max_swaps", "variant_tweak_rate", "variant_keep_base"):
+        del st["cfg"][k]
+    torch.save(st, tmp_path / "gen" / "state.pt")
+    tr_resumed = Trainer(tmp_path / "gen", RLConfig(), "ignored.pt", {}, log=lambda m: None)
+    assert tr_resumed.cfg.teams_dir == "" and tr_resumed.cfg.variant_swap_rate == 0.25
+
+
+def test_pack_cache_is_bounded(tiny_ckpt, tmp_path):
+    from pokebot.rl.train import RLConfig, Trainer
+    from pokebot.teams import Team
+
+    class FakePool:
+        def validate(self, fmt, texts):
+            return [{"packed": f"packed:{i}"} for i, _ in enumerate(texts)]
+
+    tr = Trainer(tmp_path / "rl", RLConfig(baselines="heuristic"), str(tiny_ckpt), {}, log=lambda m: None)
+    teams = [Team(f"t{i}", f"text_{i}") for i in range(10)]
+    out = tr._pack(FakePool(), teams[:4], max_cache=5)
+    assert len(out) == 4 and len(tr._packed) == 4
+    tr._pack(FakePool(), teams[4:8], max_cache=5)
+    assert len(tr._packed) == 5
+    # Batch larger than max_cache still returns every team in the batch cleanly without evicting itself
+    out_big = tr._pack(FakePool(), teams, max_cache=5)
+    assert len(out_big) == 10 and len(tr._packed) == 10
