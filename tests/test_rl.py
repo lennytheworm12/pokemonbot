@@ -409,3 +409,19 @@ def test_pack_cache_is_bounded(tiny_ckpt, tmp_path):
     # Batch larger than max_cache still returns every team in the batch cleanly without evicting itself
     out_big = tr._pack(FakePool(), teams, max_cache=5)
     assert len(out_big) == 10 and len(tr._packed) == 10
+
+def test_pack_keeps_cached_batch_teams_when_evicting(tiny_ckpt, tmp_path):
+    """Regression: a team cached in an earlier batch, and now the oldest entry, must not be evicted
+    by the batch that reuses it (rl3 raised KeyError on the team text about once an hour)."""
+    from pokebot.rl.train import RLConfig, Trainer
+    from pokebot.teams import Team
+
+    class FakePool:
+        def validate(self, fmt, texts):
+            return [{"packed": f"packed:{t}"} for t in texts]
+
+    tr = Trainer(tmp_path / "rl", RLConfig(baselines="heuristic"), str(tiny_ckpt), {}, log=lambda m: None)
+    a, b, c = (Team(n, f"text_{n}") for n in "abc")
+    assert tr._pack(FakePool(), [a, b], max_cache=2) == ["packed:text_a", "packed:text_b"]
+    assert tr._pack(FakePool(), [a, c], max_cache=2) == ["packed:text_a", "packed:text_c"]
+    assert list(tr._packed) == ["text_a", "text_c"]
