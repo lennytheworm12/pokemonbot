@@ -108,4 +108,14 @@ mod tests {
         assert_eq!(max_hp, 336.0);
         assert_eq!(mech::damage_range(&dmg), (314.0, 372.0));
     }
+
+    #[test]
+    fn raw_stats_override() {
+        let mut c = Calc::new();
+        let a = c
+            .add_mon_json(r#"{"species":"Garchomp","opts":{"rawStats":{"hp":357,"atk":359,"def":226,"spa":176,"spd":206,"spe":333}},"hpFrac":1}"#)
+            .unwrap();
+        assert_eq!(c.mons[a as usize].raw_stats, [357.0, 359.0, 226.0, 176.0, 206.0, 333.0]);
+        assert_eq!(c.mons[a as usize].max_hp(), 357.0);
+    }
 }

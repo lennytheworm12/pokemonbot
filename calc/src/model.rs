@@ -47,6 +47,7 @@ pub struct MonOptions {
     pub ivs: [Option<f64>; 6],
     pub evs: [Option<f64>; 6],
     pub boosts: [Option<f64>; 6],
+    pub raw_stats: [Option<f64>; 6],
     pub original_cur_hp: f64,
     pub status: S,
 }
@@ -135,15 +136,17 @@ impl Mon {
         let boosts = with_default(&o.boosts, 0.0);
         let mut raw = [0.0; 6];
         for i in 0..6 {
-            raw[i] = calc_stat(
-                data,
-                i,
-                species.base_stats[i],
-                ivs[i],
-                evs[i],
-                level,
-                nature,
-            );
+            raw[i] = o.raw_stats[i].unwrap_or_else(|| {
+                calc_stat(
+                    data,
+                    i,
+                    species.base_stats[i],
+                    ivs[i],
+                    evs[i],
+                    level,
+                    nature,
+                )
+            });
         }
         let cur = o.original_cur_hp;
         let original_cur_hp = if cur != 0.0 && !cur.is_nan() && cur <= raw[0] {
@@ -208,6 +211,7 @@ impl Mon {
             ivs: self.ivs.map(Some),
             evs: self.evs.map(Some),
             boosts: self.boosts.map(Some),
+            raw_stats: self.raw_stats.map(Some),
             original_cur_hp: self.original_cur_hp,
             status: self.status,
         };
@@ -527,6 +531,7 @@ pub fn mon_from_spec(data: &'static Data, spec: &SpecIn) -> Result<Mon, String> 
         ivs: get_stats(o, "ivs"),
         evs: get_stats(o, "evs"),
         boosts,
+        raw_stats: get_stats(o, "rawStats"),
         original_cur_hp: 0.0,
         status: get_str(o, "status"),
     };

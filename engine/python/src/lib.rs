@@ -3,13 +3,16 @@
 //! Output mirrors sim/src/host.mjs: after each call, `take_updates()` returns the new
 //! protocol lines split into what p1, p2 and a spectator see (|split| resolved), plus the
 //! latest |request| JSON per side and any |error| lines from rejected choices.
-use pokemon_showdown::battle::TeamFormat;
+use pokemon_showdown::battle::{Battle as RsBattle, BattleSnapshot, OppRevealMask, TeamFormat};
 use pokemon_showdown::dex_data::SideID;
-use pokemon_showdown::{Battle as RsBattle, BattleOptions, PlayerOptions, PRNGSeed, ID};
+use pokemon_showdown::side::RequestState;
+use pokemon_showdown::{BattleOptions, PlayerOptions, PRNGSeed, ID};
 use pyo3::exceptions::{PyRuntimeError, PyValueError};
 use pyo3::prelude::*;
 use pyo3::types::PyDict;
 use std::sync::{Arc, Mutex};
+
+mod features;
 
 #[derive(Default)]
 struct Outbox {
@@ -72,6 +75,21 @@ fn attach_outbox(inner: &mut RsBattle) -> Arc<Mutex<Outbox>> {
     outbox
 }
 
+#[pyclass(unsendable)]
+struct FeatureCalc {
+    inner: features::FeatureCalc,
+}
+
+#[pymethods]
+impl FeatureCalc {
+    #[new]
+    fn new() -> Self {
+        Self {
+            inner: features::FeatureCalc::new(),
+        }
+    }
+}
+
 /// A Gen 9 singles battle. Same seed + same choices give the same log as @pkmn/sim 0.11.2.
 #[pyclass(unsendable)]
 struct Battle {
@@ -101,6 +119,131 @@ impl Battle {
         let outbox = attach_outbox(&mut inner);
         inner.send_updates();
         Ok(Battle { inner, outbox })
+    }
+
+    /// Construct a search_mode Battle directly from a BattleSnapshot JSON string.
+    #[staticmethod]
+    fn from_snapshot(snapshot_json: &str) -> PyResult<Self> {
+        let snap: BattleSnapshot = serde_json::from_str(snapshot_json)
+            .map_err(|e| PyValueError::new_err(format!("bad snapshot json: {e}")))?;
+        let inner = std::panic::catch_unwind(move || RsBattle::from_snapshot(&snap))
+            .map_err(|_| PyRuntimeError::new_err("engine panicked while loading snapshot"))?
+            .map_err(PyValueError::new_err)?;
+        Ok(Battle {
+            inner,
+            outbox: Arc::new(Mutex::new(Outbox::default())),
+        })
+    }
+
+    /// Extract online client observation JSON matching `sim/src/observation.mjs`.
+    #[pyo3(signature = (side, reveal_mask_json=None))]
+    fn extract_obs(&self, side: &str, reveal_mask_json: Option<&str>) -> PyResult<String> {
+        let sid = side_id(side)?;
+        let mask: Option<OppRevealMask> = match reveal_mask_json {
+            Some(j) => Some(
+                serde_json::from_str(j)
+                    .map_err(|e| PyValueError::new_err(format!("bad reveal mask json: {e}")))?,
+            ),
+            None => None,
+        };
+        let obs = self.inner.extract_obs(sid, mask.as_ref());
+        serde_json::to_string(&obs)
+            .map_err(|e| PyRuntimeError::new_err(format!("obs serialize error: {e}")))
+    }
+
+    /// Extract `(obs_json, features_json | None)` in one call using a persistent `FeatureCalc`.
+    #[pyo3(signature = (side, calc, reveal_mask_json=None, revealed_only=false))]
+    fn extract_obs_and_features(
+        &self,
+        side: &str,
+        calc: &mut FeatureCalc,
+        reveal_mask_json: Option<&str>,
+        revealed_only: bool,
+    ) -> PyResult<(String, Option<String>)> {
+        let sid = side_id(side)?;
+        let mask: Option<OppRevealMask> = match reveal_mask_json {
+            Some(j) => Some(
+                serde_json::from_str(j)
+                    .map_err(|e| PyValueError::new_err(format!("bad reveal mask json: {e}")))?,
+            ),
+            None => None,
+        };
+        let obs = self.inner.extract_obs(sid, mask.as_ref());
+        let obs_s = serde_json::to_string(&obs)
+            .map_err(|e| PyRuntimeError::new_err(format!("obs serialize error: {e}")))?;
+        let feat = calc
+            .inner
+            .build_features(&self.inner, sid, mask.as_ref(), revealed_only)
+            .map(|v| serde_json::to_string(&v))
+            .transpose()
+            .map_err(|e| PyRuntimeError::new_err(format!("features serialize error: {e}")))?;
+        Ok((obs_s, feat))
+    }
+
+    /// Apply `(my_choice, opp_choice)` and resolve any opponent-only `forceSwitch` until `ended`
+    /// or `my_side` has a legal action (`Move` or `Switch`).
+    #[pyo3(signature = (my_side, my_choice, opp_choice, max_switches=4))]
+    fn step_resolve(
+        &mut self,
+        my_side: &str,
+        my_choice: &str,
+        opp_choice: &str,
+        max_switches: usize,
+    ) -> PyResult<()> {
+        let my_sid = side_id(my_side)?;
+        let opp_sid = if my_sid == SideID::P1 { SideID::P2 } else { SideID::P1 };
+        let inner = &mut self.inner;
+        let ok = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> Result<bool, String> {
+            let opp_needed = inner.sides[opp_sid.index()].request_state != RequestState::None;
+            if !inner.choose(my_sid, my_choice) {
+                return Err(format!("my choice rejected: {my_choice}"));
+            }
+            if !inner.ended && opp_needed && inner.sides[opp_sid.index()].request_state != RequestState::None {
+                if !inner.choose(opp_sid, opp_choice) {
+                    return Err(format!("opp choice rejected: {opp_choice}"));
+                }
+            }
+            for _ in 0..max_switches {
+                if inner.ended {
+                    break;
+                }
+                let my_rs = inner.sides[my_sid.index()].request_state;
+                let opp_rs = inner.sides[opp_sid.index()].request_state;
+                if my_rs == RequestState::Move && opp_rs == RequestState::Move {
+                    break;
+                }
+                if opp_rs == RequestState::Switch {
+                    // Pick healthiest unfainted bench slot on opp side (Showdown 1-based position).
+                    let opp_s = &inner.sides[opp_sid.index()];
+                    let active_len = opp_s.active.len();
+                    let best = opp_s
+                        .pokemon
+                        .iter()
+                        .filter(|p| p.position >= active_len && !p.fainted && p.hp > 0)
+                        .max_by(|a, b| {
+                            let fa = a.hp as f64 / a.maxhp.max(1) as f64;
+                            let fb = b.hp as f64 / b.maxhp.max(1) as f64;
+                            fa.partial_cmp(&fb).unwrap_or(std::cmp::Ordering::Equal)
+                        })
+                        .map(|p| format!("switch {}", p.position + 1))
+                        .unwrap_or_else(|| "default".to_string());
+                    if !inner.choose(opp_sid, &best) {
+                        if !inner.choose(opp_sid, "default") {
+                            break;
+                        }
+                    }
+                    continue;
+                }
+                if my_rs != RequestState::None {
+                    break;
+                }
+                break;
+            }
+            Ok(true)
+        }))
+        .map_err(|_| PyRuntimeError::new_err("engine panicked during step_resolve"))?;
+        ok.map_err(PyValueError::new_err)?;
+        Ok(())
     }
 
     /// Deep-clone this battle into an independent branch (with optional search_mode and reseed).
@@ -222,6 +365,7 @@ fn smoke(format: &str, p1_team: &str, p2_team: &str, seed_base: u32) -> PyResult
 #[pymodule]
 fn pokesim_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Battle>()?;
+    m.add_class::<FeatureCalc>()?;
     m.add_function(wrap_pyfunction!(smoke, m)?)?;
     m.add("SHOWDOWN_VERSION", "@pkmn/sim 0.11.2")?;
     Ok(())

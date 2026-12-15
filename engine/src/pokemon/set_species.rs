@@ -82,8 +82,28 @@ impl Pokemon {
         }
 
         // JS: if (!isTransform) this.baseStoredStats = stats;
-        if !is_transform {
-            pokemon.base_stored_stats = StatsTable {
+        let fixed_restore = if !is_transform && species_id == &pokemon.base_species {
+            pokemon.fixed_stats.clone()
+        } else {
+            None
+        };
+        if let Some(fixed) = fixed_restore {
+            pokemon.base_stored_stats = fixed.clone();
+            pokemon.stored_stats = fixed;
+        } else {
+            if !is_transform {
+                pokemon.base_stored_stats = StatsTable {
+                    hp: 0, // HP not stored in storedStats
+                    atk: stats.atk,
+                    def: stats.def,
+                    spa: stats.spa,
+                    spd: stats.spd,
+                    spe: stats.spe,
+                };
+            }
+
+            // JS: for (statName in this.storedStats) { this.storedStats[statName] = stats[statName]; ... }
+            pokemon.stored_stats = StatsTable {
                 hp: 0, // HP not stored in storedStats
                 atk: stats.atk,
                 def: stats.def,
@@ -92,16 +112,6 @@ impl Pokemon {
                 spe: stats.spe,
             };
         }
-
-        // JS: for (statName in this.storedStats) { this.storedStats[statName] = stats[statName]; ... }
-        pokemon.stored_stats = StatsTable {
-            hp: 0, // HP not stored in storedStats
-            atk: stats.atk,
-            def: stats.def,
-            spa: stats.spa,
-            spd: stats.spd,
-            spe: stats.spe,
-        };
 
         // JS: if (this.battle.gen <= 1) {
         // JS:     // Gen 1: Re-Apply burn and para drops.

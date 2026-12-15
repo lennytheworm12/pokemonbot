@@ -84,6 +84,9 @@ pub struct Pokemon {
     /// JavaScript: storedStats: StatsExceptHPTable
     // TODO: Change to StatsExceptHPTable when that type exists
     pub stored_stats: StatsTable,
+    /// Exact stored stats restored across switch-out `set_species` (for snapshot-loaded mons).
+    #[serde(default)]
+    pub fixed_stats: Option<StatsTable>,
     /// Stat boosts/drops (-6 to +6)
     /// JavaScript: boosts: BoostsTable
     pub boosts: BoostsTable,

@@ -328,6 +328,7 @@ impl Pokemon {
 
             base_stored_stats: StatsTable::default(),
             stored_stats: StatsTable::default(),
+            fixed_stats: None,
             boosts: BoostsTable::new(),
             // JS Pokemon constructor doesn't set maxhp/hp directly
             // They're calculated later in clearVolatile() -> setSpecies() -> spreadModify()
