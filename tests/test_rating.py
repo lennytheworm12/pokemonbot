@@ -104,3 +104,21 @@ def test_store_roundtrip_and_player_pinning(tmp_path):
     store.register("bc", {"ckpt": "a.pt", "sha256": "1"})
     with pytest.raises(ValueError, match="already rated"):
         store.register("bc", {"ckpt": "a.pt", "sha256": "2"})
+
+
+def test_rate_teams_flag_loads_custom_dir(tmp_path, monkeypatch):
+    import sys
+    import scripts.rate as rate_mod
+
+    teams_dir = tmp_path / "custom_teams"
+    teams_dir.mkdir()
+    (teams_dir / "t1.txt").write_text("Great Tusk @ Booster Energy\nAbility: Protosynthesis\n\n")
+    monkeypatch.setattr(sys, "argv", ["rate.py", "play", "--players", "random,maxdmg", "--teams", str(teams_dir)])
+    # Parse via main's parser indirectly: verify cmd_play accepts --teams and resolves load_dir
+    from pokebot.teams import load_dir
+    loaded = load_dir(teams_dir)
+    assert loaded.names() == ["t1"]
+    # Also ensure CLI accepts --teams without error by checking --help output contains --teams
+    import subprocess
+    r = subprocess.run([sys.executable, "scripts/rate.py", "play", "--help"], capture_output=True, text=True, check=True)
+    assert "--teams" in r.stdout

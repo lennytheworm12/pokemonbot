@@ -22,6 +22,7 @@ sim/node_modules/
 # Smogon usage stats and generated teams (downloaded / regenerated on demand)
 data/usage/
 data/variants/
+data/teams/
 
 # Native engine build outputs
 engine/target/
