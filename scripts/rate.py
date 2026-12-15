@@ -53,9 +53,15 @@ def parse_players(text: str, store: RatingStore, fp_search_ms: int = 100) -> dic
             out[tok] = {"agent": "metamon", "model": tok.partition(":")[2] or "Kakuna", "temperature": 1.0}
         elif "=" in tok:
             name, path = tok.split("=", 1)
-            if not Path(path).exists():
-                raise SystemExit(f"{name}: no checkpoint at {path}")
-            out[name] = {"ckpt": path, "sha256": file_sha256(path)}
+            if path.startswith("search:"):
+                ckpt_path = path[len("search:"):]
+                if not Path(ckpt_path).exists():
+                    raise SystemExit(f"{name}: no checkpoint at {ckpt_path}")
+                out[name] = {"agent": "search", "ckpt": ckpt_path, "sha256": file_sha256(ckpt_path)}
+            else:
+                if not Path(path).exists():
+                    raise SystemExit(f"{name}: no checkpoint at {path}")
+                out[name] = {"ckpt": path, "sha256": file_sha256(path)}
         elif tok in known:
             spec = dict(known[tok])
             if "ckpt" in spec:
@@ -92,6 +98,20 @@ def make_agent(spec: dict, args, teams: list[str]):
         return MetamonAgent(args.metamon_python, model=spec["model"], temperature=spec["temperature"],
                             n_clients=args.metamon_clients, device=args.metamon_device, fmt=args.format,
                             wsl=args.metamon_wsl, connect_host=args.metamon_connect_host)
+    if spec.get("agent") == "search":
+        from pokebot.agents.search import SearchAgent
+        from pokebot.search import SearchConfig
+
+        cfg = SearchConfig(
+            max_worlds=args.search_worlds,
+            prior_weight=args.search_prior_weight,
+            lam_me=args.search_lam_me,
+            lam_opp=args.search_lam_opp,
+            mix_actions=args.search_mix,
+            format_id=args.format,
+        )
+        return SearchAgent.from_checkpoint(spec["ckpt"], opp_ckpt=args.search_opp_ckpt,
+                                         device=args.device, config=cfg)
     if "agent" in spec:
         return AGENTS[spec["agent"]]()
     from pokebot.agents.learned import PolicyAgent
@@ -162,6 +182,12 @@ def cmd_play(args) -> int:
                     lo, hi = wilson(score, n)
                     print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
                           f"{st.battles_per_s:.2f} battles/s, {st.wall_s / 60:.1f} min", flush=True)
+                    for pname in (a, b):
+                        ag = agents.get(pname)
+                        if hasattr(ag, "stats") and ag.stats.decisions:
+                            print(f"  search stats ({pname}): {ag.stats.ms_per_decision:.1f} ms/decision "
+                                  f"({ag.stats.searched_decisions}/{ag.stats.decisions} searched, "
+                                  f"{ag.stats.total_leaves} leaves)", flush=True)
         finally:
             if fp_pool:
                 fp_pool.close()
@@ -276,6 +302,12 @@ def main() -> int:
     p.add_argument("--metamon-wsl", action="store_true",
                    help="run Metamon inside WSL (it is Linux-only); --metamon-python is then a WSL path")
     p.add_argument("--metamon-connect-host", help="with --metamon-wsl --metamon-bridge: address WSL uses to reach Windows")
+    p.add_argument("--search-opp-ckpt", default=None, help="opponent-prior checkpoint for search: players (e.g. runs/bc2/best.pt)")
+    p.add_argument("--search-worlds", type=int, default=4, help="max belief determinizations for search: players")
+    p.add_argument("--search-prior-weight", type=float, default=0.25, help="opponent prior anchoring in [0, 1] when lam=0")
+    p.add_argument("--search-lam-me", type=float, default=0.05, help="piKL KL regularization weight for our policy (0=RM+)")
+    p.add_argument("--search-lam-opp", type=float, default=0.08, help="piKL KL regularization weight for opponent (0=RM+)")
+    p.add_argument("--search-mix", action="store_true", help="sample from equilibrium distribution instead of argmax")
     p.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("table", help="refit and print the ladder")
