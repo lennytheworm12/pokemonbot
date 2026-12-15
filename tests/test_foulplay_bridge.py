@@ -40,6 +40,21 @@ def test_team_species_matches_request_species():
         assert len(team_species(team.text)) == 6, team.name
     text = "Tusky (Great Tusk) @ Booster Energy\nAbility: Protosynthesis\n\nGholdengo @ Choice Scarf\n"
     assert team_species(text) == request_species(REQ) == {"greattusk", "gholdengo"}
+    crlf = text.replace("\n", "\r\n")
+    assert team_species(crlf) == {"greattusk", "gholdengo"}
+
+
+def test_team_for_matches_showdown_forme_expansion():
+    a = agent()
+    t1 = "Keldeo @ Choice Specs\nAbility: Justified\n- Secret Sword\n\nGreat Tusk @ Booster Energy\n"
+    t2 = "Gholdengo @ Air Balloon\nAbility: Good as Gold\n\nKingambit @ Leftovers\n"
+    a.teams = {team_species(t): t for t in (t1, t2)}
+    req = {"active": REQ["active"], "side": {"name": "p1", "id": "p1", "pokemon": [
+        {"ident": "p1: Keldeo", "details": "Keldeo-Resolute", "condition": "100/100", "active": True},
+        {"ident": "p1: Great Tusk", "details": "Great Tusk", "condition": "100/100", "active": False},
+    ]}}
+    out = a.team_for(decision(req))
+    assert "Keldeo-Resolute @ Choice Specs" in out
 
 
 @pytest.mark.parametrize("cmd,choice", [

@@ -177,10 +177,12 @@ impl Battle {
         // JS: format.onBegin?.call(this); for (rule of ruleTable.keys()) subFormat.onBegin?.call(this);
         // The lines those handlers print (and the modes they set, applied in Battle::new) are
         // exported per format from Showdown; see data/format_rules.rs.
-        if let Some(fr) = crate::data::format_rules::get(self.format_id.as_str()) {
-            if let Some(lines) = &fr.begin {
-                for l in lines {
-                    self.log.push(l.clone());
+        if !self.search_mode {
+            if let Some(fr) = crate::data::format_rules::get(self.format_id.as_str()) {
+                if let Some(lines) = &fr.begin {
+                    for l in lines {
+                        self.log.push(l.clone());
+                    }
                 }
             }
         }

@@ -167,7 +167,7 @@ impl Battle {
         for (sid, details) in lines {
             self.add("poke", &[sid.into(), details.into(), "".into()]);
         }
-        if self.rule_table.as_ref().map_or(false, |rt| rt.has("teratypepreview")) {
+        if !self.search_mode && self.rule_table.as_ref().map_or(false, |rt| rt.has("teratypepreview")) {
             let mut bufs = Vec::new();
             for side in &self.sides {
                 let mut buf = String::new();

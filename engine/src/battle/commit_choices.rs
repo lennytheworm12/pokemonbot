@@ -51,10 +51,12 @@ impl Battle {
         // JS:     const choice = side.getChoice();
         // JS:     if (choice) this.inputLog.push(`>${side.id} ${choice}`);
         // JS: }
-        for side in &self.sides {
-            let choice_str = side.get_choice();
-            if !choice_str.is_empty() {
-                self.input_log.push(format!(">{} {}", side.id_str(), choice_str));
+        if !self.search_mode {
+            for side in &self.sides {
+                let choice_str = side.get_choice();
+                if !choice_str.is_empty() {
+                    self.input_log.push(format!(">{} {}", side.id_str(), choice_str));
+                }
             }
         }
 

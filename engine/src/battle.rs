@@ -120,6 +120,7 @@ mod restart;
 mod reset_rng;
 mod join;
 mod destroy;
+mod deep_clone;
 mod single_event;
 mod single_event_side;
 mod get_effect_type;

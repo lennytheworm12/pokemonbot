@@ -118,46 +118,51 @@ def cmd_play(args) -> int:
     print(f"{len(todo)} pairings to play, {sum(t[3] for t in todo)} games", flush=True)
 
     if todo:
-        teams = load_dir(TEAMS_DIR / args.format)
+        teams = load_dir(args.teams or (TEAMS_DIR / args.format))
         agents: dict[str, object] = {}
         fp_pool = None  # Foul Play battles run on their own single worker (see agents/foulplay.py)
-        with WorkerPool(args.workers) as pool:
-            packed = {t.name: r["packed"] for t, r in zip(teams.teams, pool.validate(args.format, [t.text for t in teams.teams]))}
-            bad = [n for n, p in packed.items() if p is None]
-            if bad:
-                print(f"teams not legal in {args.format}: {bad}", file=sys.stderr)
-                return 1
-            next_id = 0
-            for a, b, have, need in todo:
-                for name in (a, b):
-                    if name not in agents:
-                        agents[name] = make_agent(players[name], args, [t.text for t in teams.teams])
-                run_pool, per_worker = pool, args.per_worker
-                bridged = {players[a].get("agent"), players[b].get("agent")} & (
-                    {"foulplay", "metamon"} if args.metamon_bridge else {"foulplay"})
-                if bridged:  # external bots (agents/showdown_bridge.py): one live battle per client process
-                    fp_pool = fp_pool or WorkerPool(1)
-                    run_pool = fp_pool
-                    per_worker = min(args.foulplay_clients if k == "foulplay" else args.metamon_clients for k in bridged)
-                # Played and saved in chunks, so an interrupted run loses at most one chunk; rerunning the
-                # same command picks up where it stopped. Each chunk is seeded by the pairing and how many
-                # games it already has, so topping up always plays new games.
-                st = RunStats()
-                score, ties, n = 0.0, 0, 0
-                while n < need:
-                    k = max(2, min(args.chunk, need - n))  # paired: 2 games at a time at least
-                    rng = random.Random(f"{args.seed}|{a}|{b}|{have + n}")
-                    specs = paired_specs(packed, a, b, k // 2, rng, args.format, next_id)
-                    next_id += len(specs)
-                    results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, run_pool, per_worker, stats=st)
-                    c_score, c_ties = a_score(results)
-                    store.add([Result(a, b, len(results), c_score, c_ties, {"format": args.format, "source": "rate.py"})])
-                    score, ties, n = score + c_score, ties + c_ties, n + len(results)
-                    if n < need:
-                        print(f"  {a} vs {b}: {n}/{need} games saved", flush=True)
-                lo, hi = wilson(score, n)
-                print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
-                      f"{st.battles_per_s:.2f} battles/s, {st.wall_s / 60:.1f} min", flush=True)
+        try:
+            with WorkerPool(args.workers) as pool:
+                packed = {t.name: r["packed"] for t, r in zip(teams.teams, pool.validate(args.format, [t.text for t in teams.teams]))}
+                bad = [n for n, p in packed.items() if p is None]
+                if bad:
+                    print(f"teams not legal in {args.format}: {bad}", file=sys.stderr)
+                    return 1
+                next_id = 0
+                for a, b, have, need in todo:
+                    for name in (a, b):
+                        if name not in agents:
+                            agents[name] = make_agent(players[name], args, [t.text for t in teams.teams])
+                    run_pool, per_worker = pool, args.per_worker
+                    bridged = {players[a].get("agent"), players[b].get("agent")} & (
+                        {"foulplay", "metamon"} if args.metamon_bridge else {"foulplay"})
+                    if bridged:  # external bots (agents/showdown_bridge.py): one live battle per client process
+                        fp_pool = fp_pool or WorkerPool(1)
+                        run_pool = fp_pool
+                        per_worker = min(args.foulplay_clients if k == "foulplay" else args.metamon_clients for k in bridged)
+                    # Played and saved in chunks, so an interrupted run loses at most one chunk; rerunning the
+                    # same command picks up where it stopped. Each chunk is seeded by the pairing and how many
+                    # games it already has, so topping up always plays new games.
+                    st = RunStats()
+                    score, ties, n = 0.0, 0, 0
+                    meta = {"format": args.format, "source": "rate.py"}
+                    if args.teams is not None:
+                        meta["teams"] = str(args.teams)
+                    while n < need:
+                        k = max(2, min(args.chunk, need - n))  # paired: 2 games at a time at least
+                        rng = random.Random(f"{args.seed}|{a}|{b}|{have + n}")
+                        specs = paired_specs(packed, a, b, k // 2, rng, args.format, next_id)
+                        next_id += len(specs)
+                        results = play_battles(specs, {f"A:{a}": agents[a], f"B:{b}": agents[b]}, run_pool, per_worker, stats=st)
+                        c_score, c_ties = a_score(results)
+                        store.add([Result(a, b, len(results), c_score, c_ties, meta)])
+                        score, ties, n = score + c_score, ties + c_ties, n + len(results)
+                        if n < need:
+                            print(f"  {a} vs {b}: {n}/{need} games saved", flush=True)
+                    lo, hi = wilson(score, n)
+                    print(f"{a:>16} vs {b:<16} {score / n:6.1%}  [{max(lo, 0):.0%}-{hi:.0%}]  n={n}  "
+                          f"{st.battles_per_s:.2f} battles/s, {st.wall_s / 60:.1f} min", flush=True)
+        finally:
             if fp_pool:
                 fp_pool.close()
             for agent in agents.values():
@@ -249,6 +254,8 @@ def main() -> int:
     p.add_argument("--per-worker", type=int, default=16)
     p.add_argument("--device", default="cpu", help="for checkpoints: cpu or cuda")
     p.add_argument("--format", default="gen9ou")
+    p.add_argument("--teams", type=Path, default=None,
+                   help="directory of .txt Showdown teams; defaults to teams/<format>")
     p.add_argument("--seed", type=int, default=11)
     p.add_argument("--chunk", type=int, default=20, help="games per saved batch (an interruption loses at most this many)")
     p.add_argument("--foulplay-dir", help="Foul Play checkout, for the player 'foulplay'")

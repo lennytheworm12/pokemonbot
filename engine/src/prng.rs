@@ -392,11 +392,12 @@ impl PRNG {
             PRNGImpl::Sodium(rng) => rng.next(),
         };
 
-        // Parse TRACE_PRNG environment variable for configurable tracing
+        // Parse TRACE_PRNG environment variable once (cached to avoid global env lock per draw)
         // Examples: TRACE_PRNG=1-5 (trace calls 1 through 5)
         //           TRACE_PRNG=10 (trace call 10)
         //           TRACE_PRNG=1,5,10 (trace calls 1, 5, and 10)
-        if let Ok(trace_spec) = std::env::var("TRACE_PRNG") {
+        static TRACE_PRNG: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+        if let Some(trace_spec) = TRACE_PRNG.get_or_init(|| std::env::var("TRACE_PRNG").ok()).as_deref() {
             let should_trace = trace_spec.split(',').any(|part| {
                 if part.contains('-') {
                     // Range like "1-5"

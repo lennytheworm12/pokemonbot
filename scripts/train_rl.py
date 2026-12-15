@@ -36,7 +36,15 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=None, help="sim processes (default 6; can be changed when resuming)")
     ap.add_argument("--per-worker", type=int, default=None, help="battles per sim process (default 24; can be changed when resuming)")
     ap.add_argument("--device", default="cpu")
+    ap.add_argument("--teams", default="", help="directory of .txt training teams (default: teams/<format>)")
+    ap.add_argument("--eval-teams", default="", help="held-out directory of .txt teams for gate evals (default: same as --teams)")
+    ap.add_argument("--ours-teams", default="", help="single .txt team file or directory for specialist play when --ours-share > 0")
+    ap.add_argument("--ours-share", type=float, default=0.75, help="share of games learner plays --ours-teams; 0.0 for pure generalist")
     ap.add_argument("--variants", action="store_true", help="opponents play usage-based variants (needs data/usage)")
+    ap.add_argument("--variant-swap-rate", type=float, default=0.25)
+    ap.add_argument("--variant-max-swaps", type=int, default=2)
+    ap.add_argument("--variant-tweak-rate", type=float, default=0.30)
+    ap.add_argument("--variant-keep-base", type=float, default=0.15)
     ap.add_argument("--lr", type=float, default=3e-5)
     ap.add_argument("--actors", type=int, default=None,
                     help="rollout processes, each with --workers sim workers (default 1; same games; can be "
@@ -93,7 +101,10 @@ def main() -> int:
 
     anchors = dict(a.split("=", 1) for a in args.anchor)
     cfg = RLConfig(iters=args.iters or 1000, games_per_iter=args.games, workers=args.workers or 6, per_worker=args.per_worker or 24,
-                   device=args.device, variants=args.variants, beta_start=args.beta_start, beta_end=args.beta_end,
+                   device=args.device, teams_dir=args.teams, eval_teams_dir=args.eval_teams, ours_dir=args.ours_teams,
+                   ours_share=args.ours_share, variants=args.variants, variant_swap_rate=args.variant_swap_rate,
+                   variant_max_swaps=args.variant_max_swaps, variant_tweak_rate=args.variant_tweak_rate,
+                   variant_keep_base=args.variant_keep_base, beta_start=args.beta_start, beta_end=args.beta_end,
                    beta_iters=args.beta_iters, shaping_start=args.shaping, snapshot_every=args.snapshot_every,
                    eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
@@ -135,6 +146,18 @@ def main() -> int:
         tr.cfg.snapshot_cache = args.snapshot_cache
     if args.recycle_every is not None:
         tr.cfg.recycle_every = args.recycle_every
+    reload_teams = False
+    if args.teams and args.teams != tr.cfg.teams_dir:
+        tr.cfg.teams_dir = args.teams
+        reload_teams = True
+    if args.eval_teams and args.eval_teams != tr.cfg.eval_teams_dir:
+        tr.cfg.eval_teams_dir = args.eval_teams
+        reload_teams = True
+    if args.ours_teams and args.ours_teams != tr.cfg.ours_dir:
+        tr.cfg.ours_dir = args.ours_teams
+        reload_teams = True
+    if reload_teams:
+        tr.load_teams()
     tr.run(hours=args.hours)
     log(f"done at iteration {tr.iter}")
     return 0

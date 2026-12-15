@@ -19,6 +19,9 @@ impl Battle {
     // 	}
     //
     pub fn hint(&mut self, hint_text: &str, once: bool, side_id: Option<SideID>) {
+        if self.search_mode {
+            return;
+        }
         // JS: if (this.hints.has(side ? `${side.id}|${hint}` : hint)) return;
         let hint_key = if let Some(sid) = side_id {
             format!("{}|{}", sid.to_str(), hint_text)

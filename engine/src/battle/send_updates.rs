@@ -48,6 +48,14 @@ impl Battle {
     // 	}
     //
     pub fn send_updates(&mut self) {
+        if self.search_mode {
+            self.sent_requests = true;
+            if !self.sent_end && self.ended {
+                self.sent_end = true;
+            }
+            self.sent_log_pos = self.log.len();
+            return;
+        }
         // JS: if (this.sentLogPos >= this.log.length) return;
         if self.sent_log_pos >= self.log.len() {
             return;

@@ -13,6 +13,9 @@ impl Battle {
     // 	}
     //
     pub fn add_move(&mut self, parts: &[&str]) {
+        if self.search_mode {
+            return;
+        }
         self.last_move_line = self.log.len() as i32;
         let entry = format!("|{}", parts.join("|"));
         self.log.push(entry);

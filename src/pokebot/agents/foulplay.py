@@ -26,13 +26,14 @@ import sys
 from pathlib import Path
 
 from ..decision import Decision
+from ..team_format import export_team, parse_team
 from .showdown_bridge import OUR_NAME, ShowdownBridgeAgent, _Battle, to_id, wsl_path  # noqa: F401 (re-exported)
 
 
 def team_species(text: str) -> frozenset[str]:
     """Species in a Showdown export (nickname-aware), as ids."""
     out = set()
-    for block in text.strip().split("\n\n"):
+    for block in text.replace("\r\n", "\n").strip().split("\n\n"):
         first = block.strip().splitlines()[0] if block.strip() else ""
         if not first:
             continue
@@ -66,7 +67,12 @@ class FoulPlayAgent(ShowdownBridgeAgent):
         self.python = python or ("python3" if wsl else sys.executable)
         self.search_time_ms = search_time_ms
         self.extra_args = extra_args or []
-        self.teams = {team_species(t): t for t in teams}
+        self.teams: dict[frozenset[str], str] = {}
+        for t in teams:
+            key = team_species(t)
+            if key in self.teams:
+                raise ValueError(f"duplicate team species signature for Foul Play pool: {sorted(key)}")
+            self.teams[key] = t
 
     def client_cwd(self) -> str | Path:
         return self.foulplay_dir
@@ -80,7 +86,32 @@ class FoulPlayAgent(ShowdownBridgeAgent):
                 "--log-level", "INFO", *self.extra_args]
 
     def team_for(self, d: Decision) -> str:
-        team = self.teams.get(request_species(d.request))
-        if team is None:
-            raise ValueError(f"Foul Play was given a team that isn't in its pool: {sorted(request_species(d.request))}")
-        return team
+        req = request_species(d.request)
+        team = self.teams.get(req)
+        if team is not None:
+            return team
+        # Showdown can expand base species to a forme in `details` at battle start
+        # (e.g. Keldeo + Secret Sword -> Keldeo-Resolute, Maushold -> Maushold-Four).
+        matches = []
+        for cand, cand_team in self.teams.items():
+            if len(cand) != len(req):
+                continue
+            r_only = sorted(req - cand)
+            c_only = sorted(cand - req)
+            if len(r_only) == len(c_only) and all(
+                r.startswith(c) or c.startswith(r) for r, c in zip(r_only, c_only)
+            ):
+                matches.append((cand_team, dict(zip(c_only, r_only))))
+        if len(matches) == 1:
+            matched_team, id_map = matches[0]
+            req_names = {
+                to_id(p["details"].split(",")[0]): p["details"].split(",")[0].strip()
+                for p in d.request["side"]["pokemon"]
+            }
+            rewrite = {c: req_names[r] for c, r in id_map.items()}
+            sets = [
+                s.with_(species=rewrite[to_id(s.species)]) if to_id(s.species) in rewrite else s
+                for s in parse_team(matched_team)
+            ]
+            return export_team(sets)
+        raise ValueError(f"Foul Play was given a team that isn't in its pool: {sorted(req)}")
