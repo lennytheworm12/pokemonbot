@@ -131,6 +131,25 @@ fn default_turn() -> i32 {
 
 /// Tracks what the searching player legally knew about the opponent's slots at the snapshot root,
 /// so simulated leaf observations never leak unrevealed sampled sets.
+#[derive(Debug, Clone)]
+pub struct OppMonView {
+    pub species: String,
+    pub level: u8,
+    pub hp: f64,
+    pub status: Option<String>,
+    pub fainted: bool,
+    pub active: bool,
+    pub types: Vec<String>,
+    pub tera: Option<String>,
+    pub item: Option<String>,
+    pub item_gone: bool,
+    pub ability: Option<String>,
+    pub moves: Vec<String>,
+    pub boosts: BoostsTable,
+    pub volatiles: Vec<String>,
+    pub revealed: bool,
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct OppRevealMask {
     pub revealed: Vec<bool>,
@@ -824,7 +843,7 @@ impl Battle {
         })
     }
 
-    fn view_opp_pokemon(&self, p: &Pokemon, idx: usize, mask: Option<&OppRevealMask>) -> Value {
+    pub fn view_opp_mon(&self, p: &Pokemon, idx: usize, mask: Option<&OppRevealMask>) -> OppMonView {
         let species_name = self
             .dex
             .species()
@@ -850,22 +869,23 @@ impl Battle {
             || used_any_move;
 
         if !revealed {
-            return json!({
-                "species": species_name,
-                "level": p.level,
-                "hp": 0.0,
-                "status": Value::Null,
-                "fainted": false,
-                "active": false,
-                "types": dex_types,
-                "tera": Value::Null,
-                "item": Value::Null,
-                "item_gone": false,
-                "ability": Value::Null,
-                "moves": [],
-                "boosts": {},
-                "volatiles": [],
-            });
+            return OppMonView {
+                species: species_name,
+                level: p.level,
+                hp: 0.0,
+                status: None,
+                fainted: false,
+                active: false,
+                types: dex_types,
+                tera: None,
+                item: None,
+                item_gone: false,
+                ability: None,
+                moves: Vec::new(),
+                boosts: BoostsTable::default(),
+                volatiles: Vec::new(),
+                revealed: false,
+            };
         }
 
         let init_rev_item = m.and_then(|mk| mk.revealed_item.get(idx).copied()).unwrap_or(true);
@@ -873,30 +893,30 @@ impl Battle {
         let item_changed = !init_item.is_empty() && p.item.as_str() != init_item;
         let item_revealed = init_rev_item || p.item_knocked_off || p.used_item_this_turn || p.ate_berry || item_changed;
         let (item_val, item_gone) = if !item_revealed {
-            (Value::Null, false)
+            (None, false)
         } else if p.item.is_empty() {
-            (Value::Null, !p.last_item.is_empty() || p.item_knocked_off)
+            (None, !p.last_item.is_empty() || p.item_knocked_off)
         } else {
-            (json!(p.item.as_str()), false)
+            (Some(p.item.as_str().to_string()), false)
         };
 
         let init_rev_ability = m.and_then(|mk| mk.revealed_ability.get(idx).copied()).unwrap_or(true);
         let init_ab = m.and_then(|mk| mk.initial_ability.get(idx)).map(|s| s.as_str()).unwrap_or("");
         let ability_revealed = init_rev_ability || (!init_ab.is_empty() && p.ability.as_str() != init_ab);
         let ability_val = if ability_revealed && !p.ability.is_empty() {
-            json!(p.ability.as_str())
+            Some(p.ability.as_str().to_string())
         } else {
-            Value::Null
+            None
         };
 
         let init_rev_tera = m.and_then(|mk| mk.revealed_tera.get(idx).copied()).unwrap_or(false);
         let saved_tera = m.and_then(|mk| mk.revealed_tera_type.get(idx)).and_then(|o| o.as_deref());
         let tera_val = if let Some(ref t) = p.terastallized {
-            json!(t)
+            Some(t.clone())
         } else if init_rev_tera {
-            saved_tera.map(|t| json!(t)).unwrap_or(Value::Null)
+            saved_tera.map(|t| t.to_string())
         } else {
-            Value::Null
+            None
         };
 
         let mut moves: Vec<String> = Vec::new();
@@ -929,21 +949,42 @@ impl Battle {
             p.hp as f64 / p.maxhp as f64
         };
 
+        OppMonView {
+            species: species_name,
+            level: p.level,
+            hp: hp_frac,
+            status: if p.status.is_empty() { None } else { Some(p.status.as_str().to_string()) },
+            fainted: p.fainted,
+            active: p.is_active,
+            types: p.types.clone(),
+            tera: tera_val,
+            item: item_val,
+            item_gone,
+            ability: ability_val,
+            moves,
+            boosts: p.boosts.clone(),
+            volatiles: volatiles_list(p),
+            revealed: true,
+        }
+    }
+
+    fn view_opp_pokemon(&self, p: &Pokemon, idx: usize, mask: Option<&OppRevealMask>) -> Value {
+        let v = self.view_opp_mon(p, idx, mask);
         json!({
-            "species": species_name,
-            "level": p.level,
-            "hp": hp_frac,
-            "status": if p.status.is_empty() { Value::Null } else { json!(p.status.as_str()) },
-            "fainted": p.fainted,
-            "active": p.is_active,
-            "types": p.types,
-            "tera": tera_val,
-            "item": item_val,
-            "item_gone": item_gone,
-            "ability": ability_val,
-            "moves": moves,
-            "boosts": boosts_json(&p.boosts),
-            "volatiles": volatiles_list(p),
+            "species": v.species,
+            "level": v.level,
+            "hp": v.hp,
+            "status": v.status,
+            "fainted": v.fainted,
+            "active": v.active,
+            "types": v.types,
+            "tera": v.tera,
+            "item": v.item,
+            "item_gone": v.item_gone,
+            "ability": v.ability,
+            "moves": v.moves,
+            "boosts": boosts_json(&v.boosts),
+            "volatiles": v.volatiles,
         })
     }
 }
@@ -966,7 +1007,7 @@ fn boosts_json(b: &BoostsTable) -> Value {
     Value::Object(m)
 }
 
-fn volatiles_list(p: &Pokemon) -> Vec<String> {
+pub fn volatiles_list(p: &Pokemon) -> Vec<String> {
     let mut out: Vec<String> = Vec::with_capacity(p.volatiles.len());
     for (k, v) in &p.volatiles {
         let s = k.as_str();

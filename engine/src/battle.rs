@@ -215,4 +215,7 @@ pub use priority_item::PriorityItem;
 pub use spread_move_hit_result::SpreadMoveHitResult;
 pub use battle_struct::Battle;
 pub use hp_fraction::hp_fraction;
-pub use snapshot::{BattleSnapshot, FieldSnapshot, OppRevealMask, PokemonSnapshot, SideSnapshot, StatsSnapshot};
+pub use snapshot::{
+    volatiles_list, BattleSnapshot, FieldSnapshot, OppMonView, OppRevealMask, PokemonSnapshot,
+    SideSnapshot, StatsSnapshot,
+};

@@ -104,10 +104,16 @@ def make_agent(spec: dict, args, teams: list[str]):
 
         cfg = SearchConfig(
             max_worlds=args.search_worlds,
+            max_our_actions=args.search_our_actions,
+            max_opp_actions=args.search_opp_actions,
             prior_weight=args.search_prior_weight,
             lam_me=args.search_lam_me,
             lam_opp=args.search_lam_opp,
             mix_actions=args.search_mix,
+            skip_prob_threshold=args.search_skip_prob,
+            depth=args.search_depth,
+            d2_max_nodes=args.search_d2_nodes,
+            d2_trigger_prob=args.search_d2_trigger,
             format_id=args.format,
         )
         return SearchAgent.from_checkpoint(spec["ckpt"], opp_ckpt=args.search_opp_ckpt,
@@ -304,6 +310,12 @@ def main() -> int:
     p.add_argument("--metamon-connect-host", help="with --metamon-wsl --metamon-bridge: address WSL uses to reach Windows")
     p.add_argument("--search-opp-ckpt", default=None, help="opponent-prior checkpoint for search: players (e.g. runs/bc2/best.pt)")
     p.add_argument("--search-worlds", type=int, default=4, help="max belief determinizations for search: players")
+    p.add_argument("--search-depth", type=int, default=1, help="search horizon in plies (1 or 2)")
+    p.add_argument("--search-our-actions", type=int, default=6, help="max root actions pruned for search")
+    p.add_argument("--search-opp-actions", type=int, default=6, help="max opponent actions pruned per world")
+    p.add_argument("--search-d2-nodes", type=int, default=8, help="max depth-1 nodes expanded to depth 2")
+    p.add_argument("--search-d2-trigger", type=float, default=0.85, help="deepen to depth 2 only when top 1-ply policy prob < trigger")
+    p.add_argument("--search-skip-prob", type=float, default=1.0, help="skip search when top prior probability >= threshold")
     p.add_argument("--search-prior-weight", type=float, default=0.25, help="opponent prior anchoring in [0, 1] when lam=0")
     p.add_argument("--search-lam-me", type=float, default=0.05, help="piKL KL regularization weight for our policy (0=RM+)")
     p.add_argument("--search-lam-opp", type=float, default=0.08, help="piKL KL regularization weight for opponent (0=RM+)")

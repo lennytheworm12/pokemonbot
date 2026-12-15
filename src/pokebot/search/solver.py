@@ -165,3 +165,88 @@ def solve_bayesian_game(
         action_values += w_probs[w] * (mats[w] @ opp_policies[w])
     value = float(policy @ action_values)
     return SolveResult(policy=policy, value=value, action_values=action_values, opp_policies=opp_policies)
+
+
+def _batch_pikl_br(
+    avg_util: np.ndarray, lam: float, log_prior: np.ndarray, mask: np.ndarray
+) -> np.ndarray:
+    x = np.where(mask, avg_util / lam + log_prior, -1e9)
+    x -= np.max(x, axis=1, keepdims=True)
+    ex = np.where(mask, np.exp(x), 0.0)
+    return ex / np.sum(ex, axis=1, keepdims=True)
+
+
+def solve_pikl_batch(
+    payoffs: list[np.ndarray],
+    our_priors: list[np.ndarray],
+    opp_priors: list[np.ndarray],
+    lam_me: float,
+    lam_opp: float,
+    iters: int = 80,
+) -> np.ndarray:
+    """Solve `K` independent single-world zero-sum piKL games in one vectorized NumPy loop,
+    returning expected equilibrium values `[K]`."""
+    k_n = len(payoffs)
+    if k_n == 0:
+        return np.empty(0, dtype=np.float64)
+    assert 1 <= iters <= 1000, f"iters out of bounds: {iters}"
+    if lam_me <= 0.0 or lam_opp <= 0.0:
+        return np.array(
+            [
+                solve_bayesian_game(
+                    world_weights=np.array([1.0], dtype=np.float64),
+                    payoffs=[m],
+                    opp_priors=[q],
+                    iters=iters,
+                    our_prior=p,
+                    lam_me=lam_me,
+                    lam_opp=lam_opp,
+                ).value
+                for m, p, q in zip(payoffs, our_priors, opp_priors)
+            ],
+            dtype=np.float64,
+        )
+
+    max_a = max(m.shape[0] for m in payoffs)
+    max_b = max(m.shape[1] for m in payoffs)
+    mats = np.zeros((k_n, max_a, max_b), dtype=np.float64)
+    me_mask = np.zeros((k_n, max_a), dtype=bool)
+    opp_mask = np.zeros((k_n, max_b), dtype=bool)
+    pi_me = np.zeros((k_n, max_a), dtype=np.float64)
+    pi_opp = np.zeros((k_n, max_b), dtype=np.float64)
+
+    for idx, (m, p, q) in enumerate(zip(payoffs, our_priors, opp_priors)):
+        ma = np.asarray(m, dtype=np.float64)
+        a_k, b_k = ma.shape
+        mats[idx, :a_k, :b_k] = ma
+        me_mask[idx, :a_k] = True
+        opp_mask[idx, :b_k] = True
+        pi_me[idx, :a_k] = _normalize_or_uniform(np.asarray(p, dtype=np.float64))
+        pi_opp[idx, :b_k] = _normalize_or_uniform(np.asarray(q, dtype=np.float64))
+
+    log_me = np.where(me_mask, np.log(np.maximum(pi_me, 1e-12)), -1e9)
+    log_opp = np.where(opp_mask, np.log(np.maximum(pi_opp, 1e-12)), -1e9)
+    sigma = pi_me.copy()
+    tau = pi_opp.copy()
+    u_acc = np.zeros((k_n, max_a), dtype=np.float64)
+    l_acc = np.zeros((k_n, max_b), dtype=np.float64)
+    sigma_sum = np.zeros((k_n, max_a), dtype=np.float64)
+    tau_sum = np.zeros((k_n, max_b), dtype=np.float64)
+    total_weight = 0.0
+
+    for t in range(1, iters + 1):
+        u_our = np.einsum("kab,kb->ka", mats, tau)
+        loss_opp = np.einsum("ka,kab->kb", sigma, mats)
+        l_acc += loss_opp
+        tau = _batch_pikl_br(-(l_acc / t), lam_opp, log_opp, opp_mask)
+        u_acc += u_our
+        sigma = _batch_pikl_br(u_acc / t, lam_me, log_me, me_mask)
+
+        wt = float(t)
+        sigma_sum += wt * sigma
+        tau_sum += wt * tau
+        total_weight += wt
+
+    policy = sigma_sum / total_weight
+    opp_policy = tau_sum / total_weight
+    return np.einsum("ka,kab,kb->k", policy, mats, opp_policy)

@@ -131,6 +131,28 @@ fn allies_fainted_of(p: &Pokemon) -> f64 {
     0.0
 }
 
+#[derive(Debug, Clone)]
+pub struct MoveCalcFeat {
+    pub id: String,
+    pub dmg: [f64; 2],
+    pub tera_dmg: Option<[f64; 2]>,
+}
+
+#[derive(Debug, Clone)]
+pub struct PartyCalcFeat {
+    pub best_dmg: f64,
+    pub opp_best_known_dmg: Option<f64>,
+    pub opp_stab_eff: f64,
+    pub speed: f64,
+}
+
+#[derive(Debug, Clone)]
+pub struct ComputedFeatures {
+    pub moves: Option<Vec<MoveCalcFeat>>,
+    pub party: Vec<Option<PartyCalcFeat>>,
+    pub opp_speed_est: f64,
+}
+
 pub struct FeatureCalc {
     pub data: &'static Data,
     moves: HashMap<String, CalcMove>,
@@ -418,14 +440,14 @@ impl FeatureCalc {
         mult
     }
 
-    /// Compute `{moves, party, opp_speed_est}` matching `sim/src/features.mjs`.
-    pub fn build_features(
+    /// Compute typed `{moves, party, opp_speed_est}` matching `sim/src/features.mjs`.
+    pub fn build_features_typed(
         &mut self,
         battle: &RsBattle,
         side: SideID,
         mask: Option<&OppRevealMask>,
         revealed_only: bool,
-    ) -> Option<Value> {
+    ) -> Option<ComputedFeatures> {
         if battle.ended || battle.request_state == BattleRequestState::TeamPreview {
             return None;
         }
@@ -459,7 +481,7 @@ impl FeatureCalc {
             .and_then(|v| v.as_str())
             .filter(|s| !s.is_empty());
 
-        let mut moves_val = Value::Null;
+        let mut moves_out: Option<Vec<MoveCalcFeat>> = None;
         if let (Some(act_idx), Some(act_json)) = (my_act_idx, req_active) {
             let p = &me.pokemon[act_idx];
             if !p.fainted {
@@ -469,19 +491,20 @@ impl FeatureCalc {
                 let mut m_out = Vec::new();
                 if let Some(req_moves) = act_json.get("moves").and_then(|m| m.as_array()) {
                     for rm in req_moves {
-                        let mid = rm.get("id").and_then(|v| v.as_str()).unwrap_or("");
-                        let dmg = self.percent(battle, &base_spec, &opp_spec, mid, &our_field);
+                        let mid = rm.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                        let dmg = self.percent(battle, &base_spec, &opp_spec, &mid, &our_field);
                         let tera_dmg = tera_spec.as_ref().map(|ts| {
-                            self.percent(battle, ts, &opp_spec, mid, &our_field)
+                            let td = self.percent(battle, ts, &opp_spec, &mid, &our_field);
+                            [td.0, td.1]
                         });
-                        m_out.push(json!({
-                            "id": mid,
-                            "dmg": [dmg.0, dmg.1],
-                            "tera_dmg": tera_dmg.map(|td| json!([td.0, td.1])).unwrap_or(Value::Null),
-                        }));
+                        m_out.push(MoveCalcFeat {
+                            id: mid,
+                            dmg: [dmg.0, dmg.1],
+                            tera_dmg,
+                        });
                     }
                 }
-                moves_val = Value::Array(m_out);
+                moves_out = Some(m_out);
             }
         }
 
@@ -534,11 +557,11 @@ impl FeatureCalc {
         // Party features in `me` request order (sorted by p.position).
         let mut by_pos: Vec<usize> = (0..me.pokemon.len()).collect();
         by_pos.sort_by_key(|&i| me.pokemon[i].position);
-        let mut party_out = Vec::with_capacity(by_pos.len());
+        let mut party_out: Vec<Option<PartyCalcFeat>> = Vec::with_capacity(by_pos.len());
         for p_idx in by_pos {
             let p = &me.pokemon[p_idx];
             if p.fainted || p.hp <= 0 {
-                party_out.push(Value::Null);
+                party_out.push(None);
                 continue;
             }
             let mon = self.build_own_mon(battle, p, false, p.is_active, p.is_active);
@@ -553,7 +576,7 @@ impl FeatureCalc {
             }
 
             let opp_best_known_dmg = if opp_damaging.is_empty() {
-                Value::Null
+                None
             } else {
                 let mut mx = 0.0_f64;
                 for mid in &opp_damaging {
@@ -562,7 +585,7 @@ impl FeatureCalc {
                         mx = hi;
                     }
                 }
-                json!(mx)
+                Some(mx)
             };
 
             let my_def_types: Vec<&str> = match p.terastallized.as_deref() {
@@ -577,18 +600,144 @@ impl FeatureCalc {
                 }
             }
 
-            party_out.push(json!({
-                "best_dmg": best_dmg,
-                "opp_best_known_dmg": opp_best_known_dmg,
-                "opp_stab_eff": stab_eff,
-                "speed": mon.stats[5],
+            party_out.push(Some(PartyCalcFeat {
+                best_dmg,
+                opp_best_known_dmg,
+                opp_stab_eff: stab_eff,
+                speed: mon.stats[5],
             }));
         }
 
+        Some(ComputedFeatures {
+            moves: moves_out,
+            party: party_out,
+            opp_speed_est,
+        })
+    }
+
+    /// Compute `{moves, party, opp_speed_est}` JSON matching `sim/src/features.mjs`.
+    pub fn build_features(
+        &mut self,
+        battle: &RsBattle,
+        side: SideID,
+        mask: Option<&OppRevealMask>,
+        revealed_only: bool,
+    ) -> Option<Value> {
+        let cf = self.build_features_typed(battle, side, mask, revealed_only)?;
+        let moves_val = match cf.moves {
+            Some(ms) => Value::Array(
+                ms.into_iter()
+                    .map(|m| {
+                        json!({
+                            "id": m.id,
+                            "dmg": [m.dmg[0], m.dmg[1]],
+                            "tera_dmg": m.tera_dmg.map(|td| json!([td[0], td[1]])).unwrap_or(Value::Null),
+                        })
+                    })
+                    .collect(),
+            ),
+            None => Value::Null,
+        };
+        let party_val = Value::Array(
+            cf.party
+                .into_iter()
+                .map(|entry| match entry {
+                    None => Value::Null,
+                    Some(pf) => json!({
+                        "best_dmg": pf.best_dmg,
+                        "opp_best_known_dmg": pf.opp_best_known_dmg,
+                        "opp_stab_eff": pf.opp_stab_eff,
+                        "speed": pf.speed,
+                    }),
+                })
+                .collect(),
+        );
         Some(json!({
             "moves": moves_val,
-            "party": party_out,
-            "opp_speed_est": opp_speed_est,
+            "party": party_val,
+            "opp_speed_est": cf.opp_speed_est,
         }))
+    }
+
+    /// Pick a threat-aware revenge switch for `opp_sid` facing `my_sid`'s active mon.
+    pub fn best_revenge_switch(
+        &mut self,
+        battle: &RsBattle,
+        opp_sid: SideID,
+        my_sid: SideID,
+    ) -> Option<String> {
+        let opp_s = &battle.sides[opp_sid.index()];
+        let my_s = &battle.sides[my_sid.index()];
+        let active_len = opp_s.active.len();
+        let candidates: Vec<usize> = (0..opp_s.pokemon.len())
+            .filter(|&idx| {
+                let p = &opp_s.pokemon[idx];
+                p.position >= active_len && !p.fainted && p.hp > 0
+            })
+            .collect();
+        if candidates.is_empty() {
+            return None;
+        }
+
+        let my_active = my_s
+            .active
+            .first()
+            .copied()
+            .flatten()
+            .map(|idx| &my_s.pokemon[idx])
+            .filter(|p| !p.fainted && p.hp > 0);
+
+        let mut best_pos = opp_s.pokemon[candidates[0]].position;
+        let mut best_score = f64::NEG_INFINITY;
+
+        if let Some(my_p) = my_active {
+            let my_spec = self.build_own_mon(battle, my_p, false, true, true);
+            let opp_field = calc_field(battle, opp_s, my_s, true);
+            let my_field = calc_field(battle, my_s, opp_s, false);
+
+            for idx in candidates {
+                let p = &opp_s.pokemon[idx];
+                let opp_mon = self.build_own_mon(battle, p, false, false, false);
+
+                let mut opp_best_dmg = 0.0_f64;
+                for slot in &p.move_slots {
+                    let (_, hi) = self.percent(battle, &opp_mon, &my_spec, slot.id.as_str(), &opp_field);
+                    if hi > opp_best_dmg {
+                        opp_best_dmg = hi;
+                    }
+                }
+
+                let mut my_best_dmg = 0.0_f64;
+                for slot in &my_p.move_slots {
+                    let (_, hi) = self.percent(battle, &my_spec, &opp_mon, slot.id.as_str(), &my_field);
+                    if hi > my_best_dmg {
+                        my_best_dmg = hi;
+                    }
+                }
+
+                let speed_bonus = if opp_mon.stats[5] > my_spec.stats[5] {
+                    0.35
+                } else {
+                    0.0
+                };
+                let hp_frac = p.hp as f64 / p.maxhp.max(1) as f64;
+                let score = opp_best_dmg.min(1.2) + speed_bonus - 0.5 * my_best_dmg.min(1.0) + 0.15 * hp_frac;
+                if score > best_score {
+                    best_score = score;
+                    best_pos = p.position;
+                }
+            }
+        } else {
+            for idx in candidates {
+                let p = &opp_s.pokemon[idx];
+                let hp_frac = p.hp as f64 / p.maxhp.max(1) as f64;
+                if hp_frac > best_score {
+                    best_score = hp_frac;
+                    best_pos = p.position;
+                }
+            }
+        }
+
+        Some(format!("switch {}", best_pos + 1))
     }
 }

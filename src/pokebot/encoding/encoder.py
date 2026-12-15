@@ -263,19 +263,33 @@ class StateEncoder:
             self._wire = (out, at)
         return self._wire
 
+    def decode_worker_contiguous(
+        self, raw_bytes: bytes | bytearray | memoryview, n: int
+    ) -> dict[str, np.ndarray]:
+        """Unpack `n` contiguous wire encodings into batched numpy arrays."""
+        layout, total = self._wire_layout()
+        if n == 0:
+            return {
+                name: np.empty(
+                    (0,) + shape,
+                    dtype=np.int64 if dt is np.int32 else bool if dt is np.uint8 else dt,
+                )
+                for name, shape, dt, _, _ in layout
+            }
+        raw = np.frombuffer(raw_bytes, np.uint8)
+        if raw.size != total * n:
+            raise ValueError(f"worker encodings have {raw.size} bytes, expected {n} x {total}")
+        raw = raw.reshape(n, total)
+        out = {}
+        for name, shape, dt, at, size in layout:
+            a = raw[:, at:at + size].copy().view(dt).reshape((n,) + shape)  # copy: writable, aligned
+            out[name] = a.astype(np.int64) if dt is np.int32 else a.astype(bool) if dt is np.uint8 else a
+        return out
+
     def decode_worker_batch(self, bufs: Sequence[bytes]) -> dict[str, np.ndarray]:
         """Many decisions' worker encodings (see decode_worker) straight into batched arrays,
         as `stack([decode_worker(b) for b in bufs])` would give."""
-        layout, total = self._wire_layout()
-        raw = np.frombuffer(b"".join(bufs), np.uint8)
-        if raw.size != total * len(bufs):
-            raise ValueError(f"worker encodings have {raw.size} bytes, expected {len(bufs)} x {total}")
-        raw = raw.reshape(len(bufs), total)
-        out = {}
-        for name, shape, dt, at, size in layout:
-            a = raw[:, at:at + size].copy().view(dt).reshape((len(bufs),) + shape)  # copy: writable, aligned
-            out[name] = a.astype(np.int64) if dt is np.int32 else a.astype(bool) if dt is np.uint8 else a
-        return out
+        return self.decode_worker_contiguous(b"".join(bufs), len(bufs))
 
     def decode_worker(self, buf: bytes) -> EncodedState:
         """The arrays sim/src/encode.mjs sent (each field's bytes in field order, ids as int32,
