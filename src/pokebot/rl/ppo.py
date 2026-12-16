@@ -52,6 +52,7 @@ class PPOConfig:
     target_kl: float = 0.03       # stop the epoch loop early if the policy moved this far
     window: int = 32
     temperature: float = 0.5      # the RL policy is softmax(logits / T), in play and in the update
+    value_peer_only: bool = False  # train value_head only on peer (self / past) games
 
 
 def returns_and_advantages(traj: Trajectory, cfg: PPOConfig, shaping: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
@@ -149,7 +150,8 @@ def _chunks(lengths: Sequence[int], max_steps: int) -> list[list[int]]:
 
 def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optimizer,
                trajs: Sequence[Trajectory], cfg: PPOConfig, device: torch.device, rng: random.Random,
-               beta: float = 0.0, shaping: float = 0.0, train_policy: bool = True) -> dict[str, float]:
+               beta: float = 0.0, shaping: float = 0.0, train_policy: bool = True,
+               peer_opponents: set[str] | None = None) -> dict[str, float]:
     """One PPO update over a batch of trajectories. With train_policy=False only the value
     head's loss is used (value warm-up).
 
@@ -162,13 +164,18 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
     model.eval()  # no dropout: log-probs must match the ones recorded at play time
     stop = False
     first = True
+    filter_val = cfg.value_peer_only and peer_opponents is not None
     for epoch in range(cfg.epochs):
         for mb in _minibatches(trajs, cfg.minibatch_steps, rng):
             sub = [trajs[i] for i in mb]
             # Minibatch-wide totals, from the recorded action masks.
             choice_np = np.concatenate([t.states["action_mask"].sum(-1) > 1 for t in sub])
             adv_np = np.concatenate([gae[i][1] for i in mb])
-            n_all, n_choice = len(choice_np), int(choice_np.sum())
+            n_choice = int(choice_np.sum())
+            is_peer_traj = [t.opponent in peer_opponents for t in sub] if filter_val else [True] * len(sub)
+            n_val = sum(len(t) for t, keep in zip(sub, is_peer_traj) if keep)
+            if not train_policy and n_val == 0:
+                continue
             a_sel = adv_np[choice_np]
             a_mean = float(a_sel.mean()) if n_choice else 0.0
             a_std = float(a_sel.std(ddof=1)) if n_choice > 1 else 1.0
@@ -194,7 +201,13 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                 r = ratio[choice]
                 pg = -torch.min(r * a, r.clamp(1 - cfg.clip, 1 + cfg.clip) * a).sum() if a.numel() else zero
                 target = ((ret + 1) / 2).clamp(0, 1)
-                vloss = F.binary_cross_entropy_with_logits(value.float(), target, reduction="sum")
+                v_mask_np = np.concatenate([np.full(len(sub[j]), is_peer_traj[j], dtype=bool) for j in chunk])
+                v_mask = torch.from_numpy(v_mask_np).to(device)
+                vloss = (
+                    F.binary_cross_entropy_with_logits(value.float()[v_mask], target[v_mask], reduction="sum")
+                    if v_mask.any()
+                    else zero
+                )
                 p_all = logp_all.exp()
                 ent = -(p_all * logp_all).masked_fill(~mask, 0.0).sum(-1)[choice].sum() if choice.any() else zero
                 kl_ref = zero
@@ -204,10 +217,11 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                         ref_logp = torch.log_softmax(ref_logits.float() / cfg.temperature, -1)
                     kl_ref = _masked_kl(logp_all, ref_logp, mask)[choice].sum() if choice.any() else zero
                 nc = max(n_choice, 1)
+                v_term = (cfg.vf_coef * vloss / n_val) if n_val > 0 else zero
                 if train_policy:
-                    loss = (pg + beta * kl_ref - cfg.ent_coef * ent) / nc + cfg.vf_coef * vloss / n_all
+                    loss = (pg + beta * kl_ref - cfg.ent_coef * ent) / nc + v_term
                 else:
-                    loss = cfg.vf_coef * vloss / n_all
+                    loss = v_term
                 loss.backward()
                 with torch.no_grad():
                     sums["pg"] += pg.item()
@@ -217,8 +231,9 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                     sums["akl"] += ((ratio - 1) - log_ratio)[choice].sum().item()
                     sums["clip"] += ((r - 1).abs() > cfg.clip).float().sum().item()
                     sums["ratio_dev"] = max(sums["ratio_dev"], (ratio - 1).abs().max().item())
-                    targets.append(target)
-                    preds.append(torch.sigmoid(value.float()))
+                    if v_mask.any():
+                        targets.append(target[v_mask])
+                        preds.append(torch.sigmoid(value.float()[v_mask]))
             if not train_policy:
                 # Value warm-up must not move the policy: the trunk is shared, so only the
                 # value head may learn here.
@@ -229,10 +244,15 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
             opt.step()
             nc = max(n_choice, 1)
             approx_kl = sums["akl"] / nc
-            with torch.no_grad():
-                tg, pr = torch.cat(targets), torch.cat(preds)
-                ev = (1 - torch.var(tg - pr) / (torch.var(tg) + 1e-8)).item()
-            for k, v in {"pg_loss": sums["pg"] / nc, "value_bce": sums["v"] / n_all, "entropy": sums["ent"] / nc,
+            if targets:
+                with torch.no_grad():
+                    tg, pr = torch.cat(targets), torch.cat(preds)
+                    ev = (1 - torch.var(tg - pr) / (torch.var(tg) + 1e-8)).item() if tg.numel() > 1 else 0.0
+                vbce = sums["v"] / n_val
+            else:
+                ev = math.nan
+                vbce = math.nan
+            for k, v in {"pg_loss": sums["pg"] / nc, "value_bce": vbce, "entropy": sums["ent"] / nc,
                          "kl_ref": sums["kl_ref"] / nc, "approx_kl": approx_kl, "clipfrac": sums["clip"] / nc,
                          "explained_var": ev, "grad_norm": float(gn),
                          # before any update the ratio must be exactly 1 (replay = play)

@@ -371,8 +371,13 @@ class Trainer:
         beta = _lin(cfg.beta_start, cfg.beta_end, self.iter, cfg.beta_iters)
         shaping = _lin(cfg.shaping_start, 0.0, self.iter, cfg.shaping_iters)
         warm = self.iter < cfg.value_warmup_iters
+        peer_opps = (
+            {"self"} | {name for name, m in self.league.members.items() if m.kind == "past"}
+            if cfg.ppo.value_peer_only
+            else None
+        )
         upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
-                         beta=beta, shaping=shaping, train_policy=not warm)
+                         beta=beta, shaping=shaping, train_policy=not warm, peer_opponents=peer_opps)
         if torch.cuda.is_available():
             torch.cuda.empty_cache()  # give the update's peak back to the actors sharing the GPU
         if self.ema is not None:

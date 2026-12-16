@@ -62,6 +62,8 @@ def main() -> int:
     ap.add_argument("--shaping", type=float, default=0.0)
     ap.add_argument("--value-warmup", type=int, default=3,
                     help="iterations that train only the value head first (0 when starting from an RL checkpoint)")
+    ap.add_argument("--value-peer-only", action="store_true",
+                    help="train the value head only on self and past-snapshot trajectories")
     ap.add_argument("--snapshot-every", type=int, default=10)
     ap.add_argument("--eval-every", type=int, default=None,
                     help="gate eval every N iterations (default 10; can be changed when resuming)")
@@ -111,7 +113,7 @@ def main() -> int:
                    ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
                    ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch or 0,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
-                                 ent_coef=args.ent_coef),
+                                 ent_coef=args.ent_coef, value_peer_only=args.value_peer_only),
                    league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
                                        anchor_share=args.anchor_share, baseline_share=args.baseline_share,
                                        pfsp_power=args.pfsp_power, pfsp_anchors=args.pfsp_anchors,

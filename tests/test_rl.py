@@ -409,3 +409,64 @@ def test_pack_cache_is_bounded(tiny_ckpt, tmp_path):
     # Batch larger than max_cache still returns every team in the batch cleanly without evicting itself
     out_big = tr._pack(FakePool(), teams, max_cache=5)
     assert len(out_big) == 10 and len(tr._packed) == 10
+
+
+def test_ppo_value_peer_only_excludes_non_peers(tiny_ckpt):
+    import copy
+    from pokebot.encoding.encoder import N_MOVES, N_SLOTS
+    from pokebot.imitation.train import load_policy
+
+    model_a, enc, _ = load_policy(tiny_ckpt)
+    model_b = copy.deepcopy(model_a)
+    model_c = copy.deepcopy(model_a)
+
+    T = 3
+    n = 2 * N_SLOTS
+    states = {
+        "species": np.zeros((T, n), np.int64),
+        "items": np.zeros((T, n), np.int64),
+        "abilities": np.zeros((T, n), np.int64),
+        "moves": np.zeros((T, n, N_MOVES), np.int64),
+        "mon_feats": np.zeros((T, n, enc.mon.dim), np.float32),
+        "move_feats": np.zeros((T, n, N_MOVES, enc.move.dim), np.float32),
+        "global_feats": np.zeros((T, enc.glob.dim), np.float32),
+        "belief": np.zeros((T, N_SLOTS, enc.belief_dim), np.float32),
+        "action_mask": np.zeros((T, 13), bool),
+    }
+    states["action_mask"][:, :2] = True
+
+    def make_traj(opp: str, outcome: float, val_bias: float) -> Trajectory:
+        return Trajectory(
+            battle=0,
+            side="p1",
+            states={k: v.copy() for k, v in states.items()},
+            prev=np.full(T, 13, np.int64),
+            action=np.zeros(T, np.int64),
+            logp=np.full(T, np.log(0.5), np.float32),
+            value=np.full(T, val_bias, np.float32),
+            potential=np.zeros(T, np.float32),
+            opponent=opp,
+            outcome=outcome,
+        )
+
+    t_self = make_traj("self", 1.0, 0.0)
+    t_heur = make_traj("heuristic_belief", -1.0, 2.0)
+
+    cfg = PPOConfig(epochs=1, minibatch_steps=10 ** 6, window=4, target_kl=10.0, temperature=0.85, value_peer_only=True)
+    opt_a = torch.optim.AdamW(model_a.parameters(), lr=1e-3)
+    st_a = ppo_update(model_a, None, opt_a, [t_self, t_heur], cfg, torch.device("cpu"),
+                      random.Random(0), train_policy=False, peer_opponents={"self"})
+
+    opt_b = torch.optim.AdamW(model_b.parameters(), lr=1e-3)
+    st_b = ppo_update(model_b, None, opt_b, [t_self], cfg, torch.device("cpu"),
+                      random.Random(0), train_policy=False, peer_opponents={"self"})
+
+    assert abs(st_a["value_bce"] - st_b["value_bce"]) < 1e-5
+    for pa, pb in zip(model_a.value_head.parameters(), model_b.value_head.parameters()):
+        assert torch.allclose(pa, pb, atol=1e-5)
+
+    # Full policy update + minibatch with zero peer trajectories stays finite and skips value_bce cleanly.
+    opt_c = torch.optim.AdamW(model_c.parameters(), lr=1e-3)
+    st_c = ppo_update(model_c, None, opt_c, [t_heur], cfg, torch.device("cpu"),
+                      random.Random(0), train_policy=True, peer_opponents={"self"})
+    assert "value_bce" not in st_c and np.isfinite(st_c["pg_loss"])
