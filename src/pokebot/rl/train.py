@@ -86,6 +86,9 @@ class RLConfig:
     snapshot_cache: int = 12          # past snapshots kept loaded at once
     device: str = "cpu"
     seed: int = 0
+    lr_end: float = 0.0               # >0: decay lr linearly from ppo.lr to lr_end over iters
+    past_temperature: float = 0.0     # >0: stochastic temperature for past snapshots during rollouts
+    league_use_ema: bool = False      # add EMA snapshots instead of raw snapshots to league
     ppo: PPOConfig = field(default_factory=PPOConfig)
     league: LeagueConfig = field(default_factory=LeagueConfig)
 
@@ -144,6 +147,7 @@ class Trainer:
         self.lr_scale = 1.0
         self.gate_fails = 0
         self.best: dict[str, Any] = {"score": -1.0, "iter": None}
+        self.best_ema: dict[str, Any] = {"score": -1.0, "iter": None}
         self.ema = None
         if cfg.ema_decay > 0:
             self.ema = copy.deepcopy(self.model)
@@ -160,6 +164,7 @@ class Trainer:
             self.lr_scale = state.get("lr_scale", 1.0)
             self.gate_fails = state.get("gate_fails", 0)
             self.best = state.get("best", self.best)
+            self.best_ema = state.get("best_ema", self.best_ema)
             self.log(f"resumed at iteration {self.iter} from {state_path}")
         else:
             self.league = League(cfg.league)
@@ -205,8 +210,9 @@ class Trainer:
         self.variant_src = None
 
     def _set_lr(self) -> None:
+        base = _lin(self.cfg.ppo.lr, self.cfg.lr_end, self.iter, self.cfg.iters) if self.cfg.lr_end > 0 else self.cfg.ppo.lr
         for g in self.opt.param_groups:
-            g["lr"] = self.cfg.ppo.lr * self.lr_scale
+            g["lr"] = base * self.lr_scale
 
     def _pack(self, pool: WorkerPool, teams: list[Team], max_cache: int = 8192) -> list[str]:
         todo = sorted({t.text for t in teams if t.text not in self._packed})
@@ -225,15 +231,26 @@ class Trainer:
             self._packed.popitem(last=False)
         return [self._packed[t.text] for t in teams]
 
-    def _opponent_agent(self, name: str):
+    def _opponent_agent(self, name: str, greedy_override: bool = False):
         m = self.league.members[name]
         if m.kind == "baseline":
             return AGENTS[m.agent]()
-        if name in self._loaded:
-            self._loaded.move_to_end(name)
-            return self._loaded[name]
-        agent = PolicyAgent.from_checkpoint(m.ckpt, device=self.cfg.device)
-        self._loaded[name] = agent
+        use_temp = (
+            self.cfg.past_temperature
+            if (m.kind == "past" and not greedy_override and self.cfg.past_temperature > 0.0)
+            else 0.0
+        )
+        key = (name, use_temp)
+        if key in self._loaded:
+            self._loaded.move_to_end(key)
+            return self._loaded[key]
+        agent = PolicyAgent.from_checkpoint(
+            m.ckpt,
+            device=self.cfg.device,
+            greedy=(use_temp <= 0.0),
+            temperature=(use_temp if use_temp > 0.0 else 1.0),
+        )
+        self._loaded[key] = agent
         while len(self._loaded) > self.cfg.snapshot_cache:
             self._loaded.popitem(last=False)
         return agent
@@ -266,6 +283,7 @@ class Trainer:
             "init_ckpt": self.init_ckpt, "anchor_ckpts": self.anchor_ckpts, "ref_ckpt": self.ref_ckpt,
             "ema": self.ema.state_dict() if self.ema is not None else None,
             "lr_scale": self.lr_scale, "gate_fails": self.gate_fails, "best": self.best,
+            "best_ema": self.best_ema,
         }, self.out / "state.pt")
 
     def _append(self, name: str, rec: dict[str, Any]) -> None:
@@ -278,11 +296,25 @@ class Trainer:
         cfg = self.cfg
         learner = RolloutAgent(self.model, self.encoder, window=self.window, device=cfg.device,
                                temperature=cfg.ppo.temperature)
-        plan = []  # (opponent, learner side or "both", p1 team, p2 team)
+        active_past = self.league.sample_active_past(self.rng)
+        slots = []
+        n_opp_draws = 0
         for _ in range(cfg.games_per_iter):
-            opp = self.league.sample(self.rng)
-            mine, theirs = self._learner_team(), self._opp_team()
-            if self.rng.random() < 0.5:
+            opp = self.league.sample(self.rng, active_past=active_past)
+            mine_is_ours = self.rng.random() < cfg.ours_share
+            side = "p1" if self.rng.random() < 0.5 else "p2"
+            slots.append((opp, side, mine_is_ours))
+            n_opp_draws += 1 if mine_is_ours else 2
+        if self.variant_src is not None:
+            opp_draws = self.variant_src.sample_many(n_opp_draws, self.rng)
+        else:
+            opp_draws = [self.opp_pool.sample(self.rng) for _ in range(n_opp_draws)]
+        draw_it = iter(opp_draws)
+        plan = []  # (opponent, learner side, p1 team, p2 team)
+        for opp, side, mine_is_ours in slots:
+            mine = self.rng.choice(self.ours) if mine_is_ours else next(draw_it)
+            theirs = next(draw_it)
+            if side == "p1":
                 plan.append((opp, "p1", mine, theirs))
             else:
                 plan.append((opp, "p2", theirs, mine))
@@ -298,8 +330,14 @@ class Trainer:
             opps = {}
             for opp in {p[0] for p in plan} - {"self"}:
                 m = self.league.members[opp]
-                opps[opp] = {"kind": "baseline", "agent": m.agent} if m.kind == "baseline" else \
-                    {"kind": "ckpt", "ckpt": m.ckpt}
+                if m.kind == "baseline":
+                    opps[opp] = {"kind": "baseline", "agent": m.agent}
+                else:
+                    opps[opp] = {
+                        "kind": "ckpt",
+                        "ckpt": m.ckpt,
+                        "temperature": cfg.past_temperature if m.kind == "past" else 0.0,
+                    }
             t0 = time.perf_counter()
             played, tot = self.actors.play(specs, opps, self.model.state_dict(), self.init_ckpt, self.window,
                                            cfg.ppo.temperature, cfg.per_worker, cfg.snapshot_cache)
@@ -344,8 +382,9 @@ class Trainer:
         """Greedy paired games (same teams and seed from both sides) on the whole team pool,
         the same setup as scripts/eval_policy.py, so numbers compare with BC's."""
         cfg = self.cfg
-        me = PolicyAgent(copy.deepcopy(model if model is not None else self.model), self.encoder,
-                         window=self.window, device=cfg.device)
+        m = model if model is not None else self.model
+        m.eval()
+        me = PolicyAgent(m, self.encoder, window=self.window, device=cfg.device)
         teams = list(self.eval_teams.teams)
         packed = self._pack(pool, teams)
         rng = random.Random(10_000 + self.iter)
@@ -359,7 +398,7 @@ class Trainer:
                 seed = rng.getrandbits(64)
                 specs.append(BattleSpec(2 * i, packed[a], packed[b], seed, "me", "opp", cfg.fmt))
                 specs.append(BattleSpec(2 * i + 1, packed[b], packed[a], seed, "opp", "me", cfg.fmt))
-            results = play_battles(specs, {"me": me, "opp": self._opponent_agent(opp)}, pool, cfg.per_worker)
+            results = play_battles(specs, {"me": me, "opp": self._opponent_agent(opp, greedy_override=True)}, pool, cfg.per_worker)
             score = sum(0.5 if r.winner is None else float((r.winner == "p1") == (r.spec.p1_agent == "me"))
                         for r in results)
             out[opp] = score / max(1, len(results))
@@ -370,6 +409,7 @@ class Trainer:
         t0 = time.time()
         trajs, info = self.collect(pool)
         t1 = time.time()
+        self._set_lr()
         beta = _lin(cfg.beta_start, cfg.beta_end, self.iter, cfg.beta_iters)
         shaping = _lin(cfg.shaping_start, 0.0, self.iter, cfg.shaping_iters)
         warm = self.iter < cfg.value_warmup_iters
@@ -403,7 +443,20 @@ class Trainer:
         if self.iter % cfg.eval_every == 0:
             ev = self.evaluate(pool)
             if self.ema is not None and cfg.eval_ema:
-                ev.update({f"ema/{k}": v for k, v in self.evaluate(pool, self.ema).items()})
+                ema_ev = self.evaluate(pool, self.ema)
+                ev.update({f"ema/{k}": v for k, v in ema_ev.items()})
+                ge = ema_ev.get(cfg.gate)
+                if ge is not None and ge >= cfg.gate_min and ge > self.best_ema["score"]:
+                    self.best_ema = {"score": ge, "iter": self.iter}
+                    self._save_policy(
+                        self.out / "best_ema.pt",
+                        {"gate": f"ema/{cfg.gate}", "gate_score": ge, "ema": cfg.ema_decay},
+                        self.ema,
+                    )
+            if self.actors is not None:
+                self._loaded.clear()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
             self._append("eval.jsonl", {"iter": self.iter, **ev})
             self.log(f"  eval (greedy, paired, {cfg.eval_games}/opp): {ev}")
             g = ev.get(cfg.gate)
@@ -435,10 +488,16 @@ class Trainer:
         if self.iter % cfg.snapshot_every == 0 and not rolled_back:
             path = self.out / "snapshots" / f"it{self.iter:05d}.pt"
             self._save_policy(path)
-            self.league.add(Member(f"it{self.iter:05d}", "past", ckpt=str(path), added_iter=self.iter))
+            league_name = f"it{self.iter:05d}"
+            league_ckpt = str(path)
             if self.ema is not None:
-                self._save_policy(self.out / "snapshots" / f"ema{self.iter:05d}.pt", {"ema": cfg.ema_decay}, self.ema)
+                ema_path = self.out / "snapshots" / f"ema{self.iter:05d}.pt"
+                self._save_policy(ema_path, {"ema": cfg.ema_decay}, self.ema)
                 self._save_policy(self.out / "ema.pt", {"ema": cfg.ema_decay}, self.ema)
+                if cfg.league_use_ema:
+                    league_name = f"ema{self.iter:05d}"
+                    league_ckpt = str(ema_path)
+            self.league.add(Member(league_name, "past", ckpt=league_ckpt, added_iter=self.iter))
         self._save_state()
         return rec
 
@@ -495,8 +554,9 @@ class Trainer:
                                 tweak_rate=cfg.variant_tweak_rate,
                             )
                             self.variant_src, _ = build_variant_source(cfg.fmt, pool, self.opp_pool, vcfg)
+                            self.variant_src.validate = pool_validator(cfg.fmt, pool, packed_cache=self._packed)
                         else:  # new segment: the old pool is closed, validate on this one
-                            self.variant_src.validate = pool_validator(cfg.fmt, pool)
+                            self.variant_src.validate = pool_validator(cfg.fmt, pool, packed_cache=self._packed)
                     while self.iter < cfg.iters and time.time() < deadline:
                         if (self.out / "STOP").exists():
                             break
@@ -519,13 +579,21 @@ class Trainer:
                 self._stop_actors()
 
     def _reload_state(self) -> None:
-        state = torch.load(self.out / "state.pt", map_location=self.dev, weights_only=False)
+        state_path = self.out / "state.pt"
+        if not state_path.exists():
+            return
+        state = torch.load(state_path, map_location=self.dev, weights_only=False)
         self.model.load_state_dict(state["model"])
+        if self.ema is not None:
+            self.ema.load_state_dict(state.get("ema") or state["model"])
         self.opt.load_state_dict(state["opt"])
         self.league = League.from_dict(state["league"])
         self.rng.setstate(state["rng"])
         self.iter = state["iter"]
         self.lr_scale = state.get("lr_scale", 1.0)
+        self.gate_fails = state.get("gate_fails", 0)
+        self.best = state.get("best", self.best)
+        self.best_ema = state.get("best_ema", self.best_ema)
         self._set_lr()
         self.gate_fails = state.get("gate_fails", 0)
         self.best = state.get("best", self.best)

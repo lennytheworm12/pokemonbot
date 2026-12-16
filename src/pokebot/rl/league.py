@@ -40,6 +40,8 @@ class LeagueConfig:
     ema: float = 0.05         # weight of each new game in a member's win rate
     max_past: int = 30        # oldest snapshots beyond this are dropped from sampling
     pfsp_anchors: bool = False  # also pick among several anchors by PFSP (default: uniformly)
+    past_per_iter: int = 0    # >0: sample a bounded subset of past snapshots per iteration
+    milestone_every: int = 0  # >0: retain milestone snapshots every N iters beyond max_past
 
 
 @dataclass
@@ -53,10 +55,34 @@ class League:
     def of_kind(self, kind: str) -> list[Member]:
         ms = [m for m in self.members.values() if m.kind == kind]
         if kind == "past":
-            ms = sorted(ms, key=lambda m: m.added_iter)[-self.cfg.max_past:]
+            ms = sorted(ms, key=lambda m: m.added_iter)
+            recent = ms[-self.cfg.max_past:]
+            if self.cfg.milestone_every > 0:
+                seen = {m.name for m in recent}
+                milestones = [
+                    m for m in ms
+                    if m.added_iter > 0 and m.added_iter % self.cfg.milestone_every == 0 and m.name not in seen
+                ]
+                return sorted(milestones + recent, key=lambda m: m.added_iter)
+            return recent
         return ms
 
-    def sample(self, rng: random.Random) -> str:
+    def sample_active_past(self, rng: random.Random) -> list[Member] | None:
+        """Pick up to `past_per_iter` distinct past snapshots via PFSP for one iteration."""
+        if self.cfg.past_per_iter <= 0:
+            return None
+        past = self.of_kind("past")
+        if len(past) <= self.cfg.past_per_iter:
+            return past or None
+        pool = list(past)
+        chosen: list[Member] = []
+        for _ in range(self.cfg.past_per_iter):
+            w = [max(1e-3, (1 - m.winrate)) ** self.cfg.pfsp_power for m in pool]
+            pick = rng.choices(range(len(pool)), weights=w)[0]
+            chosen.append(pool.pop(pick))
+        return chosen
+
+    def sample(self, rng: random.Random, active_past: list[Member] | None = None) -> str:
         """Name of the opponent for one battle; "self" for self-play."""
         buckets = [("self", self.cfg.self_share), ("past", self.cfg.past_share),
                    ("anchor", self.cfg.anchor_share), ("baseline", self.cfg.baseline_share)]
@@ -64,7 +90,7 @@ class League:
         kind = rng.choices([k for k, _ in buckets], weights=[w for _, w in buckets])[0]
         if kind == "self":
             return "self"
-        ms = self.of_kind(kind)
+        ms = active_past if (kind == "past" and active_past) else self.of_kind(kind)
         if kind == "past" or (kind == "anchor" and self.cfg.pfsp_anchors):
             w = [max(1e-3, (1 - m.winrate)) ** self.cfg.pfsp_power for m in ms]
         else:

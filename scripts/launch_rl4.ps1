@@ -1,7 +1,9 @@
 # Starts (or resumes) unshackled generalist RL run rl4 as a detached background process:
-# PPO from rl3_ema300 with higher exploration (T=0.85, ent=0.005), annealed KL ref to rl3
-# (beta 0.005 -> 0.0), peer-only value training, and 90% self/past opponent mix.
+# PPO from rl3_ema300 with matched exploration (T=0.65 learner / 0.55 past), LR decay
+# (4e-5 -> 1.5e-5), annealed KL ref to rl3 (beta 0.005 -> 0.0), peer-only value loss,
+# bounded active past snapshots/iter, and EMA snapshots in the league.
 #   powershell -ExecutionPolicy Bypass -File scripts\launch_rl4.ps1
+#   powershell -ExecutionPolicy Bypass -File scripts\launch_rl4.ps1 -Workers 4 -Actors 1 -MicroBatch 256  # 6 GB GPU
 #   Get-Content runs\rl4\run.log -Wait          # follow progress
 #   New-Item runs\rl4\STOP                      # stop cleanly after the current iteration
 param(
@@ -16,6 +18,9 @@ param(
   [double]$Hours = 40,
   [int]$Games = 512,
   [int]$EvalEvery = 25,
+  [int]$Workers = 3,
+  [int]$Actors = 2,
+  [int]$MicroBatch = 512,
   [switch]$NoSupervise
 )
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -40,18 +45,19 @@ $cmd = @("scripts/train_rl.py",
   "--anchor", "rl3=runs/$Name/init.pt", "--anchor", "bc2=runs/$Name/bc2.pt",
   "--out", "runs/$Name", "--iters", "800", "--hours", "$Hours", "--games", "$Games",
   "--teams", $Teams, "--eval-teams", $EvalTeams, "--ours-share", "$OursShare",
-  "--variants", "--variant-swap-rate", "0.30", "--variant-max-swaps", "3",
-  "--variant-tweak-rate", "0.35", "--variant-keep-base", "0.25",
+  "--variants", "--variant-swap-rate", "0.15", "--variant-max-swaps", "2",
+  "--variant-tweak-rate", "0.25", "--variant-keep-base", "0.40",
   "--device", "cuda", "--engine", $Engine,
-  "--workers", "3", "--actors", "2", "--per-worker", "24", "--minibatch", "4096", "--micro-batch", "512",
-  "--lr", "6e-5", "--temperature", "0.85", "--ent-coef", "0.005",
+  "--workers", "$Workers", "--actors", "$Actors", "--per-worker", "24", "--minibatch", "2048", "--micro-batch", "$MicroBatch",
+  "--lr", "4e-5", "--lr-end", "1.5e-5", "--temperature", "0.65", "--past-temperature", "0.55", "--ent-coef", "0.005",
   "--beta-start", "0.005", "--beta-end", "0.0", "--beta-iters", "150",
   "--value-warmup", "2", "--value-peer-only",
   "--self-share", "0.50", "--past-share", "0.40", "--anchor-share", "0.08", "--baseline-share", "0.02",
-  "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03", "--max-past", "30",
-  "--ema-decay", "0.985", "--eval-ema", "--snapshot-cache", "4", "--recycle-every", "40",
-  "--snapshot-every", "10", "--eval-every", "$EvalEvery", "--eval-games", "200",
-  "--eval-vs", "rl3,bc2", "--gate", "rl3", "--gate-min", "0.42")
+  "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.08", "--max-past", "30",
+  "--past-per-iter", "4", "--milestone-every", "100", "--league-use-ema",
+  "--ema-decay", "0.985", "--eval-ema", "--snapshot-cache", "6", "--recycle-every", "40",
+  "--snapshot-every", "20", "--eval-every", "$EvalEvery", "--eval-games", "200",
+  "--eval-vs", "rl3,bc2,heuristic_belief", "--gate", "rl3", "--gate-min", "0.42")
 
 if ($NoSupervise) {
   $p = Start-Process $py -ArgumentList $cmd -WindowStyle Hidden -PassThru `

@@ -211,7 +211,7 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                 p_all = logp_all.exp()
                 ent = -(p_all * logp_all).masked_fill(~mask, 0.0).sum(-1)[choice].sum() if choice.any() else zero
                 kl_ref = zero
-                if ref is not None:
+                if ref is not None and train_policy and beta > 0.0:
                     with torch.no_grad():
                         ref_logits, _, _ = evaluate_trajectories(ref, csub, cfg.window, device)
                         ref_logp = torch.log_softmax(ref_logits.float() / cfg.temperature, -1)

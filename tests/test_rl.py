@@ -486,3 +486,72 @@ def test_pack_keeps_cached_batch_teams_when_evicting(tiny_ckpt, tmp_path):
     assert tr._pack(FakePool(), [a, b], max_cache=2) == ["packed:text_a", "packed:text_b"]
     assert tr._pack(FakePool(), [a, c], max_cache=2) == ["packed:text_a", "packed:text_c"]
     assert list(tr._packed) == ["text_a", "text_c"]
+
+
+def test_league_past_per_iter_and_milestones():
+    lg = League(LeagueConfig(self_share=0, past_share=1, anchor_share=0, baseline_share=0,
+                             max_past=2, past_per_iter=2, milestone_every=10))
+    for it in (10, 20, 25, 30, 35):
+        lg.add(Member(f"it{it:05d}", "past", ckpt=f"c{it}", winrate=0.5, added_iter=it))
+
+    past = lg.of_kind("past")
+    assert [m.added_iter for m in past] == [10, 20, 30, 35]
+
+    rng = random.Random(42)
+    active = lg.sample_active_past(rng)
+    assert active is not None and len(active) == 2
+    assert len({m.name for m in active}) == 2
+    active_names = {m.name for m in active}
+    draws = {lg.sample(rng, active_past=active) for _ in range(50)}
+    assert draws <= active_names
+
+
+def test_ppo_skips_ref_when_beta_zero(tiny_ckpt):
+    from pokebot.encoding.encoder import N_MOVES, N_SLOTS
+    from pokebot.imitation.train import load_policy
+
+    model, enc, _ = load_policy(tiny_ckpt)
+    ref, _, _ = load_policy(tiny_ckpt)
+    calls = {"n": 0}
+    handle = ref.history.register_forward_hook(lambda *_a: calls.__setitem__("n", calls["n"] + 1))
+
+    T = 3
+    n = 2 * N_SLOTS
+    states = {
+        "species": np.zeros((T, n), np.int64),
+        "items": np.zeros((T, n), np.int64),
+        "abilities": np.zeros((T, n), np.int64),
+        "moves": np.zeros((T, n, N_MOVES), np.int64),
+        "mon_feats": np.zeros((T, n, enc.mon.dim), np.float32),
+        "move_feats": np.zeros((T, n, N_MOVES, enc.move.dim), np.float32),
+        "global_feats": np.zeros((T, enc.glob.dim), np.float32),
+        "belief": np.zeros((T, N_SLOTS, enc.belief_dim), np.float32),
+        "action_mask": np.zeros((T, 13), bool),
+    }
+    states["action_mask"][:, :2] = True
+    traj = Trajectory(
+        battle=0, side="p1", states=states, prev=np.full(T, 13, np.int64),
+        action=np.zeros(T, np.int64), logp=np.full(T, np.log(0.5), np.float32),
+        value=np.zeros(T, np.float32), potential=np.zeros(T, np.float32), opponent="self", outcome=1.0,
+    )
+    cfg = PPOConfig(epochs=1, minibatch_steps=10 ** 6, window=4, target_kl=10.0, temperature=0.65)
+    opt = torch.optim.AdamW(model.parameters(), lr=1e-4)
+
+    ppo_update(model, ref, opt, [traj], cfg, torch.device("cpu"), random.Random(0), beta=0.0, train_policy=True)
+    assert calls["n"] == 0
+
+    ppo_update(model, ref, opt, [traj], cfg, torch.device("cpu"), random.Random(0), beta=0.1, train_policy=False)
+    assert calls["n"] == 0
+
+    ppo_update(model, ref, opt, [traj], cfg, torch.device("cpu"), random.Random(0), beta=0.1, train_policy=True)
+    assert calls["n"] > 0
+    handle.remove()
+
+
+def test_reload_state_missing_file_is_safe(tiny_ckpt, tmp_path):
+    from pokebot.rl.train import RLConfig, Trainer
+
+    tr = Trainer(tmp_path / "fresh", RLConfig(baselines="heuristic"), str(tiny_ckpt), {}, log=lambda m: None)
+    assert not (tmp_path / "fresh" / "state.pt").exists()
+    tr._reload_state()
+    assert tr.iter == 0

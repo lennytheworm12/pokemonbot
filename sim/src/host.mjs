@@ -26,11 +26,18 @@ export class SimError extends Error {
   }
 }
 
+const VALIDATORS = new Map();
+
 /** Validates an exported (or packed) team against a format; returns {packed, errors}. */
 export function validateTeam(formatid, teamText) {
   const sets = teamText.includes('\n') ? Teams.import(teamText) : Teams.unpack(teamText);
   if (!sets || sets.length === 0) return {packed: null, errors: ['team did not parse']};
-  const errors = new TeamValidator(formatid).validateTeam(sets);
+  let tv = VALIDATORS.get(formatid);
+  if (!tv) {
+    tv = new TeamValidator(formatid);
+    VALIDATORS.set(formatid, tv);
+  }
+  const errors = tv.validateTeam(sets);
   return {packed: errors ? null : Teams.pack(sets), errors: errors || []};
 }
 

@@ -46,6 +46,11 @@ def main() -> int:
     ap.add_argument("--variant-tweak-rate", type=float, default=0.30)
     ap.add_argument("--variant-keep-base", type=float, default=0.15)
     ap.add_argument("--lr", type=float, default=3e-5)
+    ap.add_argument("--lr-end", type=float, default=0.0, help="linear LR decay target over --iters (0=constant)")
+    ap.add_argument("--past-temperature", type=float, default=0.0,
+                    help="sampling temperature for past snapshots during rollouts (0=greedy)")
+    ap.add_argument("--league-use-ema", action="store_true",
+                    help="add EMA checkpoints instead of raw checkpoints to the league")
     ap.add_argument("--actors", type=int, default=None,
                     help="rollout processes, each with --workers sim workers (default 1; same games; can be "
                          "changed when resuming)")
@@ -93,6 +98,10 @@ def main() -> int:
     ap.add_argument("--pfsp-anchors", action="store_true", help="pick among several anchors by PFSP too")
     ap.add_argument("--league-ema", type=float, default=0.05, help="weight of each game in a member's win rate")
     ap.add_argument("--max-past", type=int, default=30)
+    ap.add_argument("--past-per-iter", type=int, default=0,
+                    help="sample at most K distinct past snapshots per iteration (0=all)")
+    ap.add_argument("--milestone-every", type=int, default=0,
+                    help="retain past snapshots at multiples of N iters beyond --max-past (0=off)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--engine", choices=["js", "native"], default=None,
                     help="battle simulator for the sim workers: js (@pkmn/sim) or native (Rust engine, build with "
@@ -111,13 +120,15 @@ def main() -> int:
                    eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
                    ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
+                   lr_end=args.lr_end, past_temperature=args.past_temperature, league_use_ema=args.league_use_ema,
                    ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch or 0,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
                                  ent_coef=args.ent_coef, value_peer_only=args.value_peer_only),
                    league=LeagueConfig(self_share=args.self_share, past_share=args.past_share,
                                        anchor_share=args.anchor_share, baseline_share=args.baseline_share,
                                        pfsp_power=args.pfsp_power, pfsp_anchors=args.pfsp_anchors,
-                                       ema=args.league_ema, max_past=args.max_past))
+                                       ema=args.league_ema, max_past=args.max_past,
+                                       past_per_iter=args.past_per_iter, milestone_every=args.milestone_every))
     args.out.mkdir(parents=True, exist_ok=True)
     log_f = open(args.out / "run.log", "a", encoding="utf-8")
 

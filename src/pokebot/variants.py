@@ -300,12 +300,17 @@ class VariantSource:
         return FixedPool(tuple(self.sample_many(n, random.Random(seed))))
 
 
-def pool_validator(fmt: str, pool) -> Validate:
+def pool_validator(fmt: str, pool, packed_cache: dict[str, str] | None = None) -> Validate:
     """`Validate` backed by a sim `WorkerPool` (or `SimWorker`). It holds on to that pool, so a
     source whose pool is closed (e.g. processes recycled) needs a new one: `source.validate =
     pool_validator(fmt, new_pool)`."""
     def validate(texts: list[str]) -> list[list[str]]:
-        return [r["errors"] for r in pool.validate(fmt, texts)]
+        res = pool.validate(fmt, texts)
+        if packed_cache is not None:
+            for text, r in zip(texts, res):
+                if r.get("packed"):
+                    packed_cache[text] = r["packed"]
+        return [r["errors"] for r in res]
     return validate
 
 

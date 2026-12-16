@@ -46,12 +46,18 @@ def _opponent(name: str, spec: dict[str, Any], cache: int):
 
     if spec["kind"] == "baseline":
         return AGENTS[spec["agent"]]()
+    temp = float(spec.get("temperature", 0.0))
     opps = _STATE["opponents"]
-    key = (name, spec["ckpt"])
+    key = (name, spec["ckpt"], temp)
     if key in opps:
         opps.move_to_end(key)
         return opps[key]
-    agent = PolicyAgent.from_checkpoint(spec["ckpt"], device=_STATE["device"])
+    agent = PolicyAgent.from_checkpoint(
+        spec["ckpt"],
+        device=_STATE["device"],
+        greedy=(temp <= 0.0),
+        temperature=(temp if temp > 0.0 else 1.0),
+    )
     opps[key] = agent
     while len(opps) > cache:
         opps.popitem(last=False)
