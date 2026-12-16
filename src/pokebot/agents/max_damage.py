@@ -10,7 +10,8 @@ from .base import Agent
 def expected_damage(move_feat: dict, tera: bool = False) -> float:
     """Mean of the calc's damage range, as a fraction of the target's max HP, times accuracy."""
     lo, hi = move_feat["tera_dmg"] if tera else move_feat["dmg"]
-    return (lo + hi) / 2 * move_feat["accuracy"]
+    acc = move_feat.get("accuracy")
+    return (lo + hi) / 2 * (1.0 if acc is None else acc)
 
 
 class MaxDamageAgent(Agent):

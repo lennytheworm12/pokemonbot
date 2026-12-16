@@ -216,11 +216,13 @@ class Trainer:
                     raise RuntimeError(f"team failed validation: {r['errors']}")
                 self._packed[text] = r["packed"]
                 self._packed.move_to_end(text)
+        # Mark this batch's teams as most recent before evicting, so a team that was already
+        # cached (and is now the oldest entry) is never evicted out from under this batch.
+        for t in teams:
+            self._packed.move_to_end(t.text)
         limit = max(max_cache, len(teams))
         while len(self._packed) > limit:
             self._packed.popitem(last=False)
-        for t in teams:
-            self._packed.move_to_end(t.text)
         return [self._packed[t.text] for t in teams]
 
     def _opponent_agent(self, name: str):

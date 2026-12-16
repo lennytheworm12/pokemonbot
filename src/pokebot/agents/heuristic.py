@@ -93,7 +93,8 @@ class HeuristicAgent(Agent):
         def kos(a: Action) -> bool:
             m = feats[a.move_slot]
             lo = (m["tera_dmg"] if a.is_tera else m["dmg"])[0]
-            return lo >= opp["hp"] and m["accuracy"] >= 0.9
+            acc = m.get("accuracy")
+            return lo >= opp["hp"] and (acc is None or acc >= 0.9)
 
         # 1. Take a guaranteed KO. If they outspeed and could KO us first, prefer priority.
         killers = [a for a in moves if kos(a)]

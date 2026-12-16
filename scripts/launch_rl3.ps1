@@ -1,4 +1,4 @@
-# Starts (or resumes) generalist RL run rl3 as a detached background process:
+﻿# Starts (or resumes) generalist RL run rl3 as a detached background process:
 # PPO from rl2_ema600 across 400 diverse training teams + swap-outs (--variants),
 # gate-evaluated strictly on the 40 held-out unseen teams.
 #   powershell -ExecutionPolicy Bypass -File scripts\launch_rl3.ps1
@@ -15,6 +15,9 @@ param(
   [double]$Hours = 40,
   [int]$Games = 512,
   [int]$EvalEvery = 25,
+  [int]$Workers = 3,
+  [int]$Actors = 2,
+  [int]$MicroBatch = 512,
   [switch]$NoSupervise
 )
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -40,7 +43,7 @@ $cmd = @("scripts/train_rl.py",
   "--variants", "--variant-swap-rate", "0.30", "--variant-max-swaps", "3",
   "--variant-tweak-rate", "0.35", "--variant-keep-base", "0.25",
   "--device", "cuda", "--engine", $Engine,
-  "--workers", "3", "--actors", "2", "--per-worker", "24", "--minibatch", "4096", "--micro-batch", "512",
+  "--workers", "$Workers", "--actors", "$Actors", "--per-worker", "24", "--minibatch", "4096", "--micro-batch", "$MicroBatch",
   "--lr", "3e-5", "--beta-start", "0.005", "--beta-end", "0.005", "--value-warmup", "0",
   "--self-share", "0.40", "--past-share", "0.35", "--anchor-share", "0.20", "--baseline-share", "0.05",
   "--baselines", "heuristic_belief", "--pfsp-anchors", "--league-ema", "0.03",

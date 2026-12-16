@@ -52,11 +52,17 @@ export function moveInfo(id) {
   let v = MOVE_INFO.get(id);
   if (v === undefined) {
     const m = Dex.moves.get(id);
+    let accuracy = m.accuracy === true ? 1 : m.accuracy / 100;
+    if (!Number.isFinite(accuracy)) {
+      // An unknown id (or one with no numeric accuracy) would become NaN, which JSON sends as null.
+      console.error(`moveInfo: no accuracy for move '${id}' (exists=${m.exists}); using 1`);
+      accuracy = 1;
+    }
     MOVE_INFO.set(id, v = {
       name: m.exists ? m.name : id,
       category: m.category,
       priority: m.priority,
-      accuracy: m.accuracy === true ? 1 : m.accuracy / 100,
+      accuracy,
     });
   }
   return v;
