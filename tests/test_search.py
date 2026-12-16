@@ -186,6 +186,7 @@ def test_solve_pikl_batch_parity() -> None:
 
 
 def test_native_encoder_parity() -> None:
+
     import pokesim_native as ps
 
     pool_dir = TEAMS_DIR / "gen9ou"
@@ -384,3 +385,204 @@ def test_solve_pikl_batch_parity() -> None:
     ])
     assert batched.shape == (3,)
     assert np.allclose(batched, seq, atol=1e-6), (batched, seq)
+
+
+def test_leaf_belief_patching() -> None:
+    import pokesim_native as ps
+
+    enc = StateEncoder(belief=BeliefFeatures())
+    spec = enc.worker_spec()["belief"]
+    item_slots = spec["item_slots"]
+    tera_types = spec["tera_types"]
+    move_roles = spec["move_roles"]
+    other_col = len(item_slots)
+    tera_off = len(item_slots) + 1
+    role_off = tera_off + len(tera_types)
+    p_scarf_col = role_off + len(move_roles) + 4
+
+    snap = {
+        "format_id": "gen9ou",
+        "turn": 3,
+        "seed": "1,2,3,4",
+        "field": {},
+        "sides": [
+            {
+                "name": "p1",
+                "active_slot": 0,
+                "pokemon": [
+                    {
+                        "species": "Blissey",
+                        "item": "heavydutyboots",
+                        "ability": "naturalcure",
+                        "moves": ["seismictoss", "softboiled", "knockoff", "stealthrock"],
+                        "hp": 651,
+                        "maxhp": 651,
+                    }
+                ],
+            },
+            {
+                "name": "p2",
+                "active_slot": 0,
+                "pokemon": [
+                    {
+                        "species": "Gholdengo",
+                        "item": "choicescarf",
+                        "ability": "goodasgold",
+                        "tera_type": "Ghost",
+                        "moves": ["shadowball", "recover", "nastyplot", "trick"],
+                        "hp": 315,
+                        "maxhp": 315,
+                    }
+                ],
+            },
+        ],
+    }
+    mask_scarf = {
+        "revealed": [True],
+        "revealed_moves": [["shadowball"]],
+        "revealed_item": [True],
+        "revealed_ability": [False],
+        "revealed_tera": [True],
+        "initial_item": ["choicescarf"],
+        "initial_ability": [""],
+        "revealed_tera_type": ["Ghost"],
+    }
+    # Simulate a Terastallized state so tera_type is active on the field as well.
+    snap_tera = json.loads(json.dumps(snap))
+    snap_tera["sides"][1]["pokemon"][0]["terastallized"] = "Ghost"
+
+    native_enc = ps.NativeEncoder(json.dumps(enc.worker_spec()))
+    calc = ps.FeatureCalc()
+    belief_zero = np.zeros((6, enc.belief.dim), dtype=np.float32)
+
+    b_scarf = ps.Battle.from_snapshot(json.dumps(snap_tera))
+    raw_unpatched = b_scarf.encode_state(
+        "p1", native_enc, calc, json.dumps(mask_scarf), True, belief_zero.tobytes(), False
+    )
+    e_unpatched = enc.decode_worker(raw_unpatched)
+    assert np.array_equal(e_unpatched.belief, belief_zero)
+
+    raw_patched = b_scarf.encode_state(
+        "p1", native_enc, calc, json.dumps(mask_scarf), True, belief_zero.tobytes(), True
+    )
+    e_patched = enc.decode_worker(raw_patched)
+    scarf_idx = item_slots.index("choicescarf")
+    ghost_idx = tera_types.index("Ghost")
+    assert e_patched.belief[0, scarf_idx] == pytest.approx(1.0)
+    assert e_patched.belief[0, p_scarf_col] == pytest.approx(1.0)
+    assert e_patched.belief[0, tera_off + ghost_idx] == pytest.approx(1.0)
+
+    # Now run a live expand_grid step where Blissey uses Knock Off on Scarf Gholdengo,
+    # while Gholdengo uses Recover + Terastallize Ghost from an unrevealed mask.
+    belief_prior = np.zeros((6, enc.belief.dim), dtype=np.float32)
+    belief_prior[0, scarf_idx] = 1.0
+    belief_prior[0, p_scarf_col] = 1.0
+    mask_hidden = {
+        "revealed": [True],
+        "revealed_moves": [[]],
+        "revealed_item": [False],
+        "revealed_ability": [False],
+        "revealed_tera": [False],
+        "initial_item": ["choicescarf"],
+        "initial_ability": ["goodasgold"],
+        "revealed_tera_type": [None],
+    }
+    b_live = ps.Battle.from_snapshot(json.dumps(snap))
+    _ended, _win, _fs, _leaf_idx, raw_grid, _kept = b_live.expand_grid(
+        "p1",
+        ["move 3"],  # knockoff removes Gholdengo's Scarf -> item_gone
+        ["move 2 terastallize"],  # recover + Ghost Tera
+        ["1,2,3,4"],
+        native_enc,
+        calc,
+        json.dumps(mask_hidden),
+        belief_prior.tobytes(),
+        4,
+        False,
+        True,
+    )
+    e_leaf = enc.decode_worker(raw_grid)
+    rec_idx = next(i for i, ids in enumerate(move_roles) if "recover" in ids)
+    assert e_leaf.belief[0, scarf_idx] == pytest.approx(0.0)
+    assert e_leaf.belief[0, other_col] == pytest.approx(1.0)
+    assert e_leaf.belief[0, p_scarf_col] == pytest.approx(0.0)
+    assert e_leaf.belief[0, tera_off + ghost_idx] == pytest.approx(1.0)
+    assert e_leaf.belief[0, role_off + rec_idx] == pytest.approx(1.0)
+
+
+def test_expand_snapshots_parallel_parity() -> None:
+    import pokesim_native as ps
+
+    pool_dir = TEAMS_DIR / "gen9ou"
+    teams = load_dir(pool_dir).teams
+    captured = []
+
+    class CapturingHeuristic(HeuristicBeliefAgent):
+        def choose(self, d, rng):
+            if not d.is_team_preview and not d.request.get("forceSwitch") and d.obs["turn"] >= 2:
+                if len(captured) < 2:
+                    captured.append((d.obs, d.belief))
+            return super().choose(d, rng)
+
+    with WorkerPool(1) as pool:
+        packed = [r["packed"] for r in pool.validate("gen9ou", [t.text for t in teams[:2]])]
+        assert all(packed)
+        spec = BattleSpec(0, packed[0], packed[1], seed=88, p1_agent="cap", p2_agent="h")
+        play_battles([spec], {"cap": CapturingHeuristic(), "h": HeuristicBeliefAgent()}, pool, per_worker=1)
+
+    assert captured
+    obs, _belief = captured[-1]
+    snap, mask = snapshot_from_obs(obs, opp_guesses=None)
+    snap_json = json.dumps(snap, separators=(",", ":"))
+    mask_json = json.dumps(mask, separators=(",", ":"))
+    side = obs["side"]
+
+    enc = StateEncoder(belief=BeliefFeatures())
+    native_enc = ps.NativeEncoder(json.dumps(enc.worker_spec()))
+    calc = ps.FeatureCalc()
+    belief_arr = np.full((6, enc.belief.dim), 0.125, dtype=np.float32)
+    belief_bytes = belief_arr.tobytes()
+
+    opp_side = "p2" if side == "p1" else "p1"
+    b_seq = ps.Battle.from_snapshot(snap_json)
+    req_me = json.loads(b_seq.extract_obs(side, None)).get("request") or {}
+    req_opp = json.loads(b_seq.extract_obs(opp_side, None)).get("request") or {}
+
+    def _first_choices(req: dict) -> list[str]:
+        out: list[str] = []
+        active = (req.get("active") or [None])[0]
+        if active and not (req.get("forceSwitch") or [False])[0]:
+            for idx, mv in enumerate(active.get("moves") or (), start=1):
+                if not mv.get("disabled"):
+                    out.append(f"move {idx}")
+                    if len(out) == 2:
+                        return out
+        for idx, p in enumerate((req.get("side") or {}).get("pokemon") or (), start=1):
+            if not p.get("active") and not str(p.get("condition", "")).startswith("0"):
+                out.append(f"switch {idx}")
+                if len(out) == 2:
+                    break
+        return out or ["move 1"]
+
+    our_choices = _first_choices(req_me)
+    opp_choices = _first_choices(req_opp)
+    seeds = ["1,2,3,4", "2,3,4,5"]
+
+    seq_res = b_seq.expand_grid(
+        side, our_choices, opp_choices, seeds, native_enc, calc, mask_json, belief_bytes, 4, False, True
+    )
+    seq_ended, seq_win, seq_fs, seq_leaf_idx, seq_bytes, _kept = seq_res
+
+    tasks = [
+        (snap_json, [], side, our_choices, opp_choices, seeds, mask_json, belief_bytes, 4, True),
+        (snap_json, [], side, our_choices, opp_choices, seeds, mask_json, belief_bytes, 4, True),
+    ]
+    par_res = ps.expand_snapshots_parallel(tasks, native_enc, 2)
+    assert len(par_res) == 2
+    for ended, win, my_fs, leaf_idx, py_bytes in par_res:
+        assert ended == seq_ended
+        assert win == seq_win
+        assert my_fs == seq_fs
+        assert leaf_idx == seq_leaf_idx
+        assert py_bytes == seq_bytes
+

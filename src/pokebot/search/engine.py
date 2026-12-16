@@ -43,6 +43,8 @@ class SearchConfig:
     d2_branch_opps: int = 3
     d2_max_nodes: int = 8
     d2_trigger_prob: float = 0.85
+    patch_leaf_belief: bool = True
+    rust_threads: int = 0
     format_id: str = "gen9ou"
 
 
@@ -397,6 +399,7 @@ class SearchEngine:
                 root_belief_bytes,
                 4,
                 False,
+                cfg.patch_leaf_belief,
             )
             self.stats.total_leaves += len(ended)
             for cell_idx, is_end in enumerate(ended):
@@ -568,45 +571,91 @@ class SearchEngine:
         if self._native_enc is not None:
             t_sim0 = time.perf_counter()
             wire_chunks: list[bytes] = []
-            for w_i, (w, wb) in enumerate(zip(worlds, world_battles)):
-                b_acts = opp_acts_pruned[w_i]
-                opp_choices = [a.to_choice() for a in b_acts] if b_acts else ["pass"]
-                n_b = len(opp_choices)
-                ended, winners, my_fs, leaf_indices, py_bytes, kept = wb.expand_grid(
-                    my_side,
-                    our_choices,
-                    opp_choices,
-                    luck_seeds,
-                    self._native_enc,
-                    self._calc,
-                    w.reveal_mask_json,
-                    root_belief_bytes,
-                    4,
-                    keep_branches,
-                )
-                self.stats.total_leaves += len(ended)
-                for cell_idx, is_end in enumerate(ended):
-                    rem = cell_idx // luck_n
-                    i = rem // n_b
-                    j = rem % n_b
-                    counts[w_i][i, j] += 1
-                    if is_end:
-                        term_sums[w_i][i, j] += _terminal_payoff(winners[cell_idx], my_side)
-
-                if leaf_indices:
-                    wire_chunks.append(py_bytes)
-                    for k, cell_idx in enumerate(leaf_indices):
+            if self.config.depth == 1 and self.config.rust_threads > 1 and len(worlds) > 1:
+                tasks = []
+                opp_choice_lists = []
+                for w_i, w in enumerate(worlds):
+                    b_acts = opp_acts_pruned[w_i]
+                    opp_choices = [a.to_choice() for a in b_acts] if b_acts else ["pass"]
+                    opp_choice_lists.append(opp_choices)
+                    tasks.append((
+                        w.snapshot_json,
+                        [],
+                        my_side,
+                        our_choices,
+                        opp_choices,
+                        luck_seeds,
+                        w.reveal_mask_json,
+                        root_belief_bytes,
+                        4,
+                        self.config.patch_leaf_belief,
+                    ))
+                par_out = self._ps.expand_snapshots_parallel(tasks, self._native_enc, self.config.rust_threads)
+                for w_i, ((ended, winners, my_fs, leaf_indices, py_bytes), opp_choices) in enumerate(
+                    zip(par_out, opp_choice_lists)
+                ):
+                    n_b = len(opp_choices)
+                    self.stats.total_leaves += len(ended)
+                    for cell_idx, is_end in enumerate(ended):
                         rem = cell_idx // luck_n
                         i = rem // n_b
                         j = rem % n_b
-                        g_idx = len(leaf_coords)
-                        coord = (w_i, i, j)
-                        leaf_coords.append(coord)
-                        leaf_prevs.append(our_acts[i].index)
-                        leaf_is_fs.append(bool(my_fs[cell_idx]))
-                        cell_leaves.setdefault(coord, []).append(g_idx)
-                        if keep_branches:
-                            leaf_branches.append(kept[k])
+                        counts[w_i][i, j] += 1
+                        if is_end:
+                            term_sums[w_i][i, j] += _terminal_payoff(winners[cell_idx], my_side)
+                    if leaf_indices:
+                        wire_chunks.append(py_bytes)
+                        for cell_idx in leaf_indices:
+                            rem = cell_idx // luck_n
+                            i = rem // n_b
+                            j = rem % n_b
+                            g_idx = len(leaf_coords)
+                            coord = (w_i, i, j)
+                            leaf_coords.append(coord)
+                            leaf_prevs.append(our_acts[i].index)
+                            leaf_is_fs.append(bool(my_fs[cell_idx]))
+                            cell_leaves.setdefault(coord, []).append(g_idx)
+            else:
+                for w_i, (w, wb) in enumerate(zip(worlds, world_battles)):
+                    b_acts = opp_acts_pruned[w_i]
+                    opp_choices = [a.to_choice() for a in b_acts] if b_acts else ["pass"]
+                    n_b = len(opp_choices)
+                    ended, winners, my_fs, leaf_indices, py_bytes, kept = wb.expand_grid(
+                        my_side,
+                        our_choices,
+                        opp_choices,
+                        luck_seeds,
+                        self._native_enc,
+                        self._calc,
+                        w.reveal_mask_json,
+                        root_belief_bytes,
+                        4,
+                        keep_branches,
+                        self.config.patch_leaf_belief,
+                    )
+                    self.stats.total_leaves += len(ended)
+                    for cell_idx, is_end in enumerate(ended):
+                        rem = cell_idx // luck_n
+                        i = rem // n_b
+                        j = rem % n_b
+                        counts[w_i][i, j] += 1
+                        if is_end:
+                            term_sums[w_i][i, j] += _terminal_payoff(winners[cell_idx], my_side)
+
+                    if leaf_indices:
+                        wire_chunks.append(py_bytes)
+                        for k, cell_idx in enumerate(leaf_indices):
+                            rem = cell_idx // luck_n
+                            i = rem // n_b
+                            j = rem % n_b
+                            g_idx = len(leaf_coords)
+                            coord = (w_i, i, j)
+                            leaf_coords.append(coord)
+                            leaf_prevs.append(our_acts[i].index)
+                            leaf_is_fs.append(bool(my_fs[cell_idx]))
+                            cell_leaves.setdefault(coord, []).append(g_idx)
+                            if keep_branches:
+                                leaf_branches.append(kept[k])
             self.stats.sim_ms += (time.perf_counter() - t_sim0) * 1000.0
 
             if leaf_coords:
@@ -784,6 +833,7 @@ class SearchEngine:
                     root_belief_bytes,
                     4,
                     keep_branches,
+                    self.config.patch_leaf_belief,
                 )
                 self.stats.total_leaves += len(ended)
                 for i, is_end in enumerate(ended):

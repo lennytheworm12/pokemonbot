@@ -289,6 +289,7 @@ struct GlobLayoutIdx {
     belief_present: usize,
 }
 
+#[allow(dead_code)]
 #[derive(Clone)]
 struct SpeciesStatic {
     vocab_id: i32,
@@ -303,12 +304,79 @@ struct MoveStatic {
     type_idx: Option<usize>,
 }
 
+struct BeliefPatchSpec {
+    item_slot_idx: HashMap<String, usize>,
+    other_col: usize,
+    tera0: usize,
+    tera_idx: HashMap<String, usize>,
+    roles0: usize,
+    move_to_roles: HashMap<String, Vec<usize>>,
+    p_scarf_col: usize,
+    min_dim: usize,
+}
+
+fn parse_belief_patch_spec(v: Option<&Value>) -> Option<BeliefPatchSpec> {
+    let b = v.filter(|x| x.is_object())?;
+    let item_slots: Vec<String> = b
+        .get("item_slots")
+        .and_then(|x| x.as_array())?
+        .iter()
+        .filter_map(|e| e.as_str().map(to_id))
+        .collect();
+    let tera_types: Vec<String> = b
+        .get("tera_types")
+        .and_then(|x| x.as_array())?
+        .iter()
+        .filter_map(|e| e.as_str().map(str::to_string))
+        .collect();
+    let roles_arr = b.get("move_roles").and_then(|x| x.as_array())?;
+
+    let mut item_slot_idx = HashMap::with_capacity(item_slots.len());
+    for (i, id) in item_slots.iter().enumerate() {
+        item_slot_idx.insert(id.clone(), i);
+    }
+    let other_col = item_slots.len();
+    let tera0 = other_col + 1;
+
+    let mut tera_idx = HashMap::with_capacity(tera_types.len());
+    for (i, t) in tera_types.iter().enumerate() {
+        tera_idx.insert(t.clone(), i);
+    }
+    let roles0 = tera0 + tera_types.len();
+
+    let mut move_to_roles: HashMap<String, Vec<usize>> = HashMap::new();
+    for (ri, rval) in roles_arr.iter().enumerate() {
+        if let Some(mvs) = rval.as_array() {
+            for m in mvs {
+                if let Some(ms) = m.as_str() {
+                    move_to_roles.entry(to_id(ms)).or_default().push(ri);
+                }
+            }
+        }
+    }
+    let speed0 = roles0 + roles_arr.len();
+    let p_scarf_col = speed0 + 4;
+    let min_dim = speed0 + 5;
+
+    Some(BeliefPatchSpec {
+        item_slot_idx,
+        other_col,
+        tera0,
+        tera_idx,
+        roles0,
+        move_to_roles,
+        p_scarf_col,
+        min_dim,
+    })
+}
+
 fn req_block(map: &HashMap<String, [usize; 2]>, key: &str) -> Result<[usize; 2], String> {
     map.get(key)
         .copied()
         .ok_or_else(|| format!("missing layout block {key:?}"))
 }
 
+#[allow(dead_code)]
 pub struct NativeEncoderInner {
     pad: i32,
     unknown: i32,
@@ -346,6 +414,7 @@ pub struct NativeEncoderInner {
     species_static: HashMap<String, SpeciesStatic>,
     move_static: HashMap<String, MoveStatic>,
     empty_move_feats: Vec<f32>,
+    belief_patch: Option<BeliefPatchSpec>,
 }
 
 impl NativeEncoderInner {
@@ -353,6 +422,7 @@ impl NativeEncoderInner {
         let spec_val: Value =
             serde_json::from_str(spec_json).map_err(|e| format!("bad worker_spec json: {e}"))?;
         let spec = parse_worker_spec(&spec_val)?;
+        let belief_patch = parse_belief_patch_spec(spec_val.get("belief"));
         let dex_str = fs::read_to_string(&spec.dex_path)
             .map_err(|e| format!("failed to read dex_path {}: {e}", spec.dex_path))?;
         let dex: Value =
@@ -639,6 +709,7 @@ impl NativeEncoderInner {
             species_static,
             move_static,
             empty_move_feats,
+            belief_patch,
         })
     }
 
@@ -798,6 +869,7 @@ impl NativeEncoderInner {
         mask: Option<&OppRevealMask>,
         revealed_only: bool,
         belief_bytes: Option<&[u8]>,
+        patch_belief: bool,
         out: &mut Vec<u8>,
     ) -> Result<(), String> {
         let expected_belief_bytes = self.n_slots * self.belief_dim * 4;
@@ -1248,7 +1320,68 @@ impl NativeEncoderInner {
         }
         if expected_belief_bytes > 0 {
             if let Some(bb) = belief_bytes {
-                out.extend_from_slice(bb);
+                if patch_belief {
+                    if let Some(ref bp) = self.belief_patch {
+                        if self.belief_dim >= bp.min_dim {
+                            let mut b_floats: Vec<f32> = bb
+                                .chunks_exact(4)
+                                .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+                                .collect();
+                            for (j, v) in opp_views.iter().take(self.n_slots).enumerate() {
+                                let row = &mut b_floats[j * self.belief_dim..(j + 1) * self.belief_dim];
+                                let item_s = v.item.as_deref().unwrap_or("");
+                                if !item_s.is_empty() && item_s != "(exists)" {
+                                    let iid = to_id(item_s);
+                                    for c in &mut row[..=bp.other_col] {
+                                        *c = 0.0;
+                                    }
+                                    if let Some(&col) = bp.item_slot_idx.get(&iid) {
+                                        row[col] = 1.0;
+                                    } else {
+                                        row[bp.other_col] = 1.0;
+                                    }
+                                    row[bp.p_scarf_col] = if iid == "choicescarf" { 1.0 } else { 0.0 };
+                                } else if v.item_gone
+                                    || v.volatiles.iter().any(|x| to_id(x) == "itemremoved")
+                                {
+                                    for c in &mut row[..bp.other_col] {
+                                        *c = 0.0;
+                                    }
+                                    row[bp.other_col] = 1.0;
+                                    row[bp.p_scarf_col] = 0.0;
+                                }
+
+                                if let Some(ref t) = v.tera {
+                                    if !t.is_empty() {
+                                        if let Some(&ti) = bp.tera_idx.get(t) {
+                                            for c in &mut row[bp.tera0..bp.roles0] {
+                                                *c = 0.0;
+                                            }
+                                            row[bp.tera0 + ti] = 1.0;
+                                        }
+                                    }
+                                }
+
+                                for mv in &v.moves {
+                                    if let Some(roles) = bp.move_to_roles.get(&to_id(mv)) {
+                                        for &ri in roles {
+                                            row[bp.roles0 + ri] = 1.0;
+                                        }
+                                    }
+                                }
+                            }
+                            for &v in &b_floats {
+                                out.extend_from_slice(&v.to_le_bytes());
+                            }
+                        } else {
+                            out.extend_from_slice(bb);
+                        }
+                    } else {
+                        out.extend_from_slice(bb);
+                    }
+                } else {
+                    out.extend_from_slice(bb);
+                }
             } else {
                 out.resize(out.len() + expected_belief_bytes, 0);
             }
