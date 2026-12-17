@@ -167,8 +167,16 @@ def test_actor_processes_play_the_same_games(tiny_ckpt, tmp_path):
         finally:
             if tr.actors is not None:
                 tr.actors.close()
-        outs.append([(t.battle, t.side, t.outcome, t.action.tolist(), np.round(t.logp, 4).tolist()) for t in trajs])
-    assert outs[0] == outs[1] and len(outs[0]) >= 6
+        outs.append(trajs)
+    a, b = outs
+    assert len(a) >= 6
+    assert [(t.battle, t.side, t.outcome, t.action.tolist()) for t in a] == \
+        [(t.battle, t.side, t.outcome, t.action.tolist()) for t in b]
+    # The actors batch different decisions together (and use 1 torch thread), so float32 log-probs
+    # differ by ~1e-7. Compare with a tolerance: rounding both to 4 decimals and requiring equality
+    # failed whenever a value sat on a rounding boundary.
+    for ta, tb in zip(a, b):
+        np.testing.assert_allclose(ta.logp, tb.logp, rtol=0, atol=1e-5, err_msg=f"battle {ta.battle} {ta.side}")
 
 
 def test_league_pfsp_anchors_flag():
