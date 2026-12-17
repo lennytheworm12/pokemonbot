@@ -10,6 +10,7 @@ from .distill import (
     collect_positions,
     distill_train,
     label_positions,
+    label_positions_chunked,
 )
 from .engine import SearchConfig, SearchEngine, SearchStats
 from .solver import SolveResult, solve_bayesian_game
@@ -30,6 +31,7 @@ __all__ = [
     "collect_positions",
     "distill_train",
     "label_positions",
+    "label_positions_chunked",
     "snapshot_from_obs",
     "solve_bayesian_game",
 ]

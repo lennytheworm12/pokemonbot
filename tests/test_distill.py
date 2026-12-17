@@ -19,10 +19,13 @@ from pokebot.search import (  # noqa: E402
     DistillTrainConfig,
     LabelConfig,
     SearchConfig,
+    SearchPosition,
     collect_positions,
     distill_train,
     label_positions,
+    label_positions_chunked,
 )
+from pokebot.search.distill import load_labeled_shards  # noqa: E402
 from pokebot.sim import BattleSpec, WorkerPool, play_battles  # noqa: E402
 from pokebot.sim.worker import SIM_DIR  # noqa: E402
 from pokebot.teams import TEAMS_DIR, load_dir  # noqa: E402
@@ -98,3 +101,84 @@ def test_distill_end_to_end_cpu(tmp_path: Path) -> None:
         results = play_battles(specs, {"distill": agent, "opp": HeuristicBeliefAgent()}, pool, per_worker=1)
     assert len(results) == 2
     assert all(r.turns >= 1 for r in results)
+
+
+@needs_node
+def test_distill_resilient_chunked_and_opp_mix(tmp_path: Path) -> None:
+    torch.manual_seed(1)
+    enc = make_encoder(belief=True)
+    model = PokePolicy(enc, SMALL)
+    init_ckpt = tmp_path / "init.pt"
+    save_checkpoint(init_ckpt, model, {"belief": True, "features": True, "train": {"window": 8}})
+
+    positions = collect_positions(
+        init_ckpt,
+        TEAMS_DIR / "gen9ou",
+        CollectConfig(
+            games=2,
+            max_prior_prob=1.0,
+            max_per_battle=4,
+            workers=1,
+            per_worker=2,
+            opp_mix=(("self", 0.5), ("heuristic_belief", 0.5)),
+        ),
+        device="cpu",
+    )
+    assert len(positions) >= 2
+
+    bad_pos = SearchPosition(
+        history_wire=positions[0].history_wire,
+        prev_actions=positions[0].prev_actions,
+        obs={},
+        side=positions[0].side,
+        turn=1,
+        outcome=0.5,
+    )
+    mixed = [positions[0], bad_pos, positions[1]]
+    stats: dict = {}
+    labeled = label_positions(
+        mixed,
+        init_ckpt,
+        SearchConfig(depth=1, max_worlds=2, max_our_actions=3, max_opp_actions=3, solver_iters=30),
+        LabelConfig(batch_size=4, rust_threads=2),
+        device="cpu",
+        stats=stats,
+    )
+    assert len(labeled) == 2
+    assert stats["dropped"] == 1
+    assert stats["drop_reasons"].get("bad_obs") == 1
+
+    shard_dir = tmp_path / "shards"
+    sub = positions[:3]
+    shards1, cstats1 = label_positions_chunked(
+        sub,
+        init_ckpt,
+        shard_dir,
+        SearchConfig(depth=1, max_worlds=2, max_our_actions=3, max_opp_actions=3, solver_iters=30),
+        LabelConfig(batch_size=2, rust_threads=2),
+        chunk_size=2,
+        device="cpu",
+        resume=True,
+        progress=False,
+    )
+    assert len(shards1) == 2
+    assert cstats1["resumed"] == 0
+    assert cstats1["labeled"] == len(sub)
+
+    shards2, cstats2 = label_positions_chunked(
+        sub,
+        init_ckpt,
+        shard_dir,
+        SearchConfig(depth=1, max_worlds=2, max_our_actions=3, max_opp_actions=3, solver_iters=30),
+        LabelConfig(batch_size=2, rust_threads=2),
+        chunk_size=2,
+        device="cpu",
+        resume=True,
+        progress=False,
+    )
+    assert shards2 == shards1
+    assert cstats2["resumed"] == 2
+    assert cstats2["labeled"] == 0
+    reloaded = load_labeled_shards(shards2)
+    assert len(reloaded) == len(sub)
+

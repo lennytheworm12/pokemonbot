@@ -10,6 +10,13 @@ from ..belief import MonBelief, OpponentBelief, SetGuess
 
 _DEFAULT_EVS = {"hp": 84, "atk": 84, "def": 84, "spa": 84, "spd": 84, "spe": 84}
 _TO_ID = re.compile(r"[^a-z0-9]+")
+_MOVE_LOCK_VOLS = frozenset({
+    "choicelock", "encore", "disable", "torment", "mustrecharge",
+    "twoturnmove", "lockedmove", "bide", "uproar", "rollout", "iceball", "imprison",
+})
+_TRAP_VOLS = frozenset({
+    "partiallytrapped", "trapped", "cantescape", "jawlock", "octolock", "ingrain", "noretreat",
+})
 
 
 def _to_id(text: str | None) -> str:
@@ -81,15 +88,36 @@ def _build_own_side(obs: dict[str, Any]) -> dict[str, Any]:
         locked_move = None
         if i == active_slot and req_active:
             rmoves = req_active.get("moves") or []
+            vol_ids = {_to_id(v) for v in vols}
             if rmoves:
                 moves = [m.get("id") or m.get("move") for m in rmoves]
-                pp = [int(m.get("pp", 1)) for m in rmoves]
+                pp = [
+                    max(1, int(m["pp"]))
+                    if m.get("id") == "struggle"
+                    else (int(m["pp"]) if m.get("pp") is not None else 1)
+                    for m in rmoves
+                ]
                 disabled_moves = [m.get("id", "") for m in rmoves if m.get("disabled")]
-                if "choicelock" in (_to_id(v) for v in vols):
-                    enabled = [m.get("id") for m in rmoves if not m.get("disabled")]
-                    if len(enabled) == 1:
-                        locked_move = enabled[0]
-            trapped = bool(req_active.get("trapped"))
+                enabled = [
+                    m.get("id")
+                    for m in rmoves
+                    if not m.get("disabled")
+                    and (m.get("pp") is None or int(m["pp"]) > 0 or m.get("id") == "struggle")
+                ]
+                if ("choicelock" in vol_ids or "encore" in vol_ids) and len(enabled) == 1:
+                    locked_move = enabled[0]
+            trapped = bool(req_active.get("trapped") or req_active.get("maybeTrapped"))
+            keep_vols: list[str] = []
+            for v in vols:
+                vid = _to_id(v)
+                if vid in _MOVE_LOCK_VOLS:
+                    if vid in ("choicelock", "encore") and locked_move is not None:
+                        keep_vols.append(v)
+                    continue
+                if not trapped and vid in _TRAP_VOLS:
+                    continue
+                keep_vols.append(v)
+            vols = keep_vols
 
         if not moves:
             moves = ["tackle"]
@@ -205,9 +233,57 @@ def _build_opp_mon(mon_view: dict[str, Any], guess: SetGuess | None) -> dict[str
     }
 
 
-def _build_opp_side(obs: dict[str, Any], opp_mons_patch: list[dict[str, Any]]) -> dict[str, Any]:
+def _sanitize_opp_team(
+    opp_team: list[dict[str, Any]], opp_guesses: list[SetGuess | None] | None
+) -> tuple[list[dict[str, Any]], list[SetGuess | None]]:
+    """Trim `@pkmn/client` Illusion duplicates so `len(team) <= 6` while preserving order and active mon."""
+    guesses = list(opp_guesses) if opp_guesses is not None else [None] * len(opp_team)
+    if len(guesses) < len(opp_team):
+        guesses.extend([None] * (len(opp_team) - len(guesses)))
+    if len(opp_team) <= 6:
+        return opp_team, guesses[: len(opp_team)]
+
+    entries: list[tuple[int, dict[str, Any], SetGuess | None]] = [
+        (i, opp_team[i], guesses[i]) for i in range(len(opp_team))
+    ]
+
+    # First drop excess duplicate-species non-active entries (unrevealed illusions / fewest moves first).
+    while len(entries) > 6:
+        counts: dict[str, int] = {}
+        for _, m, _ in entries:
+            sid = _to_id(m.get("species"))
+            counts[sid] = counts.get(sid, 0) + 1
+        dup_candidates = [
+            pos
+            for pos, (_, m, _) in enumerate(entries)
+            if not m.get("active") and counts.get(_to_id(m.get("species")), 0) > 1
+        ]
+        if not dup_candidates:
+            break
+        def _drop_key(pos: int) -> tuple[int, int, int]:
+            orig_i, m, _ = entries[pos]
+            unrevealed = 1 if (float(m.get("hp", 0.0)) == 0.0 and not m.get("fainted")) else 0
+            n_moves = len(m.get("moves") or ())
+            return (unrevealed, -n_moves, orig_i)
+
+        victim = max(dup_candidates, key=_drop_key)
+        entries.pop(victim)
+
+    # Fallback: trim trailing non-active entries if a malformed team still exceeds 6.
+    while len(entries) > 6:
+        victim = next((pos for pos in range(len(entries) - 1, -1, -1) if not entries[pos][1].get("active")), len(entries) - 1)
+        entries.pop(victim)
+
+    return [m for _, m, _ in entries], [g for _, _, g in entries]
+
+
+def _build_opp_side(
+    obs: dict[str, Any],
+    opp_mons_patch: list[dict[str, Any]],
+    opp_team: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     opp = obs["opp"]
-    team = opp["team"]
+    team = opp_team if opp_team is not None else opp["team"]
     active_slot = next((i for i, m in enumerate(team) if m.get("active")), None)
     if active_slot is None:
         active_slot = next((i for i, m in enumerate(team) if not m.get("fainted")), 0)
@@ -227,9 +303,13 @@ def _build_opp_side(obs: dict[str, Any], opp_mons_patch: list[dict[str, Any]]) -
     }
 
 
-def build_opp_reveal_mask(obs: dict[str, Any], opp_mons_patch: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+def build_opp_reveal_mask(
+    obs: dict[str, Any],
+    opp_mons_patch: list[dict[str, Any]] | None = None,
+    opp_team: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Build `OppRevealMask` from `obs["opp"]["team"]` so branch leaves don't leak hidden sets."""
-    team = obs["opp"]["team"]
+    team = opp_team if opp_team is not None else obs["opp"]["team"]
     revealed = []
     revealed_moves = []
     revealed_item = []
@@ -274,12 +354,11 @@ def snapshot_from_obs(
     format_id: str = "gen9ou",
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Build a `(BattleSnapshot_dict, OppRevealMask_dict)` pair ordered `[p1, p2]`."""
-    opp_team = obs["opp"]["team"]
-    guesses = opp_guesses if opp_guesses is not None else [None] * len(opp_team)
-    opp_mons = [_build_opp_mon(m, guesses[i] if i < len(guesses) else None) for i, m in enumerate(opp_team)]
+    opp_team, guesses = _sanitize_opp_team(obs["opp"]["team"], opp_guesses)
+    opp_mons = [_build_opp_mon(m, guesses[i]) for i, m in enumerate(opp_team)]
 
     me_side = _build_own_side(obs)
-    opp_side = _build_opp_side(obs, opp_mons)
+    opp_side = _build_opp_side(obs, opp_mons, opp_team=opp_team)
     sides = [me_side, opp_side] if obs["side"] == "p1" else [opp_side, me_side]
 
     field = obs.get("field") or {}
@@ -297,7 +376,7 @@ def snapshot_from_obs(
         },
         "sides": sides,
     }
-    mask = build_opp_reveal_mask(obs, opp_mons)
+    mask = build_opp_reveal_mask(obs, opp_mons, opp_team=opp_team)
     return snap, mask
 
 

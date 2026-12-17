@@ -586,3 +586,213 @@ def test_expand_snapshots_parallel_parity() -> None:
         assert leaf_idx == seq_leaf_idx
         assert py_bytes == seq_bytes
 
+
+def test_illusion_duplicate_opp_team_snapshot() -> None:
+    import pokesim_native as ps
+
+    base_me = [
+        {
+            "species": "Blissey",
+            "item": "heavydutyboots",
+            "ability": "naturalcure",
+            "moves": ["seismictoss", "softboiled", "flamethrower", "stealthrock"],
+            "tera_type": "Water",
+            "hp": 1.0,
+            "hp_abs": 651,
+            "maxhp": 651,
+            "active": True,
+            "fainted": False,
+        },
+        {
+            "species": "Great Tusk",
+            "item": "leftovers",
+            "ability": "protosynthesis",
+            "moves": ["headlongrush", "rapidspin", "icespinner", "knockoff"],
+            "tera_type": "Steel",
+            "hp": 1.0,
+            "hp_abs": 371,
+            "maxhp": 371,
+            "active": False,
+            "fainted": False,
+        },
+    ]
+    req_me = {
+        "active": [{
+            "moves": [
+                {"id": "seismictoss", "pp": 20, "disabled": False},
+                {"id": "softboiled", "pp": 8, "disabled": False},
+                {"id": "flamethrower", "pp": 15, "disabled": False},
+                {"id": "stealthrock", "pp": 20, "disabled": False},
+            ]
+        }],
+        "side": {
+            "pokemon": [
+                {"ident": "p1: Blissey", "details": "Blissey, L100", "condition": "651/651", "active": True},
+                {"ident": "p1: Great Tusk", "details": "Great Tusk, L100", "condition": "371/371", "active": False},
+            ]
+        },
+    }
+
+    def _opp_mon(species: str, active: bool = False, hp: float = 1.0, moves: list[str] | None = None) -> dict:
+        return {
+            "species": species,
+            "level": 100,
+            "hp": hp,
+            "status": None,
+            "fainted": False,
+            "active": active,
+            "types": ["Ghost", "Steel"] if species == "Gholdengo" else ["Dark"],
+            "tera": None,
+            "item": None,
+            "item_gone": False,
+            "ability": None,
+            "moves": moves if moves is not None else [],
+            "boosts": {},
+            "volatiles": [],
+        }
+
+    # Case 1: 7-entry Illusion team (> 6) with duplicate species -> trimmed cleanly to 6 keeping active.
+    obs7 = {
+        "turn": 4,
+        "side": "p1",
+        "request": req_me,
+        "field": {},
+        "me": {"conditions": {}, "team": base_me},
+        "opp": {
+            "conditions": {},
+            "total": 6,
+            "team": [
+                _opp_mon("Gholdengo", active=True, hp=0.9, moves=["shadowball"]),
+                _opp_mon("Gholdengo", active=False, hp=0.0, moves=[]),
+                _opp_mon("Kingambit"),
+                _opp_mon("Dragapult"),
+                _opp_mon("Ting-Lu"),
+                _opp_mon("Zamazenta"),
+                _opp_mon("Zoroark-Hisui"),
+            ],
+        },
+    }
+    snap7, mask7 = snapshot_from_obs(obs7)
+    assert len(snap7["sides"][1]["pokemon"]) == 6
+    assert len(mask7["revealed"]) == 6
+    assert snap7["sides"][1]["pokemon"][snap7["sides"][1]["active_slot"]]["species"] == "Gholdengo"
+
+    enc = StateEncoder(belief=BeliefFeatures())
+    native_enc = ps.NativeEncoder(json.dumps(enc.worker_spec()))
+    calc = ps.FeatureCalc()
+    b7 = ps.Battle.from_snapshot(json.dumps(snap7))
+    ended, _w, _fs, _li, _bytes, _k = b7.expand_grid(
+        "p1", ["move 3"], ["move 1"], ["1,2,3,4"], native_enc, calc, json.dumps(mask7), None, 4, False, False
+    )
+    assert len(ended) == 1
+
+    # Case 2: 6-entry team with duplicate species -> distinct idents in Rust without collision.
+    obs6 = json.loads(json.dumps(obs7))
+    obs6["opp"]["team"] = obs7["opp"]["team"][:6]
+    snap6, mask6 = snapshot_from_obs(obs6)
+    assert len(snap6["sides"][1]["pokemon"]) == 6
+    b6 = ps.Battle.from_snapshot(json.dumps(snap6))
+    ended6, _w6, _fs6, _li6, _b6, _k6 = b6.expand_grid(
+        "p1", ["move 3"], ["move 1"], ["1,2,3,4"], native_enc, calc, json.dumps(mask6), None, 4, False, False
+    )
+    assert len(ended6) == 1
+
+
+def test_encore_choicelock_and_trapped_snapshot_choices() -> None:
+    import pokesim_native as ps
+
+    def _obs_with_vols(vols: list[str], disabled_slots: set[int]) -> dict:
+        return {
+            "turn": 6,
+            "side": "p1",
+            "request": {
+                "active": [{
+                    "trapped": False,
+                    "moves": [
+                        {"id": "seismictoss", "pp": 20, "disabled": 0 in disabled_slots},
+                        {"id": "flamethrower", "pp": 15, "disabled": 1 in disabled_slots},
+                        {"id": "softboiled", "pp": None if 2 not in disabled_slots else 0, "disabled": 2 in disabled_slots},
+                        {"id": "stealthrock", "pp": 20, "disabled": 3 in disabled_slots},
+                    ],
+                }],
+                "side": {
+                    "pokemon": [
+                        {"ident": "p1: Blissey", "details": "Blissey, L100", "condition": "651/651", "active": True},
+                        {"ident": "p1: Great Tusk", "details": "Great Tusk, L100", "condition": "371/371", "active": False},
+                    ]
+                },
+            },
+            "field": {},
+            "me": {
+                "conditions": {},
+                "team": [
+                    {
+                        "species": "Blissey",
+                        "item": "choicescarf" if "choicelock" in vols else "heavydutyboots",
+                        "ability": "naturalcure",
+                        "moves": ["seismictoss", "flamethrower", "softboiled", "stealthrock"],
+                        "tera_type": "Water",
+                        "hp": 1.0,
+                        "hp_abs": 651,
+                        "maxhp": 651,
+                        "active": True,
+                        "fainted": False,
+                        "volatiles": vols,
+                    },
+                    {
+                        "species": "Great Tusk",
+                        "item": "leftovers",
+                        "ability": "protosynthesis",
+                        "moves": ["headlongrush", "rapidspin", "icespinner", "knockoff"],
+                        "tera_type": "Steel",
+                        "hp": 1.0,
+                        "hp_abs": 371,
+                        "maxhp": 371,
+                        "active": False,
+                        "fainted": False,
+                    },
+                ],
+            },
+            "opp": {
+                "conditions": {},
+                "total": 1,
+                "team": [{
+                    "species": "Gholdengo",
+                    "level": 100,
+                    "hp": 1.0,
+                    "status": None,
+                    "fainted": False,
+                    "active": True,
+                    "types": ["Steel", "Ghost"],
+                    "tera": None,
+                    "item": "leftovers",
+                    "item_gone": False,
+                    "ability": "goodasgold",
+                    "moves": ["shadowball"],
+                    "boosts": {},
+                    "volatiles": [],
+                }],
+            },
+        }
+
+    enc = StateEncoder(belief=BeliefFeatures())
+    native_enc = ps.NativeEncoder(json.dumps(enc.worker_spec()))
+    calc = ps.FeatureCalc()
+
+    # Case A: multi-enabled encore + stale partiallytrapped when trapped=False -> all enabled moves & switch accepted.
+    snap_a, mask_a = snapshot_from_obs(_obs_with_vols(["encore", "partiallytrapped"], {2, 3}))
+    ba = ps.Battle.from_snapshot(json.dumps(snap_a))
+    ended_a, *_ = ba.expand_grid(
+        "p1", ["move 1", "move 2", "switch 2"], ["move 1"], ["1,2,3,4"], native_enc, calc, json.dumps(mask_a), None, 4, False, False
+    )
+    assert len(ended_a) == 3
+
+    # Case B: choicelock with single enabled move -> move 1 & switch 2 accepted.
+    snap_b, mask_b = snapshot_from_obs(_obs_with_vols(["choicelock"], {1, 2, 3}))
+    bb = ps.Battle.from_snapshot(json.dumps(snap_b))
+    ended_b, *_ = bb.expand_grid(
+        "p1", ["move 1", "switch 2"], ["move 1"], ["1,2,3,4"], native_enc, calc, json.dumps(mask_b), None, 4, False, False
+    )
+    assert len(ended_b) == 2
+
+

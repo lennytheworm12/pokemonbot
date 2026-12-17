@@ -18,10 +18,27 @@ from pokebot.search.distill import (
     collect_positions,
     distill_train,
     label_positions,
+    label_positions_chunked,
     load_positions,
     save_labeled_shard,
     save_positions,
 )
+
+
+def _parse_opp_mix(raw: str) -> tuple[tuple[str, float], ...]:
+    if not raw.strip():
+        return ()
+    out: list[tuple[str, float]] = []
+    for item in raw.split(","):
+        item = item.strip()
+        if not item:
+            continue
+        if "=" in item:
+            spec, w_s = item.rsplit("=", 1)
+            out.append((spec.strip(), float(w_s)))
+        else:
+            out.append((item, 1.0))
+    return tuple(out)
 
 
 def _add_collect_args(ap: argparse.ArgumentParser) -> None:
@@ -35,6 +52,7 @@ def _add_collect_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--per-worker", type=int, default=16)
     ap.add_argument("--variants", action="store_true")
+    ap.add_argument("--opp-mix", default="", help="comma-separated spec=weight pairs (e.g. self=0.5,runs/rl3/...=0.25,heuristic_belief=0.25)")
     ap.add_argument("--format", default="gen9ou")
 
 
@@ -50,6 +68,8 @@ def _add_label_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--no-patch-belief", action="store_true")
     ap.add_argument("--label-batch", type=int, default=32)
     ap.add_argument("--rust-threads", type=int, default=0)
+    ap.add_argument("--chunk-size", type=int, default=2000)
+    ap.add_argument("--no-resume", action="store_true")
 
 
 def _add_train_args(ap: argparse.ArgumentParser) -> None:
@@ -121,6 +141,7 @@ def main() -> int:
             games=args.games, temperature=args.temperature, max_prior_prob=args.max_prior_prob,
             max_per_battle=args.max_per_battle, workers=args.workers, per_worker=args.per_worker,
             seed=args.seed, format_id=args.format, variants=args.variants,
+            opp_mix=_parse_opp_mix(args.opp_mix),
         )
         pos = collect_positions(args.ckpt, args.teams, ccfg, device=args.device, opp_ckpt=args.opp_ckpt)
         save_positions(args.out, pos)
@@ -131,10 +152,33 @@ def main() -> int:
         pos = load_positions(args.positions)
         scfg = _search_cfg_from_args(args)
         lcfg = LabelConfig(batch_size=args.label_batch, rust_threads=args.rust_threads, seed=args.seed)
-        labeled = label_positions(pos, args.ckpt, scfg, lcfg, opp_ckpt=args.opp_ckpt, device=args.device)
-        save_labeled_shard(args.out, labeled)
-        dt = time.perf_counter() - t0
-        print(f"labeled {len(labeled)} positions in {dt:.1f}s ({len(labeled)/max(dt, 1e-6):.1f} pos/s) -> {args.out}")
+        if args.out.suffix == ".pt":
+            lstats: dict = {}
+            labeled = label_positions(pos, args.ckpt, scfg, lcfg, opp_ckpt=args.opp_ckpt, device=args.device, stats=lstats)
+            save_labeled_shard(args.out, labeled)
+            dt = time.perf_counter() - t0
+            print(
+                f"labeled {len(labeled)}/{len(pos)} positions (dropped {lstats.get('dropped', 0)}: "
+                f"{lstats.get('drop_reasons', {})}) in {dt:.1f}s ({len(pos)/max(dt, 1e-6):.1f} pos/s) -> {args.out}"
+            )
+        else:
+            shards, lstats = label_positions_chunked(
+                pos,
+                args.ckpt,
+                args.out,
+                scfg,
+                lcfg,
+                chunk_size=args.chunk_size,
+                opp_ckpt=args.opp_ckpt,
+                device=args.device,
+                resume=not args.no_resume,
+            )
+            dt = time.perf_counter() - t0
+            print(
+                f"labeled {lstats.get('labeled', 0)}/{len(pos)} new positions across {len(shards)} shards "
+                f"(resumed {lstats.get('resumed', 0)}, dropped {lstats.get('dropped', 0)}: "
+                f"{lstats.get('drop_reasons', {})}) in {dt:.1f}s -> {args.out}"
+            )
         return 0
 
     if args.cmd == "train":
@@ -152,27 +196,46 @@ def main() -> int:
             games=args.games, temperature=args.temperature, max_prior_prob=args.max_prior_prob,
             max_per_battle=args.max_per_battle, workers=args.workers, per_worker=args.per_worker,
             seed=args.seed, format_id=args.format, variants=args.variants,
+            opp_mix=_parse_opp_mix(args.opp_mix),
         )
-        pos = collect_positions(args.ckpt, args.teams, ccfg, device=args.device, opp_ckpt=args.opp_ckpt)
         pos_path = args.out_dir / "positions.pt"
-        save_positions(pos_path, pos)
-        print(f"collected {len(pos)} positions in {time.perf_counter() - t0:.1f}s", flush=True)
+        if not args.no_resume and pos_path.exists():
+            pos = load_positions(pos_path)
+            print(f"resumed {len(pos)} positions from {pos_path}", flush=True)
+        else:
+            pos = collect_positions(args.ckpt, args.teams, ccfg, device=args.device, opp_ckpt=args.opp_ckpt)
+            save_positions(pos_path, pos)
+            print(f"collected {len(pos)} positions in {time.perf_counter() - t0:.1f}s", flush=True)
 
         t1 = time.perf_counter()
         scfg = _search_cfg_from_args(args)
         lcfg = LabelConfig(batch_size=args.label_batch, rust_threads=args.rust_threads, seed=args.seed + 1)
-        labeled = label_positions(pos, args.ckpt, scfg, lcfg, opp_ckpt=args.opp_ckpt, device=args.device)
-        shard_path = args.out_dir / "labeled.pt"
-        save_labeled_shard(shard_path, labeled)
+        shard_dir = args.out_dir / "shards"
+        shards, lstats = label_positions_chunked(
+            pos,
+            args.ckpt,
+            shard_dir,
+            scfg,
+            lcfg,
+            chunk_size=args.chunk_size,
+            opp_ckpt=args.opp_ckpt,
+            device=args.device,
+            resume=not args.no_resume,
+        )
         dt1 = time.perf_counter() - t1
-        print(f"labeled {len(labeled)} positions in {dt1:.1f}s ({len(labeled)/max(dt1, 1e-6):.1f} pos/s)", flush=True)
+        print(
+            f"labeled {lstats.get('labeled', 0)}/{len(pos)} new positions across {len(shards)} shards "
+            f"(resumed {lstats.get('resumed', 0)}, dropped {lstats.get('dropped', 0)}: "
+            f"{lstats.get('drop_reasons', {})}) in {dt1:.1f}s",
+            flush=True,
+        )
 
         tcfg = DistillTrainConfig(
             epochs=args.epochs, batch_size=args.train_batch, lr=args.lr,
             value_blend=args.value_blend, value_weight=args.value_weight,
             ema_decay=args.ema_decay, seed=args.seed,
         )
-        st = distill_train(args.ckpt, [shard_path], args.out_ckpt, tcfg, device=args.device)
+        st = distill_train(args.ckpt, shards, args.out_ckpt, tcfg, device=args.device)
         print(f"distilled -> {args.out_ckpt}: {st}")
         return 0
 

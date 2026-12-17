@@ -576,8 +576,12 @@ fn apply_pokemon_patch(
                 "confusion" => {
                     st.time = Some(2);
                 }
-                "choicelock" => {
-                    st.move_id = snap.locked_move.clone();
+                "choicelock" | "encore" => {
+                    if let Some(ref locked) = snap.locked_move {
+                        st.move_id = Some(locked.clone());
+                    } else {
+                        continue;
+                    }
                 }
                 "protosynthesis" | "quarkdrive" => {
                     st.best_stat = snap.booster_stat.clone();
@@ -639,7 +643,21 @@ impl Battle {
             } else {
                 side_snap.name.clone()
             };
-            let sets: Vec<PokemonSet> = side_snap.pokemon.iter().map(build_pokemon_set).collect();
+            let mut seen_species: std::collections::HashSet<String> =
+                std::collections::HashSet::with_capacity(side_snap.pokemon.len());
+            let sets: Vec<PokemonSet> = side_snap
+                .pokemon
+                .iter()
+                .enumerate()
+                .map(|(pi, p_snap)| {
+                    let mut set = build_pokemon_set(p_snap);
+                    let sid_lc = to_id(&set.species);
+                    if !seen_species.insert(sid_lc) {
+                        set.name = format!("{}#{}", set.species, pi + 1);
+                    }
+                    set
+                })
+                .collect();
             battle.set_player(
                 sid,
                 PlayerOptions {

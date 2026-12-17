@@ -2,19 +2,21 @@
 from __future__ import annotations
 
 import contextlib
+import gc
 import json
 import math
 import random
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 import numpy as np
 import torch
 import torch.nn.functional as F
 
 from ..actions import Action, N_ACTIONS, legal_actions
+from ..agents import AGENTS
 from ..agents.learned import PolicyAgent
 from ..belief import OpponentBelief
 from ..decision import Decision
@@ -63,6 +65,7 @@ class CollectConfig:
     variant_max_swaps: int = 2
     variant_tweak_rate: float = 0.25
     variant_keep_base: float = 0.40
+    opp_mix: tuple[tuple[str, float], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -193,7 +196,9 @@ class _RecordingPolicyAgent(PolicyAgent):
                 del ps[:-self.window]
 
             pmax = float(np.max(probs_t1[i]))
-            if not d.is_team_preview and len(d.legal) > 1 and pmax < self.max_prior_prob:
+            party = (d.request.get("side") or {}).get("pokemon") or []
+            reviving = bool(party and party[0].get("reviving", False))
+            if not d.is_team_preview and not reviving and len(d.legal) > 1 and pmax < self.max_prior_prob:
                 self._open_cands.setdefault(key, []).append(
                     (list(hw), list(ps), d.obs, d.side, int(d.obs.get("turn", 0)))
                 )
@@ -229,12 +234,39 @@ def collect_positions(
         rng_sub=rng,
     )
     agents: dict[str, Any] = {"rec": rec_agent}
-    if opp_ckpt is not None:
+    opp_keys: list[str] = []
+    opp_weights: list[float] = []
+    if cfg.opp_mix:
+        spec_to_key: dict[str, str] = {}
+        for spec, weight in cfg.opp_mix:
+            w = float(weight)
+            if w <= 0.0:
+                continue
+            if spec not in spec_to_key:
+                if spec == "self":
+                    spec_to_key[spec] = "rec"
+                elif spec in AGENTS:
+                    key = f"opp_{len(spec_to_key)}_{spec}"
+                    agents[key] = AGENTS[spec]()
+                    spec_to_key[spec] = key
+                else:
+                    key = f"opp_{len(spec_to_key)}"
+                    agents[key] = PolicyAgent.from_checkpoint(
+                        str(spec), device=str(device), greedy=False, temperature=cfg.temperature
+                    )
+                    spec_to_key[spec] = key
+            opp_keys.append(spec_to_key[spec])
+            opp_weights.append(w)
+        if not opp_keys:
+            raise ValueError("opp_mix has no positive weights")
+    elif opp_ckpt is not None:
         opp_agent = PolicyAgent.from_checkpoint(str(opp_ckpt), device=str(device), greedy=False, temperature=cfg.temperature)
         agents["opp"] = opp_agent
-        opp_name = "opp"
+        opp_keys = ["opp"]
+        opp_weights = [1.0]
     else:
-        opp_name = "rec"
+        opp_keys = ["rec"]
+        opp_weights = [1.0]
 
     pool_teams = load_dir(Path(teams_dir))
     with WorkerPool(cfg.workers) as pool:
@@ -265,6 +297,7 @@ def collect_positions(
 
         specs: list[BattleSpec] = []
         for i, (t1, t2) in enumerate(raw_pairs):
+            opp_name = opp_keys[0] if len(opp_keys) == 1 else rng.choices(opp_keys, weights=opp_weights)[0]
             p1, p2 = ("rec", opp_name) if i % 2 == 0 else (opp_name, "rec")
             specs.append(BattleSpec(i, packed_cache[t1.text], packed_cache[t2.text], rng.getrandbits(64), p1, p2, cfg.format_id))
 
@@ -445,15 +478,23 @@ def _solve_fs_vector(scores: np.ndarray, prior: np.ndarray, lam_me: float) -> tu
     return pi, float(pi @ scores)
 
 
-def label_positions(
-    positions: Sequence[SearchPosition],
+@dataclass
+class _LabelContext:
+    dev: torch.device
+    model: PokePolicy
+    encoder: StateEncoder
+    window: int
+    opp_model: PokePolicy
+    opp_encoder: StateEncoder
+    native_enc: Any
+    opp_native_enc: Any
+
+
+def _load_label_ctx(
     ckpt_path: str | Path,
-    search_cfg: SearchConfig = SearchConfig(depth=2, max_worlds=4, max_our_actions=6, max_opp_actions=6),
-    label_cfg: LabelConfig = LabelConfig(),
-    opp_ckpt: str | Path | None = None,
-    device: str | torch.device = "cpu",
-) -> list[LabeledPosition]:
-    """Label `positions` with batched multi-core Rust expansion + GPU Search Layer v2 targets."""
+    opp_ckpt: str | Path | None,
+    device: str | torch.device,
+) -> _LabelContext:
     import pokesim_native as ps
 
     dev = torch.device(device)
@@ -472,437 +513,686 @@ def label_positions(
     native_enc = ps.NativeEncoder(json.dumps(spec))
     opp_spec = opp_encoder.worker_spec()
     opp_native_enc = native_enc if opp_encoder is encoder else ps.NativeEncoder(json.dumps(opp_spec))
+    return _LabelContext(
+        dev=dev,
+        model=model,
+        encoder=encoder,
+        window=window,
+        opp_model=opp_model,
+        opp_encoder=opp_encoder,
+        native_enc=native_enc,
+        opp_native_enc=opp_native_enc,
+    )
 
-    rng = random.Random(label_cfg.seed)
+
+def _call_parallel_resilient(
+    fn: Callable[..., list[Any]],
+    tasks: Sequence[Any],
+    *args: Any,
+) -> list[tuple[bool, Any]]:
+    """Run a parallel Rust batch fast-path, isolating single-task errors only on failure."""
+    if not tasks:
+        return []
+    try:
+        return [(True, res) for res in fn(tasks, *args)]
+    except (ValueError, RuntimeError):
+        out: list[tuple[bool, Any]] = []
+        for task in tasks:
+            try:
+                out.append((True, fn([task], *args)[0]))
+            except (ValueError, RuntimeError) as exc:
+                out.append((False, str(exc)))
+        return out
+
+
+def _classify_rust_error(err: str) -> str:
+    low = err.lower()
+    if "my choice rejected" in low:
+        return "my_choice_rejected"
+    if "opp choice rejected" in low:
+        return "opp_choice_rejected"
+    if "duplicate" in low or "species" in low:
+        return "species_or_illusion"
+    if "snapshot" in low:
+        return "bad_snapshot"
+    return "rust_error"
+
+
+def _label_positions_with_ctx(
+    positions: Sequence[SearchPosition],
+    ctx: _LabelContext,
+    search_cfg: SearchConfig,
+    label_cfg: LabelConfig,
+    rng: random.Random,
+    stats: dict[str, Any] | None = None,
+) -> list[LabeledPosition]:
+    import pokesim_native as ps
+
+    dev = ctx.dev
+    model, encoder, window = ctx.model, ctx.encoder, ctx.window
+    opp_model, opp_encoder = ctx.opp_model, ctx.opp_encoder
+    native_enc, opp_native_enc = ctx.native_enc, ctx.opp_native_enc
+
     luck_n = max(1, search_cfg.luck_samples)
     out: list[LabeledPosition] = []
     n_tot = len(positions)
     bs = max(1, label_cfg.batch_size)
+    drop_reasons: dict[str, int] = (stats.setdefault("drop_reasons", {}) if stats is not None else {})
+    dropped_total = 0
 
-    for b0 in range(0, n_tot, bs):
-        batch_pos = positions[b0 : b0 + bs]
-        b_n = len(batch_pos)
-        root_logits, root_vals, prefix_list, root_beliefs, root_masks = _eval_windows_batch(
-            model, encoder, dev, [p.history_wire for p in batch_pos], [p.prev_actions for p in batch_pos]
-        )
-
-        # Build worlds and root action pruning per position.
-        legal_lists = [legal_actions(p.obs["request"]) for p in batch_pos]
-        is_fs_root = [bool((p.obs["request"].get("forceSwitch") or [False])[0]) for p in batch_pos]
-        worlds_list: list[list[DeterminizedWorld]] = []
-        our_acts_list: list[list[Action]] = []
-        our_priors_list: list[np.ndarray] = []
-        trivial_idx: set[int] = set()
-
-        for b, p in enumerate(batch_pos):
-            acts = legal_lists[b]
-            assert acts, f"no legal actions for position turn={p.turn}"
-            if len(acts) == 1:
-                trivial_idx.add(b)
-                worlds_list.append([])
-                our_acts_list.append(acts)
-                our_priors_list.append(np.ones(1, dtype=np.float64))
-                continue
-            belief = OpponentBelief.from_obs(p.obs)
-            worlds = build_worlds(
-                p.obs, belief, max_worlds=search_cfg.max_worlds, min_prob=search_cfg.min_world_prob, format_id=search_cfg.format_id
+    was_gc = gc.isenabled()
+    gc.disable()
+    try:
+        for b0 in range(0, n_tot, bs):
+            batch_pos = positions[b0 : b0 + bs]
+            b_n = len(batch_pos)
+            root_logits, root_vals, prefix_list, root_beliefs, root_masks = _eval_windows_batch(
+                model, encoder, dev, [p.history_wire for p in batch_pos], [p.prev_actions for p in batch_pos]
             )
-            worlds_list.append(worlds)
-            if is_fs_root[b]:
-                our_acts_list.append(acts)
-                our_priors_list.append(_masked_softmax(root_logits[b], acts))
-            else:
-                all_pr = _masked_softmax(root_logits[b], acts)
-                order = _prune_top_p(all_pr, search_cfg.max_our_actions, search_cfg.our_cum_prob)
-                sel = [acts[int(idx)] for idx in order]
-                our_acts_list.append(sel)
-                our_priors_list.append(_masked_softmax(root_logits[b], sel))
 
-        # Step 1: parallel prepare opp requests + opp wire states across all (b, w_i) for non-fs.
-        prep_tasks = []
-        prep_map: list[tuple[int, int]] = []
-        for b, p in enumerate(batch_pos):
-            if b in trivial_idx or is_fs_root[b]:
-                continue
-            opp_side = "p2" if p.side == "p1" else "p1"
-            for w_i, w in enumerate(worlds_list[b]):
-                prep_tasks.append((w.snapshot_json, [], p.side, opp_side, True))
-                prep_map.append((b, w_i))
+            dropped_b: dict[int, str] = {}
 
-        opp_wire_bufs: list[bytes] = []
-        opp_wire_acts: list[list[Action]] = []
-        opp_wire_coords: list[tuple[int, int]] = []
-        opp_acts_pruned: dict[tuple[int, int], list[Action]] = {}
-        opp_priors: dict[tuple[int, int], np.ndarray] = {}
+            def _mark_drop(bi: int, reason: str) -> None:
+                if bi not in dropped_b:
+                    dropped_b[bi] = reason
 
-        if prep_tasks:
-            prep_res = ps.prepare_worlds_parallel(prep_tasks, opp_native_enc, label_cfg.rust_threads)
-            for (b, w_i), (_my_req, opp_req, opp_bytes, ended, _win, _fs) in zip(prep_map, prep_res):
-                acts = legal_actions(json.loads(opp_req)) if (not ended and opp_req) else []
-                if acts and opp_bytes is not None:
-                    opp_wire_bufs.append(opp_bytes)
-                    opp_wire_acts.append(acts)
-                    opp_wire_coords.append((b, w_i))
-                else:
-                    opp_acts_pruned[(b, w_i)] = []
-                    opp_priors[(b, w_i)] = np.ones(1, dtype=np.float64)
+            legal_lists: list[list[Action]] = []
+            is_fs_root: list[bool] = []
+            for b, p in enumerate(batch_pos):
+                if not isinstance(p.obs, dict) or "request" not in p.obs or "opp" not in p.obs or "me" not in p.obs:
+                    _mark_drop(b, "bad_obs")
+                    legal_lists.append([])
+                    is_fs_root.append(False)
+                    continue
+                req = p.obs["request"]
+                party = (req.get("side") or {}).get("pokemon") or []
+                if party and party[0].get("reviving", False):
+                    _mark_drop(b, "reviving")
+                    legal_lists.append([])
+                    is_fs_root.append(False)
+                    continue
+                acts = legal_actions(req)
+                if not acts:
+                    _mark_drop(b, "no_legal_actions")
+                    legal_lists.append([])
+                    is_fs_root.append(False)
+                    continue
+                legal_lists.append(acts)
+                is_fs_root.append(bool((req.get("forceSwitch") or [False])[0]))
 
-            if opp_wire_bufs:
-                full_prs = _eval_opp_priors_bytes(opp_model, opp_encoder, dev, opp_wire_bufs, opp_wire_acts)
-                for (b, w_i), acts, pr in zip(opp_wire_coords, opp_wire_acts, full_prs):
-                    order = _prune_top_p(pr, search_cfg.max_opp_actions, search_cfg.opp_cum_prob)
-                    opp_acts_pruned[(b, w_i)] = [acts[int(k)] for k in order]
-                    sub = pr[order]
-                    opp_priors[(b, w_i)] = sub / np.sum(sub)
+            worlds_list: list[list[DeterminizedWorld]] = []
+            our_acts_list: list[list[Action]] = []
+            our_priors_list: list[np.ndarray] = []
+            trivial_idx: set[int] = set()
 
-        # Step 2: parallel Depth-1 expansion across ALL non-trivial (b, w_i).
-        d1_seeds = [f"{s},{s + 1},{s + 2},{s + 3}" for s in (rng.randrange(1, 1 << 30) for _ in range(luck_n))]
-        fs_seed = d1_seeds[0]
-        exp_tasks = []
-        exp_meta: list[tuple[int, int, list[str], list[str], list[str]]] = []
-        for b, p in enumerate(batch_pos):
-            if b in trivial_idx:
-                continue
-            our_choices = [a.to_choice() for a in our_acts_list[b]]
-            for w_i, w in enumerate(worlds_list[b]):
+            for b, p in enumerate(batch_pos):
+                if b in dropped_b:
+                    worlds_list.append([])
+                    our_acts_list.append([])
+                    our_priors_list.append(np.empty(0, dtype=np.float64))
+                    continue
+                acts = legal_lists[b]
+                if len(acts) == 1:
+                    trivial_idx.add(b)
+                    worlds_list.append([])
+                    our_acts_list.append(acts)
+                    our_priors_list.append(np.ones(1, dtype=np.float64))
+                    continue
+                belief = OpponentBelief.from_obs(p.obs)
+                worlds = build_worlds(
+                    p.obs, belief, max_worlds=search_cfg.max_worlds, min_prob=search_cfg.min_world_prob, format_id=search_cfg.format_id
+                )
+                worlds_list.append(worlds)
                 if is_fs_root[b]:
-                    opp_choices = ["default"]
-                    seeds = [fs_seed]
+                    our_acts_list.append(acts)
+                    our_priors_list.append(_masked_softmax(root_logits[b], acts))
                 else:
-                    b_acts = opp_acts_pruned[(b, w_i)]
-                    opp_choices = [a.to_choice() for a in b_acts] if b_acts else ["pass"]
-                    seeds = d1_seeds
-                exp_tasks.append((
-                    w.snapshot_json,
-                    [],
-                    p.side,
-                    our_choices,
-                    opp_choices,
-                    seeds,
-                    w.reveal_mask_json,
-                    root_beliefs[b],
-                    4,
-                    search_cfg.patch_leaf_belief,
-                ))
-                exp_meta.append((b, w_i, our_choices, opp_choices, seeds))
+                    all_pr = _masked_softmax(root_logits[b], acts)
+                    order = _prune_top_p(all_pr, search_cfg.max_our_actions, search_cfg.our_cum_prob)
+                    sel = [acts[int(idx)] for idx in order]
+                    our_acts_list.append(sel)
+                    our_priors_list.append(_masked_softmax(root_logits[b], sel))
 
-        # Storage for Depth-1 matrices & non-terminal leaf metadata.
-        term_sums: list[list[np.ndarray]] = []
-        counts: list[list[np.ndarray]] = []
-        payoffs: list[list[np.ndarray]] = []
-        for b in range(b_n):
-            if b in trivial_idx:
-                term_sums.append([])
-                counts.append([])
-                payoffs.append([])
-                continue
-            ts_b, cnt_b, pay_b = [], [], []
-            n_a = len(our_acts_list[b])
-            for w_i in range(len(worlds_list[b])):
-                n_b = 1 if is_fs_root[b] else max(1, len(opp_acts_pruned[(b, w_i)]))
-                ts_b.append(np.zeros((n_a, n_b), dtype=np.float64))
-                cnt_b.append(np.zeros((n_a, n_b), dtype=np.int32))
-                pay_b.append(np.zeros((n_a, n_b), dtype=np.float64))
-            term_sums.append(ts_b)
-            counts.append(cnt_b)
-            payoffs.append(pay_b)
+            # Step 1: parallel prepare requests (+ opp wire states for non-fs) across ALL non-trivial (b, w_i).
+            prep_tasks = []
+            prep_map: list[tuple[int, int]] = []
+            for b, p in enumerate(batch_pos):
+                if b in dropped_b or b in trivial_idx:
+                    continue
+                opp_side = "p2" if p.side == "p1" else "p1"
+                for w_i, w in enumerate(worlds_list[b]):
+                    prep_tasks.append((w.snapshot_json, [], p.side, opp_side, not is_fs_root[b]))
+                    prep_map.append((b, w_i))
 
-        d1_wire_chunks: list[bytes] = []
-        d1_coords: list[tuple[int, int, int, int, str, str, str, bool]] = []  # (b, w_i, i, j, a_c, b_c, seed, is_fs)
-        d1_prevs: list[int] = []
-        d1_prefixes: list[list[torch.Tensor]] = []
-        cell_leaves: dict[tuple[int, int, int, int], list[int]] = {}
+            opp_wire_bufs: list[bytes] = []
+            opp_wire_acts: list[list[Action]] = []
+            opp_wire_coords: list[tuple[int, int]] = []
+            opp_acts_pruned: dict[tuple[int, int], list[Action]] = {}
+            opp_priors: dict[tuple[int, int], np.ndarray] = {}
 
-        if exp_tasks:
-            exp_res = ps.expand_snapshots_parallel(exp_tasks, native_enc, label_cfg.rust_threads)
-            for (b, w_i, our_c, opp_c, seeds), (ended, winners, my_fs, leaf_indices, py_bytes) in zip(exp_meta, exp_res):
-                p = batch_pos[b]
-                n_b = len(opp_c)
-                ln_s = len(seeds)
-                for cell_idx, is_end in enumerate(ended):
-                    rem = cell_idx // ln_s
-                    i = rem // n_b
-                    j = rem % n_b
-                    counts[b][w_i][i, j] += 1
-                    if is_end:
-                        term_sums[b][w_i][i, j] += _terminal_payoff(winners[cell_idx], p.side)
-                if leaf_indices:
-                    d1_wire_chunks.append(py_bytes)
-                    pref = prefix_list[b][-(window - 1) :] if window > 1 else []
-                    for cell_idx in leaf_indices:
+            if prep_tasks:
+                prep_res = _call_parallel_resilient(
+                    ps.prepare_worlds_parallel, prep_tasks, opp_native_enc, label_cfg.rust_threads
+                )
+                by_b: dict[int, list[tuple[int, bool, Any]]] = {}
+                for (b, w_i), item in zip(prep_map, prep_res):
+                    by_b.setdefault(b, []).append((w_i, item[0], item[1]))
+
+                for b, entries in by_b.items():
+                    surviving: list[tuple[DeterminizedWorld, list[Action], str | None, bytes | None, bool]] = []
+                    first_err: str | None = None
+                    for w_i, ok, res in entries:
+                        if not ok:
+                            if first_err is None:
+                                first_err = _classify_rust_error(str(res))
+                            continue
+                        my_req, opp_req, opp_bytes, ended, _win, _fs = res
+                        if ended or not my_req:
+                            if first_err is None:
+                                first_err = "ended_at_root"
+                            continue
+                        my_rust_acts = legal_actions(json.loads(my_req))
+                        if not my_rust_acts:
+                            if first_err is None:
+                                first_err = "no_rust_legal_actions"
+                            continue
+                        surviving.append((worlds_list[b][w_i], my_rust_acts, opp_req, opp_bytes, ended))
+
+                    if not surviving:
+                        _mark_drop(b, first_err or "prep_failed")
+                        continue
+
+                    common_idx = set.intersection(*({a.index for a in s[1]} for s in surviving))
+                    kept_acts = [a for a in our_acts_list[b] if a.index in common_idx]
+                    if not kept_acts:
+                        kept_acts = [a for a in legal_lists[b] if a.index in common_idx][: search_cfg.max_our_actions]
+                    if not kept_acts:
+                        _mark_drop(b, "no_rust_legal_actions")
+                        continue
+
+                    if len(kept_acts) != len(our_acts_list[b]):
+                        our_acts_list[b] = kept_acts
+                        our_priors_list[b] = _masked_softmax(root_logits[b], kept_acts)
+
+                    tot_w = sum(s[0].weight for s in surviving)
+                    new_worlds: list[DeterminizedWorld] = []
+                    for new_wi, (w, _my_a, opp_req, opp_bytes, ended) in enumerate(surviving):
+                        nw = (w.weight / tot_w) if tot_w > 0.0 else (1.0 / len(surviving))
+                        new_worlds.append(DeterminizedWorld(nw, w.snapshot_json, w.reveal_mask_json, w.opp_active_set))
+                        if not is_fs_root[b]:
+                            acts = legal_actions(json.loads(opp_req)) if (not ended and opp_req) else []
+                            if acts and opp_bytes is not None:
+                                opp_wire_bufs.append(opp_bytes)
+                                opp_wire_acts.append(acts)
+                                opp_wire_coords.append((b, new_wi))
+                            else:
+                                opp_acts_pruned[(b, new_wi)] = []
+                                opp_priors[(b, new_wi)] = np.ones(1, dtype=np.float64)
+                    worlds_list[b] = new_worlds
+
+                if opp_wire_bufs:
+                    full_prs = _eval_opp_priors_bytes(opp_model, opp_encoder, dev, opp_wire_bufs, opp_wire_acts)
+                    for (b, w_i), acts, pr in zip(opp_wire_coords, opp_wire_acts, full_prs):
+                        order = _prune_top_p(pr, search_cfg.max_opp_actions, search_cfg.opp_cum_prob)
+                        opp_acts_pruned[(b, w_i)] = [acts[int(k)] for k in order]
+                        sub = pr[order]
+                        opp_priors[(b, w_i)] = sub / np.sum(sub)
+
+            # Step 2: parallel Depth-1 expansion across ALL surviving non-trivial (b, w_i).
+            d1_seeds = [f"{s},{s + 1},{s + 2},{s + 3}" for s in (rng.randrange(1, 1 << 30) for _ in range(luck_n))]
+            fs_seed = d1_seeds[0]
+            exp_tasks = []
+            exp_meta: list[tuple[int, int, list[str], list[str], list[str]]] = []
+            for b, p in enumerate(batch_pos):
+                if b in dropped_b or b in trivial_idx:
+                    continue
+                our_choices = [a.to_choice() for a in our_acts_list[b]]
+                for w_i, w in enumerate(worlds_list[b]):
+                    if is_fs_root[b]:
+                        opp_choices = ["default"]
+                        seeds = [fs_seed]
+                    else:
+                        b_acts = opp_acts_pruned[(b, w_i)]
+                        opp_choices = [a.to_choice() for a in b_acts] if b_acts else ["pass"]
+                        seeds = d1_seeds
+                    exp_tasks.append((
+                        w.snapshot_json,
+                        [],
+                        p.side,
+                        our_choices,
+                        opp_choices,
+                        seeds,
+                        w.reveal_mask_json,
+                        root_beliefs[b],
+                        4,
+                        search_cfg.patch_leaf_belief,
+                    ))
+                    exp_meta.append((b, w_i, our_choices, opp_choices, seeds))
+
+            term_sums: list[list[np.ndarray]] = [[] for _ in range(b_n)]
+            counts: list[list[np.ndarray]] = [[] for _ in range(b_n)]
+            payoffs: list[list[np.ndarray]] = [[] for _ in range(b_n)]
+            for b in range(b_n):
+                if b in dropped_b or b in trivial_idx:
+                    continue
+                n_a = len(our_acts_list[b])
+                for w_i in range(len(worlds_list[b])):
+                    n_b = 1 if is_fs_root[b] else max(1, len(opp_acts_pruned[(b, w_i)]))
+                    term_sums[b].append(np.zeros((n_a, n_b), dtype=np.float64))
+                    counts[b].append(np.zeros((n_a, n_b), dtype=np.int32))
+                    payoffs[b].append(np.zeros((n_a, n_b), dtype=np.float64))
+
+            d1_wire_chunks: list[bytes] = []
+            d1_coords: list[tuple[int, int, int, int, str, str, str, bool]] = []
+            d1_prevs: list[int] = []
+            d1_prefixes: list[list[torch.Tensor]] = []
+            cell_leaves: dict[tuple[int, int, int, int], list[int]] = {}
+
+            if exp_tasks:
+                exp_res = _call_parallel_resilient(
+                    ps.expand_snapshots_parallel, exp_tasks, native_enc, label_cfg.rust_threads
+                )
+                for (b, _w_i, _oc, _opc, _sds), (ok, res) in zip(exp_meta, exp_res):
+                    if not ok:
+                        _mark_drop(b, _classify_rust_error(str(res)))
+
+                for (b, w_i, our_c, opp_c, seeds), (ok, res) in zip(exp_meta, exp_res):
+                    if not ok or b in dropped_b:
+                        continue
+                    ended, winners, my_fs, leaf_indices, py_bytes = res
+                    p = batch_pos[b]
+                    n_b = len(opp_c)
+                    ln_s = len(seeds)
+                    for cell_idx, is_end in enumerate(ended):
                         rem = cell_idx // ln_s
                         i = rem // n_b
                         j = rem % n_b
-                        s_idx = cell_idx % ln_s
-                        g_idx = len(d1_coords)
-                        d1_coords.append((b, w_i, i, j, our_c[i], opp_c[j], seeds[s_idx], bool(my_fs[cell_idx])))
-                        d1_prevs.append(our_acts_list[b][i].index)
-                        d1_prefixes.append(pref)
-                        cell_leaves.setdefault((b, w_i, i, j), []).append(g_idx)
+                        counts[b][w_i][i, j] += 1
+                        if is_end:
+                            term_sums[b][w_i][i, j] += _terminal_payoff(winners[cell_idx], p.side)
+                    if leaf_indices:
+                        d1_wire_chunks.append(py_bytes)
+                        pref = prefix_list[b][-(window - 1) :] if window > 1 else []
+                        for cell_idx in leaf_indices:
+                            rem = cell_idx // ln_s
+                            i = rem // n_b
+                            j = rem % n_b
+                            s_idx = cell_idx % ln_s
+                            g_idx = len(d1_coords)
+                            d1_coords.append((b, w_i, i, j, our_c[i], opp_c[j], seeds[s_idx], bool(my_fs[cell_idx])))
+                            d1_prevs.append(our_acts_list[b][i].index)
+                            d1_prefixes.append(pref)
+                            cell_leaves.setdefault((b, w_i, i, j), []).append(g_idx)
 
-        need_d2 = search_cfg.depth >= 2 and bool(d1_coords)
-        d1_logits = None
-        d1_steps = None
-        backed_vals = np.empty(0, dtype=np.float64)
-        if d1_coords:
-            d1_batch = encoder.decode_worker_contiguous(b"".join(d1_wire_chunks), len(d1_coords))
-            if need_d2:
-                backed_vals, d1_logits, d1_steps = _eval_leaves_var_hist(
-                    model, dev, d1_batch, d1_prevs, d1_prefixes, return_policy=True
-                )
-            else:
-                backed_vals = _eval_leaves_var_hist(
-                    model, dev, d1_batch, d1_prevs, d1_prefixes, return_policy=False
-                )
-
-        def _recompute_payoffs(b_idxs: Sequence[int]) -> None:
-            for b in b_idxs:
-                for w_i in range(len(worlds_list[b])):
-                    payoffs[b][w_i][:, :] = term_sums[b][w_i]
-            for g_idx, (b, w_i, i, j, *_rest) in enumerate(d1_coords):
-                if b in b_idxs:
-                    payoffs[b][w_i][i, j] += float(backed_vals[g_idx])
-            for b in b_idxs:
-                for w_i in range(len(worlds_list[b])):
-                    payoffs[b][w_i] /= np.maximum(counts[b][w_i], 1)
-
-        non_trivial = [b for b in range(b_n) if b not in trivial_idx]
-        _recompute_payoffs(non_trivial)
-
-        # Step 3: Solve Depth-1 for every non-trivial position.
-        d1_results: dict[int, tuple[np.ndarray, float, list[np.ndarray]]] = {}
-        for b in non_trivial:
-            ww = np.array([w.weight for w in worlds_list[b]], dtype=np.float64)
-            ww_norm = ww / np.sum(ww)
-            if is_fs_root[b]:
-                scores = np.zeros(len(our_acts_list[b]), dtype=np.float64)
-                for w_i in range(len(worlds_list[b])):
-                    scores += ww_norm[w_i] * payoffs[b][w_i][:, 0]
-                pi, val = _solve_fs_vector(scores, our_priors_list[b], search_cfg.lam_me)
-                d1_results[b] = (pi, val, [])
-            else:
-                res = solve_bayesian_game(
-                    world_weights=ww,
-                    payoffs=payoffs[b],
-                    opp_priors=[opp_priors[(b, w_i)] for w_i in range(len(worlds_list[b]))],
-                    prior_weight=search_cfg.prior_weight,
-                    iters=search_cfg.solver_iters,
-                    our_prior=our_priors_list[b],
-                    lam_me=search_cfg.lam_me,
-                    lam_opp=search_cfg.lam_opp,
-                )
-                d1_results[b] = (res.policy, res.value, res.opp_policies)
-
-        # Step 4: Selective Depth-2 batched across all non-trivial close positions in the batch.
-        if need_d2 and d1_logits is not None and d1_steps is not None:
-            d2_nodes: list[tuple[int, int, int, int, int, str, str, str, bool]] = []
-            deepened_bs: set[int] = set()
-            for b in non_trivial:
-                pol1, _val1, opp_pols = d1_results[b]
-                if float(np.max(pol1)) >= search_cfg.d2_trigger_prob:
-                    continue
-                if is_fs_root[b]:
-                    cands_fs = []
-                    for g_idx, (cb, w_i, i, j, ac, bc, sd, cfs) in enumerate(d1_coords):
-                        if cb == b:
-                            prio = worlds_list[b][w_i].weight * float(pol1[i])
-                            cands_fs.append((prio, g_idx, w_i, i, j, ac, bc, sd, cfs))
-                    cands_fs.sort(key=lambda t: t[0], reverse=True)
-                    for _p, g_idx, w_i, i, j, ac, bc, sd, cfs in cands_fs[: search_cfg.d2_max_nodes]:
-                        d2_nodes.append((b, w_i, i, j, g_idx, ac, bc, sd, cfs))
+            need_d2 = search_cfg.depth >= 2 and bool(d1_coords)
+            d1_logits = None
+            d1_steps = None
+            backed_vals = np.empty(0, dtype=np.float64)
+            if d1_coords:
+                d1_batch = encoder.decode_worker_contiguous(b"".join(d1_wire_chunks), len(d1_coords))
+                if need_d2:
+                    backed_vals, d1_logits, d1_steps = _eval_leaves_var_hist(
+                        model, dev, d1_batch, d1_prevs, d1_prefixes, return_policy=True
+                    )
                 else:
-                    top_ours = [int(k) for k in np.argsort(-pol1)[: search_cfg.d2_our_actions]]
-                    cands = []
-                    for w_i, w in enumerate(worlds_list[b]):
-                        top_opps = [int(k) for k in np.argsort(-opp_pols[w_i])[: search_cfg.d2_opp_actions]]
-                        for i in top_ours:
-                            for j in top_opps:
-                                for g_idx in cell_leaves.get((b, w_i, i, j), ()):
-                                    prio = w.weight * float(pol1[i]) * float(opp_pols[w_i][j])
-                                    cands.append((prio, w_i, i, j, g_idx))
-                    cands.sort(key=lambda t: t[0], reverse=True)
-                    for _p, w_i, i, j, g_idx in cands[: search_cfg.d2_max_nodes]:
-                        _, _, _, _, ac, bc, sd, cfs = d1_coords[g_idx]
-                        d2_nodes.append((b, w_i, i, j, g_idx, ac, bc, sd, cfs))
+                    backed_vals = _eval_leaves_var_hist(
+                        model, dev, d1_batch, d1_prevs, d1_prefixes, return_policy=False
+                    )
 
-            if d2_nodes:
-                d2_prep_tasks = []
-                for b, w_i, _i, _j, _g, ac, bc, sd, _cfs in d2_nodes:
-                    p = batch_pos[b]
-                    opp_side = "p2" if p.side == "p1" else "p1"
-                    d2_prep_tasks.append((worlds_list[b][w_i].snapshot_json, [(ac, bc, sd)], p.side, opp_side, True))
-                d2_prep_res = ps.prepare_worlds_parallel(d2_prep_tasks, opp_native_enc, label_cfg.rust_threads)
+            def _recompute_payoffs(b_idxs: Sequence[int]) -> None:
+                idx_set = set(b_idxs)
+                for b in b_idxs:
+                    for w_i in range(len(worlds_list[b])):
+                        payoffs[b][w_i][:, :] = term_sums[b][w_i]
+                for g_idx, (b, w_i, i, j, *_rest) in enumerate(d1_coords):
+                    if b in idx_set:
+                        payoffs[b][w_i][i, j] += float(backed_vals[g_idx])
+                for b in b_idxs:
+                    for w_i in range(len(worlds_list[b])):
+                        payoffs[b][w_i] /= np.maximum(counts[b][w_i], 1)
 
-                d2_active_specs: list[dict[str, Any]] = []
-                d2_opp_bufs: list[bytes] = []
-                d2_opp_acts_in: list[list[Action]] = []
-                d2_opp_spec_idx: list[int] = []
+            non_trivial = [b for b in range(b_n) if b not in dropped_b and b not in trivial_idx]
+            _recompute_payoffs(non_trivial)
 
-                for node_tuple, (my_req, opp_req, opp_bytes, ended, _win, is_fs_actual) in zip(d2_nodes, d2_prep_res):
-                    b, w_i, _i, _j, g_idx, ac, bc, sd, _cfs = node_tuple
-                    if ended or not my_req:
+            # Step 3: Solve Depth-1 for every surviving non-trivial position.
+            d1_results: dict[int, tuple[np.ndarray, float, list[np.ndarray]]] = {}
+            for b in non_trivial:
+                ww = np.array([w.weight for w in worlds_list[b]], dtype=np.float64)
+                ww_norm = ww / np.sum(ww)
+                if is_fs_root[b]:
+                    scores = np.zeros(len(our_acts_list[b]), dtype=np.float64)
+                    for w_i in range(len(worlds_list[b])):
+                        scores += ww_norm[w_i] * payoffs[b][w_i][:, 0]
+                    pi, val = _solve_fs_vector(scores, our_priors_list[b], search_cfg.lam_me)
+                    d1_results[b] = (pi, val, [])
+                else:
+                    res = solve_bayesian_game(
+                        world_weights=ww,
+                        payoffs=payoffs[b],
+                        opp_priors=[opp_priors[(b, w_i)] for w_i in range(len(worlds_list[b]))],
+                        prior_weight=search_cfg.prior_weight,
+                        iters=search_cfg.solver_iters,
+                        our_prior=our_priors_list[b],
+                        lam_me=search_cfg.lam_me,
+                        lam_opp=search_cfg.lam_opp,
+                    )
+                    d1_results[b] = (res.policy, res.value, res.opp_policies)
+
+            # Step 4: Selective Depth-2 batched across all non-trivial close positions in the batch.
+            if need_d2 and d1_logits is not None and d1_steps is not None and non_trivial:
+                d2_nodes: list[tuple[int, int, int, int, int, str, str, str, bool]] = []
+                deepened_bs: set[int] = set()
+                for b in non_trivial:
+                    pol1, _val1, opp_pols = d1_results[b]
+                    if float(np.max(pol1)) >= search_cfg.d2_trigger_prob:
                         continue
-                    our_all_d2 = legal_actions(json.loads(my_req))
-                    if not our_all_d2:
-                        continue
-                    row_l = d1_logits[g_idx]
-                    ranked = sorted(our_all_d2, key=lambda a: float(row_l[a.index]), reverse=True)
-                    our_d2 = ranked[: search_cfg.d2_branch_ours]
-                    our_d2_prior = _masked_softmax(row_l, our_d2)
-                    spec_idx = len(d2_active_specs)
-                    opp_all_d2 = legal_actions(json.loads(opp_req)) if (not is_fs_actual and opp_req) else []
-                    d2_active_specs.append({
-                        "b": b,
-                        "w_i": w_i,
-                        "g_idx": g_idx,
-                        "ac": ac,
-                        "bc": bc,
-                        "sd": sd,
-                        "is_fs": is_fs_actual,
-                        "our_acts": our_d2,
-                        "our_prior": our_d2_prior,
-                        "opp_all": opp_all_d2,
-                        "opp_prior": np.ones(1, dtype=np.float64),
-                        "opp_choices": ["default"] if is_fs_actual else ["pass"],
-                    })
-                    if not is_fs_actual and opp_all_d2 and opp_bytes is not None:
-                        d2_opp_bufs.append(opp_bytes)
-                        d2_opp_acts_in.append(opp_all_d2)
-                        d2_opp_spec_idx.append(spec_idx)
+                    if is_fs_root[b]:
+                        cands_fs = []
+                        for g_idx, (cb, w_i, i, j, ac, bc, sd, cfs) in enumerate(d1_coords):
+                            if cb == b:
+                                prio = worlds_list[b][w_i].weight * float(pol1[i])
+                                cands_fs.append((prio, g_idx, w_i, i, j, ac, bc, sd, cfs))
+                        cands_fs.sort(key=lambda t: t[0], reverse=True)
+                        for _p, g_idx, w_i, i, j, ac, bc, sd, cfs in cands_fs[: search_cfg.d2_max_nodes]:
+                            d2_nodes.append((b, w_i, i, j, g_idx, ac, bc, sd, cfs))
+                    else:
+                        top_ours = [int(k) for k in np.argsort(-pol1)[: search_cfg.d2_our_actions]]
+                        cands = []
+                        for w_i, w in enumerate(worlds_list[b]):
+                            top_opps = [int(k) for k in np.argsort(-opp_pols[w_i])[: search_cfg.d2_opp_actions]]
+                            for i in top_ours:
+                                for j in top_opps:
+                                    for g_idx in cell_leaves.get((b, w_i, i, j), ()):
+                                        prio = w.weight * float(pol1[i]) * float(opp_pols[w_i][j])
+                                        cands.append((prio, w_i, i, j, g_idx))
+                        cands.sort(key=lambda t: t[0], reverse=True)
+                        for _p, w_i, i, j, g_idx in cands[: search_cfg.d2_max_nodes]:
+                            _, _, _, _, ac, bc, sd, cfs = d1_coords[g_idx]
+                            d2_nodes.append((b, w_i, i, j, g_idx, ac, bc, sd, cfs))
 
-                if d2_opp_bufs:
-                    opp_d2_prs = _eval_opp_priors_bytes(opp_model, opp_encoder, dev, d2_opp_bufs, d2_opp_acts_in)
-                    for sp_idx, acts_d2, pr_d2 in zip(d2_opp_spec_idx, d2_opp_acts_in, opp_d2_prs):
-                        order = np.argsort(-pr_d2)[: search_cfg.d2_branch_opps]
-                        sel_opp = [acts_d2[int(k)] for k in order]
-                        sub = pr_d2[order]
-                        d2_active_specs[sp_idx]["opp_prior"] = sub / np.sum(sub)
-                        d2_active_specs[sp_idx]["opp_choices"] = [a.to_choice() for a in sel_opp]
-
-                if d2_active_specs:
-                    s2 = rng.randrange(1, 1 << 30)
-                    d2_seed = f"{s2},{s2 + 1},{s2 + 2},{s2 + 3}"
-                    d2_exp_tasks = []
-                    for sp in d2_active_specs:
-                        b = sp["b"]
-                        w = worlds_list[b][sp["w_i"]]
-                        d2_exp_tasks.append((
-                            w.snapshot_json,
-                            [(sp["ac"], sp["bc"], sp["sd"])],
-                            batch_pos[b].side,
-                            [a.to_choice() for a in sp["our_acts"]],
-                            sp["opp_choices"],
-                            [d2_seed],
-                            w.reveal_mask_json,
-                            root_beliefs[b],
-                            4,
-                            search_cfg.patch_leaf_belief,
-                        ))
-                    d2_exp_res = ps.expand_snapshots_parallel(d2_exp_tasks, native_enc, label_cfg.rust_threads)
-
-                    d2_pay_mats: list[np.ndarray] = []
-                    d2_wire_chunks: list[bytes] = []
-                    d2_targets: list[tuple[int, int, int]] = []
-                    d2_prevs: list[int] = []
-                    d2_prefixes: list[list[torch.Tensor]] = []
-
-                    for sp_idx, (sp, (ended, winners, _mfs, leaf_indices, py_bytes)) in enumerate(
-                        zip(d2_active_specs, d2_exp_res)
-                    ):
-                        b = sp["b"]
+                if d2_nodes:
+                    d2_prep_tasks = []
+                    for b, w_i, _i, _j, _g, ac, bc, sd, _cfs in d2_nodes:
                         p = batch_pos[b]
-                        n_o = len(sp["our_acts"])
-                        n_b = len(sp["opp_choices"])
-                        mat = np.zeros((n_o, n_b), dtype=np.float64)
-                        for cell_idx, is_end in enumerate(ended):
-                            if is_end:
-                                a2 = cell_idx // n_b
-                                b2 = cell_idx % n_b
-                                mat[a2, b2] = _terminal_payoff(winners[cell_idx], p.side)
-                        d2_pay_mats.append(mat)
-                        if leaf_indices:
-                            d2_wire_chunks.append(py_bytes)
-                            g_idx = sp["g_idx"]
-                            base_pref = prefix_list[b][-(window - 2) :] if window > 2 else []
-                            pref_d2 = base_pref + [d1_steps[g_idx]]
-                            for cell_idx in leaf_indices:
-                                a2 = cell_idx // n_b
-                                b2 = cell_idx % n_b
-                                d2_targets.append((sp_idx, a2, b2))
-                                d2_prevs.append(sp["our_acts"][a2].index)
-                                d2_prefixes.append(pref_d2)
+                        opp_side = "p2" if p.side == "p1" else "p1"
+                        d2_prep_tasks.append((worlds_list[b][w_i].snapshot_json, [(ac, bc, sd)], p.side, opp_side, True))
+                    d2_prep_res = _call_parallel_resilient(
+                        ps.prepare_worlds_parallel, d2_prep_tasks, opp_native_enc, label_cfg.rust_threads
+                    )
 
-                    if d2_prevs:
-                        d2_batch = encoder.decode_worker_contiguous(b"".join(d2_wire_chunks), len(d2_prevs))
-                        d2_vals = _eval_leaves_var_hist(model, dev, d2_batch, d2_prevs, d2_prefixes, return_policy=False)
-                        for (sp_idx, a2, b2), val in zip(d2_targets, d2_vals):
-                            d2_pay_mats[sp_idx][a2, b2] = float(val)
+                    d2_active_specs: list[dict[str, Any]] = []
+                    d2_opp_bufs: list[bytes] = []
+                    d2_opp_acts_in: list[list[Action]] = []
+                    d2_opp_spec_idx: list[int] = []
 
-                    solve_iters = min(80, search_cfg.solver_iters)
-                    batch_mats, batch_ours, batch_opps, batch_gidxs = [], [], [], []
-                    for sp, mat in zip(d2_active_specs, d2_pay_mats):
-                        g_idx = sp["g_idx"]
-                        deepened_bs.add(sp["b"])
-                        if sp["is_fs"]:
-                            _pi_fs, val_fs = _solve_fs_vector(mat[:, 0], sp["our_prior"], search_cfg.lam_me)
-                            backed_vals[g_idx] = val_fs
-                        else:
-                            batch_mats.append(mat)
-                            batch_ours.append(sp["our_prior"])
-                            batch_opps.append(sp["opp_prior"])
-                            batch_gidxs.append(g_idx)
-                    if batch_mats:
-                        b_vals = solve_pikl_batch(
-                            batch_mats, batch_ours, batch_opps, lam_me=search_cfg.lam_me, lam_opp=search_cfg.lam_opp, iters=solve_iters
+                    for node_tuple, (ok, prep_item) in zip(d2_nodes, d2_prep_res):
+                        if not ok:
+                            continue
+                        my_req, opp_req, opp_bytes, ended, _win, is_fs_actual = prep_item
+                        b, w_i, _i, _j, g_idx, ac, bc, sd, _cfs = node_tuple
+                        if ended or not my_req:
+                            continue
+                        our_all_d2 = legal_actions(json.loads(my_req))
+                        if not our_all_d2:
+                            continue
+                        row_l = d1_logits[g_idx]
+                        ranked = sorted(our_all_d2, key=lambda a: float(row_l[a.index]), reverse=True)
+                        our_d2 = ranked[: search_cfg.d2_branch_ours]
+                        our_d2_prior = _masked_softmax(row_l, our_d2)
+                        spec_idx = len(d2_active_specs)
+                        opp_all_d2 = legal_actions(json.loads(opp_req)) if (not is_fs_actual and opp_req) else []
+                        d2_active_specs.append({
+                            "b": b,
+                            "w_i": w_i,
+                            "g_idx": g_idx,
+                            "ac": ac,
+                            "bc": bc,
+                            "sd": sd,
+                            "is_fs": is_fs_actual,
+                            "our_acts": our_d2,
+                            "our_prior": our_d2_prior,
+                            "opp_all": opp_all_d2,
+                            "opp_prior": np.ones(1, dtype=np.float64),
+                            "opp_choices": ["default"] if is_fs_actual else ["pass"],
+                        })
+                        if not is_fs_actual and opp_all_d2 and opp_bytes is not None:
+                            d2_opp_bufs.append(opp_bytes)
+                            d2_opp_acts_in.append(opp_all_d2)
+                            d2_opp_spec_idx.append(spec_idx)
+
+                    if d2_opp_bufs:
+                        opp_d2_prs = _eval_opp_priors_bytes(opp_model, opp_encoder, dev, d2_opp_bufs, d2_opp_acts_in)
+                        for sp_idx, acts_d2, pr_d2 in zip(d2_opp_spec_idx, d2_opp_acts_in, opp_d2_prs):
+                            order = np.argsort(-pr_d2)[: search_cfg.d2_branch_opps]
+                            sel_opp = [acts_d2[int(k)] for k in order]
+                            sub = pr_d2[order]
+                            d2_active_specs[sp_idx]["opp_prior"] = sub / np.sum(sub)
+                            d2_active_specs[sp_idx]["opp_choices"] = [a.to_choice() for a in sel_opp]
+
+                    if d2_active_specs:
+                        s2 = rng.randrange(1, 1 << 30)
+                        d2_seed = f"{s2},{s2 + 1},{s2 + 2},{s2 + 3}"
+                        d2_exp_tasks = []
+                        for sp in d2_active_specs:
+                            b = sp["b"]
+                            w = worlds_list[b][sp["w_i"]]
+                            d2_exp_tasks.append((
+                                w.snapshot_json,
+                                [(sp["ac"], sp["bc"], sp["sd"])],
+                                batch_pos[b].side,
+                                [a.to_choice() for a in sp["our_acts"]],
+                                sp["opp_choices"],
+                                [d2_seed],
+                                w.reveal_mask_json,
+                                root_beliefs[b],
+                                4,
+                                search_cfg.patch_leaf_belief,
+                            ))
+                        d2_exp_res = _call_parallel_resilient(
+                            ps.expand_snapshots_parallel, d2_exp_tasks, native_enc, label_cfg.rust_threads
                         )
-                        for g_idx, bv in zip(batch_gidxs, b_vals):
-                            backed_vals[g_idx] = float(bv)
 
-                    if deepened_bs:
-                        deep_list = sorted(deepened_bs)
-                        _recompute_payoffs(deep_list)
-                        for b in deep_list:
-                            ww = np.array([w.weight for w in worlds_list[b]], dtype=np.float64)
-                            ww_norm = ww / np.sum(ww)
-                            if is_fs_root[b]:
-                                scores = np.zeros(len(our_acts_list[b]), dtype=np.float64)
-                                for w_i in range(len(worlds_list[b])):
-                                    scores += ww_norm[w_i] * payoffs[b][w_i][:, 0]
-                                pi, val = _solve_fs_vector(scores, our_priors_list[b], search_cfg.lam_me)
-                                d1_results[b] = (pi, val, [])
+                        ok_specs: list[dict[str, Any]] = []
+                        d2_pay_mats: list[np.ndarray] = []
+                        d2_wire_chunks: list[bytes] = []
+                        d2_targets: list[tuple[int, int, int]] = []
+                        d2_prevs: list[int] = []
+                        d2_prefixes: list[list[torch.Tensor]] = []
+
+                        for sp, (ok, res_exp) in zip(d2_active_specs, d2_exp_res):
+                            if not ok:
+                                continue
+                            ended, winners, _mfs, leaf_indices, py_bytes = res_exp
+                            ok_idx = len(ok_specs)
+                            ok_specs.append(sp)
+                            b = sp["b"]
+                            p = batch_pos[b]
+                            n_o = len(sp["our_acts"])
+                            n_b = len(sp["opp_choices"])
+                            mat = np.zeros((n_o, n_b), dtype=np.float64)
+                            for cell_idx, is_end in enumerate(ended):
+                                if is_end:
+                                    a2 = cell_idx // n_b
+                                    b2 = cell_idx % n_b
+                                    mat[a2, b2] = _terminal_payoff(winners[cell_idx], p.side)
+                            d2_pay_mats.append(mat)
+                            if leaf_indices:
+                                d2_wire_chunks.append(py_bytes)
+                                g_idx = sp["g_idx"]
+                                base_pref = prefix_list[b][-(window - 2) :] if window > 2 else []
+                                pref_d2 = base_pref + [d1_steps[g_idx]]
+                                for cell_idx in leaf_indices:
+                                    a2 = cell_idx // n_b
+                                    b2 = cell_idx % n_b
+                                    d2_targets.append((ok_idx, a2, b2))
+                                    d2_prevs.append(sp["our_acts"][a2].index)
+                                    d2_prefixes.append(pref_d2)
+
+                        if d2_prevs:
+                            d2_batch = encoder.decode_worker_contiguous(b"".join(d2_wire_chunks), len(d2_prevs))
+                            d2_vals = _eval_leaves_var_hist(model, dev, d2_batch, d2_prevs, d2_prefixes, return_policy=False)
+                            for (ok_idx, a2, b2), val in zip(d2_targets, d2_vals):
+                                d2_pay_mats[ok_idx][a2, b2] = float(val)
+
+                        solve_iters = min(80, search_cfg.solver_iters)
+                        batch_mats, batch_ours, batch_opps, batch_gidxs = [], [], [], []
+                        for sp, mat in zip(ok_specs, d2_pay_mats):
+                            g_idx = sp["g_idx"]
+                            deepened_bs.add(sp["b"])
+                            if sp["is_fs"]:
+                                _pi_fs, val_fs = _solve_fs_vector(mat[:, 0], sp["our_prior"], search_cfg.lam_me)
+                                backed_vals[g_idx] = val_fs
                             else:
-                                res = solve_bayesian_game(
-                                    world_weights=ww,
-                                    payoffs=payoffs[b],
-                                    opp_priors=[opp_priors[(b, w_i)] for w_i in range(len(worlds_list[b]))],
-                                    prior_weight=search_cfg.prior_weight,
-                                    iters=search_cfg.solver_iters,
-                                    our_prior=our_priors_list[b],
-                                    lam_me=search_cfg.lam_me,
-                                    lam_opp=search_cfg.lam_opp,
-                                )
-                                d1_results[b] = (res.policy, res.value, res.opp_policies)
+                                batch_mats.append(mat)
+                                batch_ours.append(sp["our_prior"])
+                                batch_opps.append(sp["opp_prior"])
+                                batch_gidxs.append(g_idx)
+                        if batch_mats:
+                            b_vals = solve_pikl_batch(
+                                batch_mats, batch_ours, batch_opps, lam_me=search_cfg.lam_me, lam_opp=search_cfg.lam_opp, iters=solve_iters
+                            )
+                            for g_idx, bv in zip(batch_gidxs, b_vals):
+                                backed_vals[g_idx] = float(bv)
 
-        # Build verified LabeledPositions.
-        for b, p in enumerate(batch_pos):
-            mask = root_masks[b]
-            pi_full = np.zeros(N_ACTIONS, dtype=np.float32)
-            if b in trivial_idx:
-                act0 = our_acts_list[b][0]
-                pi_full[act0.index] = 1.0
-                v_s = float(np.clip(root_vals[b], 0.0, 1.0))
-            else:
-                pol, val, _ = d1_results[b]
-                for act, prob in zip(our_acts_list[b], pol):
-                    pi_full[act.index] = float(prob)
-                s_pi = float(pi_full.sum())
-                if s_pi > 0.0:
-                    pi_full /= s_pi
-                v_s = float(np.clip(val, 0.0, 1.0))
-            _verify_labeled(pi_full, v_s, mask)
-            out.append(LabeledPosition(p.history_wire, p.prev_actions, pi_full, v_s, p.outcome, mask))
+                        if deepened_bs:
+                            deep_list = sorted(deepened_bs)
+                            _recompute_payoffs(deep_list)
+                            for b in deep_list:
+                                ww = np.array([w.weight for w in worlds_list[b]], dtype=np.float64)
+                                ww_norm = ww / np.sum(ww)
+                                if is_fs_root[b]:
+                                    scores = np.zeros(len(our_acts_list[b]), dtype=np.float64)
+                                    for w_i in range(len(worlds_list[b])):
+                                        scores += ww_norm[w_i] * payoffs[b][w_i][:, 0]
+                                    pi, val = _solve_fs_vector(scores, our_priors_list[b], search_cfg.lam_me)
+                                    d1_results[b] = (pi, val, [])
+                                else:
+                                    res = solve_bayesian_game(
+                                        world_weights=ww,
+                                        payoffs=payoffs[b],
+                                        opp_priors=[opp_priors[(b, w_i)] for w_i in range(len(worlds_list[b]))],
+                                        prior_weight=search_cfg.prior_weight,
+                                        iters=search_cfg.solver_iters,
+                                        our_prior=our_priors_list[b],
+                                        lam_me=search_cfg.lam_me,
+                                        lam_opp=search_cfg.lam_opp,
+                                    )
+                                    d1_results[b] = (res.policy, res.value, res.opp_policies)
 
+            # Build verified LabeledPositions and tally drop reasons.
+            for b, p in enumerate(batch_pos):
+                if b in dropped_b:
+                    reason = dropped_b[b]
+                    drop_reasons[reason] = drop_reasons.get(reason, 0) + 1
+                    dropped_total += 1
+                    continue
+                mask = root_masks[b]
+                pi_full = np.zeros(N_ACTIONS, dtype=np.float32)
+                if b in trivial_idx:
+                    act0 = our_acts_list[b][0]
+                    pi_full[act0.index] = 1.0
+                    v_s = float(np.clip(root_vals[b], 0.0, 1.0))
+                else:
+                    pol, val, _ = d1_results[b]
+                    for act, prob in zip(our_acts_list[b], pol):
+                        pi_full[act.index] = float(prob)
+                    s_pi = float(pi_full.sum())
+                    if s_pi > 0.0:
+                        pi_full /= s_pi
+                    v_s = float(np.clip(val, 0.0, 1.0))
+                _verify_labeled(pi_full, v_s, mask)
+                out.append(LabeledPosition(p.history_wire, p.prev_actions, pi_full, v_s, p.outcome, mask))
+    finally:
+        if was_gc:
+            gc.enable()
+
+    if stats is not None:
+        stats["total"] = stats.get("total", 0) + n_tot
+        stats["labeled"] = stats.get("labeled", 0) + len(out)
+        stats["dropped"] = stats.get("dropped", 0) + dropped_total
     return out
+
+
+def label_positions(
+    positions: Sequence[SearchPosition],
+    ckpt_path: str | Path,
+    search_cfg: SearchConfig = SearchConfig(depth=2, max_worlds=4, max_our_actions=6, max_opp_actions=6),
+    label_cfg: LabelConfig = LabelConfig(),
+    opp_ckpt: str | Path | None = None,
+    device: str | torch.device = "cpu",
+    stats: dict[str, Any] | None = None,
+) -> list[LabeledPosition]:
+    """Label `positions` with batched multi-core Rust expansion + GPU Search Layer v2 targets."""
+    ctx = _load_label_ctx(ckpt_path, opp_ckpt, device)
+    rng = random.Random(label_cfg.seed)
+    return _label_positions_with_ctx(positions, ctx, search_cfg, label_cfg, rng, stats=stats)
+
+
+def label_positions_chunked(
+    positions: Sequence[SearchPosition],
+    ckpt_path: str | Path,
+    out_dir: str | Path,
+    search_cfg: SearchConfig = SearchConfig(depth=2, max_worlds=4, max_our_actions=6, max_opp_actions=6),
+    label_cfg: LabelConfig = LabelConfig(),
+    chunk_size: int = 2000,
+    opp_ckpt: str | Path | None = None,
+    device: str | torch.device = "cpu",
+    resume: bool = True,
+    progress: bool = True,
+) -> tuple[list[Path], dict[str, Any]]:
+    """Label `positions` in resumable atomic `shard_XXXX.pt` chunks without reloading checkpoints."""
+    c_size = max(1, int(chunk_size))
+    out_root = Path(out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
+    ctx = _load_label_ctx(ckpt_path, opp_ckpt, device)
+    n_tot = len(positions)
+    n_chunks = max(1, math.ceil(n_tot / c_size)) if n_tot > 0 else 0
+    shard_paths: list[Path] = []
+    agg_stats: dict[str, Any] = {"total": 0, "labeled": 0, "dropped": 0, "drop_reasons": {}, "resumed": 0}
+
+    for ci in range(n_chunks):
+        lo = ci * c_size
+        hi = min(n_tot, lo + c_size)
+        sub = positions[lo:hi]
+        shard_path = out_root / f"shard_{ci:04d}.pt"
+        shard_paths.append(shard_path)
+        if resume and shard_path.exists():
+            agg_stats["resumed"] += 1
+            if progress:
+                print(f"[shard {ci + 1}/{n_chunks}] skipped existing {shard_path.name}", flush=True)
+            continue
+
+        chunk_stats: dict[str, Any] = {}
+        chunk_lcfg = LabelConfig(
+            batch_size=label_cfg.batch_size,
+            rust_threads=label_cfg.rust_threads,
+            seed=label_cfg.seed + ci,
+        )
+        rng = random.Random(chunk_lcfg.seed)
+        t0 = time.perf_counter()
+        labeled = _label_positions_with_ctx(sub, ctx, search_cfg, chunk_lcfg, rng, stats=chunk_stats)
+        dt = time.perf_counter() - t0
+
+        tmp_path = out_root / f".{shard_path.name}.tmp"
+        save_labeled_shard(tmp_path, labeled)
+        tmp_path.replace(shard_path)
+
+        agg_stats["total"] += chunk_stats.get("total", 0)
+        agg_stats["labeled"] += chunk_stats.get("labeled", 0)
+        agg_stats["dropped"] += chunk_stats.get("dropped", 0)
+        for rk, rv in chunk_stats.get("drop_reasons", {}).items():
+            agg_stats["drop_reasons"][rk] = agg_stats["drop_reasons"].get(rk, 0) + rv
+
+        gc.collect()
+        if progress:
+            rate = len(sub) / max(dt, 1e-6)
+            print(
+                f"[shard {ci + 1}/{n_chunks}] labeled {len(labeled)}/{len(sub)} "
+                f"(dropped {chunk_stats.get('dropped', 0)}) in {dt:.1f}s ({rate:.1f} pos/s)",
+                flush=True,
+            )
+
+    return shard_paths, agg_stats
 
 
 def _collate_labeled_batch(
