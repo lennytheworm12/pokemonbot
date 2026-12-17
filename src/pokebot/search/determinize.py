@@ -92,7 +92,7 @@ def _build_own_side(obs: dict[str, Any]) -> dict[str, Any]:
             if rmoves:
                 moves = [m.get("id") or m.get("move") for m in rmoves]
                 pp = [
-                    max(1, int(m["pp"]))
+                    max(1, int(m.get("pp") or 1))  # Struggle's request entry has no "pp"
                     if m.get("id") == "struggle"
                     else (int(m["pp"]) if m.get("pp") is not None else 1)
                     for m in rmoves

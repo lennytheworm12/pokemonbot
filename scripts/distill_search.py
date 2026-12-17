@@ -6,6 +6,9 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
+import gc
+import math
 import sys
 import time
 from pathlib import Path
@@ -130,6 +133,10 @@ def main() -> int:
     _add_train_args(pr)
     pr.add_argument("--out-dir", type=Path, required=True)
     pr.add_argument("--out-ckpt", type=Path, required=True)
+    pr.add_argument(
+        "--round-games", type=int, default=1000,
+        help="games collected per round; each round is written to chunk files before the next starts",
+    )
     pr.add_argument("--device", default="cpu")
     pr.add_argument("--seed", type=int, default=11)
 
@@ -198,35 +205,76 @@ def main() -> int:
             seed=args.seed, format_id=args.format, variants=args.variants,
             opp_mix=_parse_opp_mix(args.opp_mix),
         )
-        pos_path = args.out_dir / "positions.pt"
-        if not args.no_resume and pos_path.exists():
-            pos = load_positions(pos_path)
-            print(f"resumed {len(pos)} positions from {pos_path}", flush=True)
-        else:
-            pos = collect_positions(args.ckpt, args.teams, ccfg, device=args.device, opp_ckpt=args.opp_ckpt)
-            save_positions(pos_path, pos)
-            print(f"collected {len(pos)} positions in {time.perf_counter() - t0:.1f}s", flush=True)
-
-        t1 = time.perf_counter()
         scfg = _search_cfg_from_args(args)
-        lcfg = LabelConfig(batch_size=args.label_batch, rust_threads=args.rust_threads, seed=args.seed + 1)
+        resume = not args.no_resume
+        c_size = max(1, args.chunk_size)
+        pos_dir = args.out_dir / "positions"
         shard_dir = args.out_dir / "shards"
-        shards, lstats = label_positions_chunked(
-            pos,
-            args.ckpt,
-            shard_dir,
-            scfg,
-            lcfg,
-            chunk_size=args.chunk_size,
-            opp_ckpt=args.opp_ckpt,
-            device=args.device,
-            resume=not args.no_resume,
-        )
-        dt1 = time.perf_counter() - t1
+        legacy = args.out_dir / "positions.pt"
+
+        # Collect in rounds of --round-games and write each round straight to chunk files of
+        # --chunk-size positions. Holding every position of a big run in one process runs out of
+        # RAM on a 15 GB machine (4,500 games reached ~23 GB), and even when it fits, keeping ~20k
+        # positions alive slows labeling ~10-20x.
+        if resume and legacy.exists() and not pos_dir.exists():
+            pos = load_positions(legacy)
+            for ci in range(0, len(pos), c_size):
+                save_positions(pos_dir / f"chunk_000_{ci // c_size:04d}.pt", pos[ci : ci + c_size])
+            (pos_dir / "round_000.done").touch()
+            print(f"split {legacy} ({len(pos)} positions) into chunk files", flush=True)
+            del pos
+        round_games = max(1, args.round_games)
+        n_rounds = max(1, math.ceil(args.games / round_games))
+        for r in range(n_rounds):
+            done_marker = pos_dir / f"round_{r:03d}.done"
+            if resume and done_marker.exists():
+                continue
+            t_r = time.perf_counter()
+            r_games = min(round_games, args.games - r * round_games)
+            rcfg = dataclasses.replace(ccfg, games=r_games, seed=args.seed + 7919 * r)
+            pos = collect_positions(args.ckpt, args.teams, rcfg, device=args.device, opp_ckpt=args.opp_ckpt)
+            for ci in range(0, len(pos), c_size):
+                save_positions(pos_dir / f"chunk_{r:03d}_{ci // c_size:04d}.pt", pos[ci : ci + c_size])
+            done_marker.touch()
+            print(
+                f"[round {r + 1}/{n_rounds}] collected {len(pos)} positions from {r_games} games "
+                f"in {time.perf_counter() - t_r:.1f}s",
+                flush=True,
+            )
+            del pos
+            gc.collect()
+
+        # Label one chunk file at a time so only ~chunk-size positions are in memory at once.
+        t1 = time.perf_counter()
+        agg: dict = {"total": 0, "labeled": 0, "dropped": 0, "drop_reasons": {}, "resumed": 0}
+        shards: list[Path] = []
+        chunk_files = sorted(pos_dir.glob("chunk_*.pt"))
+        for k, cf in enumerate(chunk_files):
+            lcfg = LabelConfig(batch_size=args.label_batch, rust_threads=args.rust_threads, seed=args.seed + 1 + k)
+            t_c = time.perf_counter()
+            chunk = load_positions(cf)
+            sub_shards, st = label_positions_chunked(
+                chunk, args.ckpt, shard_dir / cf.stem, scfg, lcfg,
+                chunk_size=c_size, opp_ckpt=args.opp_ckpt, device=args.device, resume=resume, progress=False,
+            )
+            shards.extend(sub_shards)
+            for key in ("total", "labeled", "dropped", "resumed"):
+                agg[key] += st.get(key, 0)
+            for rk, rv in st.get("drop_reasons", {}).items():
+                agg["drop_reasons"][rk] = agg["drop_reasons"].get(rk, 0) + rv
+            if st.get("resumed", 0) == 0:
+                dt = time.perf_counter() - t_c
+                print(
+                    f"[chunk {k + 1}/{len(chunk_files)}] {cf.stem}: labeled {st.get('labeled', 0)}/{len(chunk)} "
+                    f"(dropped {st.get('dropped', 0)}) in {dt:.1f}s ({len(chunk) / max(dt, 1e-6):.1f} pos/s)",
+                    flush=True,
+                )
+            del chunk
+            gc.collect()
         print(
-            f"labeled {lstats.get('labeled', 0)}/{len(pos)} new positions across {len(shards)} shards "
-            f"(resumed {lstats.get('resumed', 0)}, dropped {lstats.get('dropped', 0)}: "
-            f"{lstats.get('drop_reasons', {})}) in {dt1:.1f}s",
+            f"labeled {agg['labeled']} new positions across {len(shards)} shards "
+            f"(resumed {agg['resumed']}, dropped {agg['dropped']}: {agg['drop_reasons']}) "
+            f"in {time.perf_counter() - t1:.1f}s",
             flush=True,
         )
 
