@@ -124,6 +124,97 @@ def test_multi_critic_two_hot_roundtrip_and_shapes() -> None:
     assert q_vals.shape == (7, 4, 13)
     assert torch.all(q_vals >= -100.01) and torch.all(q_vals <= 2100.01)
 
+    # Reward/bin scale alignment: SHAPED_REWARD_WIN (200) * reward_scale (10) = 2000 -> win_prob = 1.0.
+    win_ret = SHAPED_REWARD_WIN * OffPolicyConfig().reward_scale
+    assert win_ret == pytest.approx(2000.0)
+    probs_mapped = mc.q_to_win_prob(torch.tensor([-50.0, 0.0, 1000.0, win_ret, 2100.0]), win_return=win_ret)
+    assert torch.allclose(probs_mapped, torch.tensor([0.0, 0.0, 0.5, 1.0, 1.0]), atol=1e-5)
+
+
+def test_legacy_checkpoint_config_and_parity(tmp_path: Path) -> None:
+    enc = StateEncoder(belief=BeliefFeatures())
+    # Pre-net-v2 config dict (no activation / num_critics / num_bins / v_min / v_max / critic_hidden).
+    legacy_dict = {
+        "embed": {"d_model": 32, "species_dim": 16, "move_dim": 16, "item_dim": 8, "ability_dim": 8},
+        "entity_layers": 1,
+        "history_layers": 1,
+        "heads": 4,
+        "ff_mult": 2,
+        "dropout": 0.0,
+        "max_len": 64,
+    }
+    pcfg = PolicyConfig.from_dict(legacy_dict)
+    assert pcfg.num_critics == 0 and pcfg.activation == "relu" and pcfg.embed.activation == "relu"
+    m = PokePolicy(enc, pcfg).eval()
+    assert m.critics is None and m.adv_norm is None
+
+    sh_path = _synthetic_shard(tmp_path / "leg", enc, n_traj=2, steps_per=6, include_reward=False)
+    bw = batch_windows(Shard.load(sh_path), [(0, 6)], length=6)
+    tb = {k: torch.from_numpy(v) for k, v in bw.items()}
+    with torch.no_grad():
+        out = m(tb)
+        # value_prob falls back to sigmoid(value_head) on legacy num_critics=0 models.
+        flat = {k: tb[k].reshape(6, *tb[k].shape[2:]) for k in ("species", "items", "abilities", "moves", "mon_feats", "move_feats", "global_feats", "belief")}
+        step, tokens, moves = m.encode_steps(flat, tb["prev_action"].reshape(6))
+        h = m.run_history(step.view(1, 6, -1), tb["valid"]).reshape(6, -1)
+        vp = m.value_prob(h, tokens, moves)
+        assert torch.allclose(vp, torch.sigmoid(out.value.reshape(6)), atol=1e-6)
+
+    # Also verify real 5.5M shipped checkpoint loads cleanly when present on disk.
+    real_ckpt = Path(__file__).resolve().parents[1] / "runs" / "distill_v2" / "best.pt"
+    if real_ckpt.exists():
+        m_real, _, _ = load_policy(real_ckpt, "cpu")
+        assert m_real.cfg.num_critics == 0 and m_real.critics is None
+        with torch.no_grad():
+            out_real = m_real(tb)
+        assert torch.isfinite(out_real.value).all()
+        assert torch.isfinite(out_real.logits[tb["action_mask"]]).all()
+
+
+def test_net_v2_full_model_forward_backward_td_and_agent_reload(tmp_path: Path) -> None:
+    enc = StateEncoder(belief=BeliefFeatures())
+    cfg_v2 = PolicyConfig.net_v2()
+    m = PokePolicy(enc, cfg_v2)
+    target = copy.deepcopy(m).eval()
+    for p in target.parameters():
+        p.requires_grad_(False)
+
+    sh_path = _synthetic_shard(tmp_path / "v2s", enc, n_traj=2, steps_per=4, include_reward=True)
+    bw = batch_windows(Shard.load(sh_path), [(0, 4)], length=4)
+    tb = {k: torch.from_numpy(v) for k, v in bw.items()}
+
+    rl_cfg = OffPolicyConfig(
+        target_q_reduction="subset_min",
+        bc_anchor_coeff=0.10,
+        reward_scale=10.0,
+        td_n=2,
+    )
+    loss, st = offpolicy_loss(m, target, tb, rl_cfg, update_norm=True)
+    assert torch.isfinite(loss) and st["n"] > 0
+    loss.backward()
+    assert m.critics is not None
+    assert m.critics.move_q.w1.grad is not None and torch.isfinite(m.critics.move_q.w1.grad).all()
+    assert m.move_head[0].weight.grad is not None and torch.isfinite(m.move_head[0].weight.grad).all()
+
+    # Confirm EMA target network updates smoothly.
+    before = target.move_head[0].weight.detach().clone()
+    with torch.no_grad():
+        m.move_head[0].weight.add_(0.1)
+    ema_update(target, m, 1.0 - rl_cfg.target_tau)
+    assert float((target.move_head[0].weight - before).abs().max().item()) > 1e-5
+
+    # Confirm PolicyAgent.from_checkpoint reloads a real PolicyConfig.net_v2 checkpoint and value_prob works.
+    ck_path = tmp_path / "net_v2_test.pt"
+    save_checkpoint(ck_path, m.eval(), {"belief": True, "features": True, "train": {"window": 64}})
+    agent = PolicyAgent.from_checkpoint(str(ck_path), device="cpu")
+    assert agent.window == 64 and agent.model.cfg.num_critics == 4
+    with torch.no_grad():
+        flat = {k: tb[k].reshape(4, *tb[k].shape[2:]) for k in ("species", "items", "abilities", "moves", "mon_feats", "move_feats", "global_feats", "belief")}
+        step, tokens, moves = agent.model.encode_steps(flat, tb["prev_action"].reshape(4))
+        h = agent.model.run_history(step.view(1, 4, -1), tb["valid"]).reshape(4, -1)
+        vp = agent.model.value_prob(h, tokens, moves, action_mask=tb["action_mask"].reshape(4, 13))
+        assert vp.shape == (4,) and torch.all((vp >= 0.0) & (vp <= 1.0))
+
 
 def test_td_n_targets_exact_terminal_and_truncated() -> None:
     # Sequence 0: ends at t=3 (done[0, 3]=True), padded at t=4.

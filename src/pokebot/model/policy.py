@@ -226,6 +226,10 @@ class MultiCriticTwoHot(nn.Module):
         probs = torch.softmax(logits.float(), dim=-1)
         return (probs * self.bins).sum(-1)
 
+    def q_to_win_prob(self, q_val: torch.Tensor, win_return: float = 2000.0) -> torch.Tensor:
+        """Map scaled Q/V returns (win = +2000, loss = 0) into win probability `[0, 1]`."""
+        return (q_val.float() / max(float(win_return), 1e-6)).clamp(0.0, 1.0)
+
     def forward(
         self, h: torch.Tensor, tokens: torch.Tensor, moves: torch.Tensor
     ) -> tuple[torch.Tensor, torch.Tensor]:
@@ -338,6 +342,36 @@ class PokePolicy(nn.Module):
     ) -> tuple[torch.Tensor, torch.Tensor]:
         assert self.critics is not None, "score_q requires PolicyConfig.num_critics > 0"
         return self.critics(h, tokens, moves)
+
+    def value_prob(
+        self,
+        h: torch.Tensor,
+        tokens: torch.Tensor,
+        moves: torch.Tensor,
+        logits: torch.Tensor | None = None,
+        action_mask: torch.Tensor | None = None,
+        win_return: float = 2000.0,
+    ) -> torch.Tensor:
+        """Return state win probability in `[0, 1]`.
+
+        Uses the policy-weighted mean multi-critic value `V(s) / win_return` when `critics`
+        are present, and falls back to `sigmoid(value_head(h))` on legacy checkpoints.
+        """
+        if self.critics is None:
+            return torch.sigmoid(self.value_head(h).squeeze(-1).float())
+        if logits is None:
+            logits = self.score(h, tokens, moves)
+        logits_f = logits.float()
+        if action_mask is not None:
+            logits_f = logits_f.masked_fill(~action_mask.bool(), -1e9)
+        pi = torch.softmax(logits_f, dim=-1)
+        _, q_vals = self.critics(h, tokens, moves)  # [N, C, 13]
+        q_mean = q_vals.mean(dim=1)  # [N, 13]
+        if action_mask is not None:
+            v = (pi * q_mean).masked_fill(~action_mask.bool(), 0.0).sum(-1)
+        else:
+            v = (pi * q_mean).sum(-1)
+        return self.critics.q_to_win_prob(v, win_return=win_return)
 
     def run_history(self, step: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
         B, T, _ = step.shape

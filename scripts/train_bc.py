@@ -22,12 +22,14 @@ def main() -> None:
     ap.add_argument("--shards", required=True, help="glob of training shards")
     ap.add_argument("--val", default=None, help="glob of validation shards")
     ap.add_argument("--out", default="runs/bc")
-    ap.add_argument("--preset", choices=["default", "net-v2"], default="default",
-                    help="net-v2 sets the ~25M Gen 9 OU specialist + 4-critic two-hot Q-head defaults")
+    ap.add_argument("--preset", "--arch", dest="preset", choices=["default", "net-v2"], default="default",
+                    help="net-v2 sets the ~26.6M Gen 9 OU specialist + 4-critic two-hot Q-head defaults")
     ap.add_argument("--epochs", type=int, default=1)
     ap.add_argument("--max-steps", type=int, default=None)
     ap.add_argument("--batch", type=int, default=None)
     ap.add_argument("--micro-batch", type=int, default=0, help="split batch with grad accumulation (0=off)")
+    ap.add_argument("--grad-accum", type=int, default=0, help="gradient accumulation steps (alternative to --micro-batch)")
+    ap.add_argument("--bf16", action=argparse.BooleanOptionalAction, default=True, help="use bfloat16 autocast on CUDA")
     ap.add_argument("--window", type=int, default=None)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--min-lr", type=float, default=None)
@@ -61,6 +63,9 @@ def main() -> None:
 
     v2 = args.preset == "net-v2"
     batch_size = args.batch if args.batch is not None else (256 if v2 else 64)
+    micro_batch = args.micro_batch
+    if micro_batch <= 0 and args.grad_accum > 1:
+        micro_batch = max(1, batch_size // args.grad_accum)
     window = args.window if args.window is not None else (64 if v2 else 32)
     min_lr = args.min_lr if args.min_lr is not None else (3e-5 if v2 else 0.0)
     warmup = args.warmup if args.warmup is not None else (2000 if v2 else 500)
@@ -84,11 +89,11 @@ def main() -> None:
     val = [Path(p) for p in sorted(glob.glob(args.val))] if args.val else []
     assert shards, f"no shards match {args.shards}"
     cfg = TrainConfig(
-        epochs=args.epochs, batch_size=batch_size, micro_batch=args.micro_batch, window=window,
+        epochs=args.epochs, batch_size=batch_size, micro_batch=micro_batch, window=window,
         lr=args.lr, min_lr=min_lr, warmup=warmup, min_rating=args.min_rating,
         winners_only=args.winners_only, max_steps=args.max_steps,
         eval_every=args.eval_every, log_every=args.log_every,
-        critic_weight=critic_weight, td_n=args.td_n, ema_decay=ema_decay,
+        critic_weight=critic_weight, td_n=args.td_n, ema_decay=ema_decay, bf16=args.bf16,
         rating_upweight=rating_upweight, rating_upweight_threshold=args.rating_upweight_threshold,
     )
     pcfg = PolicyConfig(

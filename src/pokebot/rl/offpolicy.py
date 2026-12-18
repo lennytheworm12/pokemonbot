@@ -39,6 +39,7 @@ class OffPolicyConfig:
     # Loss weights (mirroring AMAGO / Kakuna hybrid offline + online objective)
     critic_weight: float = 10.0
     offline_coeff: float = 1.0
+    bc_anchor_coeff: float = 0.10  # small pure-BC anchor prevents collapse while critics warm up
     online_coeff: float = 0.25
     entropy_coeff: float = 0.003
     value_bce_weight: float = 0.25
@@ -47,13 +48,14 @@ class OffPolicyConfig:
     adv_neg_slope: float = 0.05
     awr_beta: float = 1.0
     adv_clip: float = 15.0
-    # Distributional TD(n) settings
+    # Distributional TD(n) settings (reward_scale=10.0 maps SHAPED_REWARD_WIN=200 -> 2000 in [-100, 2100])
     td_n: int = 3
     gamma: float = 0.999
     reward_scale: float = 10.0
     target_tau: float = 0.005
-    target_q_reduction: str = "mean"  # "mean" or "min"
+    target_q_reduction: str = "subset_min"  # "subset_min" (REDQ/AMAGO min of 2), "min", or "mean"
     ema_decay: float = 0.995
+    bf16: bool = True
     # Logging & checkpointing
     log_every: int = 50
     eval_every: int = 1000
@@ -195,9 +197,13 @@ def offpolicy_loss(
 
     with torch.no_grad():
         t_out = target_model.forward_with_q(batch)
-        pi_t = torch.softmax(t_out.logits.float(), dim=-1)
-        if cfg.target_q_reduction == "min":
+        pi_t = torch.softmax(t_out.logits.float().masked_fill(~act_mask, -1e9), dim=-1)
+        c_n = t_out.q_vals.shape[2]
+        if cfg.target_q_reduction == "min" or (cfg.target_q_reduction == "subset_min" and (not model.training or c_n <= 2)):
             q_t = t_out.q_vals.min(dim=2).values
+        elif cfg.target_q_reduction == "subset_min" and c_n > 2:
+            sub_idx = torch.randperm(c_n, device=t_out.q_vals.device)[:2]
+            q_t = t_out.q_vals.index_select(2, sub_idx).min(dim=2).values
         else:
             q_t = t_out.q_vals.mean(dim=2)
         v_t = (pi_t * q_t).masked_fill(~act_mask, 0.0).sum(-1)
@@ -243,10 +249,12 @@ def offpolicy_loss(
             w_mean = float(w.mean().item())
         ce_vec = F.cross_entropy(logits_f[labelled], action[labelled], reduction="none")
         offline_loss = (w * ce_vec).mean()
-        raw_ce = float(ce_vec.detach().mean().item())
+        bc_anchor_loss = ce_vec.mean()
+        raw_ce = float(bc_anchor_loss.detach().item())
         acc = float((logits_f[labelled].argmax(-1) == action[labelled]).float().mean().item())
     else:
         offline_loss = logits_f.sum() * 0.0
+        bc_anchor_loss = logits_f.sum() * 0.0
         raw_ce = 0.0
         acc = 0.0
         pos_frac = 0.0
@@ -272,6 +280,7 @@ def offpolicy_loss(
     loss = (
         cfg.critic_weight * critic_loss
         + cfg.offline_coeff * offline_loss
+        + cfg.bc_anchor_coeff * bc_anchor_loss
         + cfg.online_coeff * online_loss
         - cfg.entropy_coeff * entropy
         + cfg.value_bce_weight * value_bce
@@ -393,7 +402,7 @@ def evaluate_offpolicy(
         if i >= cfg.val_batches:
             break
         tb = to_device(batch, device)
-        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+        with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.bf16 and device.type == "cuda"):
             _, st = offpolicy_loss(model, target_model, tb, cfg, update_norm=False)
         n = max(1, st.pop("n"))
         for k, v in st.items():
@@ -498,7 +507,7 @@ def train_offpolicy(
             if len(sub["won"]) == 0:
                 continue
             tb = to_device(sub, dev)
-            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.bf16 and dev.type == "cuda"):
                 loss, st = offpolicy_loss(model, target_model, tb, cfg, update_norm=True)
             (loss / n_chunks).backward()
             for k, v in st.items():

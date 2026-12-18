@@ -46,6 +46,7 @@ class TrainConfig:
     reward_scale: float = 10.0
     target_tau: float = 0.005
     ema_decay: float = 0.0
+    bf16: bool = True
     rating_upweight_threshold: int = 1700
     rating_upweight: float = 1.0
     min_rating: int = 0
@@ -168,7 +169,7 @@ def evaluate(
         for i, batch in enumerate(iterate_batches(paths, eval_bs, cfg.window, rng, cfg.min_rating)):
             if i >= max_batches:
                 break
-            with torch.autocast(device.type, dtype=torch.bfloat16, enabled=device.type == "cuda"):
+            with torch.autocast(device.type, dtype=torch.bfloat16, enabled=cfg.bf16 and device.type == "cuda"):
                 _, st = losses(model, to_device(batch, device), cfg.value_weight, target_model=target_model, cfg=cfg)
             n = st.pop("n")
             for k, v in st.items():
@@ -262,7 +263,7 @@ def train(shards: Sequence[Path], val: Sequence[Path], out_dir: Path, cfg: Train
             if len(sub["won"]) == 0:
                 continue
             tb = to_device(sub, dev)
-            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=dev.type == "cuda"):
+            with torch.autocast(dev.type, dtype=torch.bfloat16, enabled=cfg.bf16 and dev.type == "cuda"):
                 loss, st = losses(model, tb, cfg.value_weight, target_model=target_model, cfg=cfg)
             (loss / n_chunks).backward()
             for k, v in st.items():
