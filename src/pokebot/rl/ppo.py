@@ -222,7 +222,10 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                     loss = (pg + beta * kl_ref - cfg.ent_coef * ent) / nc + v_term
                 else:
                     loss = v_term
-                loss.backward()
+                # A micro-batch can contribute nothing (e.g. value-only warm-up on a chunk with no
+                # peer trajectories, or no choice decisions and no peer values): skip its backward.
+                if loss.requires_grad:
+                    loss.backward()
                 with torch.no_grad():
                     sums["pg"] += pg.item()
                     sums["v"] += vloss.item()
