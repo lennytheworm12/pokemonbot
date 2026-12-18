@@ -27,10 +27,12 @@ the five switch slots, which needs far less data.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass, field
 from typing import NamedTuple
 
 import torch
+import torch.nn.functional as F
 from torch import nn
 
 from ..actions import N_ACTIONS
@@ -49,6 +51,13 @@ class PolicyConfig:
     ff_mult: int = 2
     dropout: float = 0.1
     max_len: int = 64  # longest history window (steps)
+    # Optional PokePolicyV2 knobs (defaults preserve 100% compatibility with legacy 5.5M checkpoints):
+    activation: str = "relu"
+    num_critics: int = 0  # 0 = legacy scalar value_head only; >0 = attach MultiCriticTwoHot
+    num_bins: int = 96
+    v_min: float = -100.0
+    v_max: float = 2100.0
+    critic_hidden: int = 0  # 0 = d_model // 2
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -56,8 +65,45 @@ class PolicyConfig:
     @staticmethod
     def from_dict(d: dict) -> "PolicyConfig":
         d = dict(d)
-        d["embed"] = EmbedConfig(**d["embed"])
-        return PolicyConfig(**d)
+        emb = dict(d["embed"])
+        d["embed"] = EmbedConfig(**{k: v for k, v in emb.items() if k in EmbedConfig.__dataclass_fields__})
+        valid_fields = set(PolicyConfig.__dataclass_fields__)
+        return PolicyConfig(**{k: v for k, v in d.items() if k in valid_fields})
+
+    @staticmethod
+    def net_v2(
+        num_critics: int = 4,
+        num_bins: int = 96,
+        d_model: int = 384,
+        entity_layers: int = 6,
+        history_layers: int = 6,
+        heads: int = 6,
+        ff_mult: int = 4,
+        dropout: float = 0.08,
+        max_len: int = 64,
+    ) -> "PolicyConfig":
+        """Specialist ~24M Gen 9 OU transformer + distributional multi-critic preset."""
+        return PolicyConfig(
+            embed=EmbedConfig(
+                d_model=d_model,
+                species_dim=96,
+                move_dim=48,
+                item_dim=24,
+                ability_dim=24,
+                activation="gelu",
+            ),
+            entity_layers=entity_layers,
+            history_layers=history_layers,
+            heads=heads,
+            ff_mult=ff_mult,
+            dropout=dropout,
+            max_len=max_len,
+            activation="gelu",
+            num_critics=num_critics,
+            num_bins=num_bins,
+            v_min=-100.0,
+            v_max=2100.0,
+        )
 
 
 class PolicyOutput(NamedTuple):
@@ -66,12 +112,137 @@ class PolicyOutput(NamedTuple):
     step: torch.Tensor    # [B, T, d] step vectors (before history), for caching at play time
 
 
+class PolicyQOutput(NamedTuple):
+    logits: torch.Tensor    # [B, T, 13], illegal actions at -inf-ish
+    value: torch.Tensor     # [B, T] logit of winning (auxiliary scalar head)
+    step: torch.Tensor      # [B, T, d] step vectors
+    q_logits: torch.Tensor  # [B, T, C, 13, num_bins] distributional Q-bin logits
+    q_vals: torch.Tensor    # [B, T, C, 13] expected Q_c(s, a) in [v_min, v_max]
+
+
 def _layer(d: int, cfg: PolicyConfig) -> nn.TransformerEncoderLayer:
-    return nn.TransformerEncoderLayer(d, cfg.heads, cfg.ff_mult * d, cfg.dropout, batch_first=True, norm_first=True)
+    return nn.TransformerEncoderLayer(
+        d, cfg.heads, cfg.ff_mult * d, cfg.dropout,
+        activation=cfg.activation, batch_first=True, norm_first=True,
+    )
 
 
 def _head(inp: int, d: int) -> nn.Sequential:
     return nn.Sequential(nn.Linear(inp, d), nn.GELU(), nn.Linear(d, 1))
+
+
+class RunningScale(nn.Module):
+    """PopArt-style sign-preserving running RMS scale normalizer for advantages."""
+
+    def __init__(self, beta: float = 0.99, min_scale: float = 1.0) -> None:
+        super().__init__()
+        self.beta = beta
+        self.min_scale = min_scale
+        self.register_buffer("ema_sq", torch.tensor(1.0, dtype=torch.float32))
+        self.register_buffer("steps", torch.tensor(0.0, dtype=torch.float32))
+
+    @torch.no_grad()
+    def update(self, x: torch.Tensor) -> None:
+        if x.numel() == 0:
+            return
+        sq = x.detach().float().pow(2).mean()
+        if not torch.isfinite(sq):
+            return
+        if float(self.steps.item()) < 1.0:
+            self.ema_sq.copy_(sq.clamp(min=self.min_scale ** 2))
+        else:
+            self.ema_sq.mul_(self.beta).add_(sq, alpha=1.0 - self.beta)
+        self.steps.add_(1.0)
+
+    def scale(self) -> torch.Tensor:
+        return self.ema_sq.sqrt().clamp(min=self.min_scale)
+
+    def normalize(self, x: torch.Tensor) -> torch.Tensor:
+        return x / self.scale()
+
+
+class _EnsembleMLP(nn.Module):
+    """`C` independent 2-layer GELU MLPs evaluated in one fused batched einsum."""
+
+    def __init__(self, num_critics: int, inp: int, hidden: int, out: int) -> None:
+        super().__init__()
+        self.w1 = nn.Parameter(torch.empty(num_critics, inp, hidden))
+        self.b1 = nn.Parameter(torch.zeros(num_critics, hidden))
+        self.w2 = nn.Parameter(torch.empty(num_critics, hidden, out))
+        self.b2 = nn.Parameter(torch.zeros(num_critics, out))
+        self._reset_parameters()
+
+    def _reset_parameters(self) -> None:
+        for c in range(self.w1.shape[0]):
+            nn.init.kaiming_uniform_(self.w1[c].T, a=math.sqrt(5))
+            nn.init.kaiming_uniform_(self.w2[c].T, a=math.sqrt(5))
+
+    def forward(self, x: torch.Tensor) -> torch.Tensor:
+        # x: [N, K, inp] -> [N, K, C, out]
+        h = torch.einsum("nki,cih->nkch", x, self.w1) + self.b1
+        h = F.gelu(h)
+        return torch.einsum("nkch,cho->nkco", h, self.w2) + self.b2
+
+
+class MultiCriticTwoHot(nn.Module):
+    """Ensemble of `C` action-aligned distributional two-hot Q-critics over `[v_min, v_max]`."""
+
+    def __init__(
+        self,
+        d_model: int,
+        num_critics: int = 4,
+        num_bins: int = 96,
+        v_min: float = -100.0,
+        v_max: float = 2100.0,
+        hidden: int = 0,
+    ) -> None:
+        super().__init__()
+        assert num_critics >= 1 and num_bins >= 2 and v_max > v_min
+        self.num_critics = num_critics
+        self.num_bins = num_bins
+        self.v_min = float(v_min)
+        self.v_max = float(v_max)
+        self.bin_width = (self.v_max - self.v_min) / (num_bins - 1)
+        h = hidden if hidden > 0 else max(64, d_model // 2)
+        self.register_buffer("bins", torch.linspace(self.v_min, self.v_max, num_bins, dtype=torch.float32))
+        self.move_q = _EnsembleMLP(num_critics, 3 * d_model, h, num_bins)
+        self.tera_q = _EnsembleMLP(num_critics, 3 * d_model, h, num_bins)
+        self.switch_q = _EnsembleMLP(num_critics, 2 * d_model, h, num_bins)
+
+    def to_two_hot(self, target: torch.Tensor) -> torch.Tensor:
+        """Encode scalar targets `[...]` into exact two-hot categorical distributions `[..., num_bins]`."""
+        x = target.float().clamp(self.v_min, self.v_max)
+        pos = (x - self.v_min) / self.bin_width
+        lo = pos.floor().long().clamp(0, self.num_bins - 1)
+        hi = (lo + 1).clamp(0, self.num_bins - 1)
+        frac = (pos - lo.float()).clamp(0.0, 1.0)
+        probs = torch.zeros(x.shape + (self.num_bins,), device=x.device, dtype=torch.float32)
+        probs.scatter_add_(-1, lo.unsqueeze(-1), (1.0 - frac).unsqueeze(-1))
+        probs.scatter_add_(-1, hi.unsqueeze(-1), frac.unsqueeze(-1))
+        return probs
+
+    def expected_value(self, logits: torch.Tensor) -> torch.Tensor:
+        """Decode bin logits `[..., num_bins]` into expected scalar values `[...]`."""
+        probs = torch.softmax(logits.float(), dim=-1)
+        return (probs * self.bins).sum(-1)
+
+    def forward(
+        self, h: torch.Tensor, tokens: torch.Tensor, moves: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        """h [N, d], tokens [N, 13, d], moves [N, 4, d] -> (q_logits [N, C, 13, B], q_vals [N, C, 13])."""
+        N, d = h.shape
+        active = tokens[:, 0]
+        mv_in = torch.cat(
+            [h.unsqueeze(1).expand(N, 4, d), active.unsqueeze(1).expand(N, 4, d), moves], -1
+        )
+        bench = tokens[:, 1:N_SLOTS]
+        sw_in = torch.cat([h.unsqueeze(1).expand(N, N_SLOTS - 1, d), bench], -1)
+        mq = self.move_q(mv_in)      # [N, 4, C, B]
+        tq = self.tera_q(mv_in)      # [N, 4, C, B]
+        sq = self.switch_q(sw_in)    # [N, 5, C, B]
+        q_logits = torch.cat([mq, tq, sq], dim=1).permute(0, 2, 1, 3).contiguous()  # [N, C, 13, B]
+        q_vals = self.expected_value(q_logits)
+        return q_logits, q_vals
 
 
 STEP_KEYS = ("species", "items", "abilities", "moves", "mon_feats", "move_feats", "global_feats", "belief")
@@ -94,6 +265,19 @@ class PokePolicy(nn.Module):
         self.tera_head = _head(3 * d, d)
         self.switch_head = _head(2 * d, d)
         self.value_head = _head(d, d)
+        if cfg.num_critics > 0:
+            self.critics: MultiCriticTwoHot | None = MultiCriticTwoHot(
+                d_model=d,
+                num_critics=cfg.num_critics,
+                num_bins=cfg.num_bins,
+                v_min=cfg.v_min,
+                v_max=cfg.v_max,
+                hidden=cfg.critic_hidden,
+            )
+            self.adv_norm: RunningScale | None = RunningScale()
+        else:
+            self.critics = None
+            self.adv_norm = None
 
     # ---- per decision --------------------------------------------------------------------
 
@@ -126,6 +310,34 @@ class PokePolicy(nn.Module):
         logits = logits.masked_fill(~mask, -1e9)
         value = self.value_head(h).squeeze(-1)
         return PolicyOutput(logits, value, step)
+
+    def forward_with_q(self, batch: dict[str, torch.Tensor]) -> PolicyQOutput:
+        """Forward pass returning policy logits, scalar value logit, step vectors, and
+        multi-critic distributional Q-outputs (`num_critics > 0`)."""
+        assert self.critics is not None, "forward_with_q requires PolicyConfig.num_critics > 0"
+        B, T = batch["valid"].shape
+        flat = {k: batch[k].reshape(B * T, *batch[k].shape[2:]) for k in STEP_KEYS}
+        step, tokens, moves = self.encode_steps(flat, batch["prev_action"].reshape(B * T))
+        d = step.shape[-1]
+        step = step.view(B, T, d)
+        h = self.run_history(step, batch["valid"])
+        h_flat = h.reshape(B * T, d)
+        logits = self.score(h_flat, tokens, moves).view(B, T, N_ACTIONS)
+        mask = batch["action_mask"].bool()
+        logits = logits.masked_fill(~mask, -1e9)
+        value = self.value_head(h).squeeze(-1)
+        q_logits_flat, q_vals_flat = self.critics(h_flat, tokens, moves)
+        C = self.critics.num_critics
+        nb = self.critics.num_bins
+        q_logits = q_logits_flat.view(B, T, C, N_ACTIONS, nb)
+        q_vals = q_vals_flat.view(B, T, C, N_ACTIONS)
+        return PolicyQOutput(logits, value, step, q_logits, q_vals)
+
+    def score_q(
+        self, h: torch.Tensor, tokens: torch.Tensor, moves: torch.Tensor
+    ) -> tuple[torch.Tensor, torch.Tensor]:
+        assert self.critics is not None, "score_q requires PolicyConfig.num_critics > 0"
+        return self.critics(h, tokens, moves)
 
     def run_history(self, step: torch.Tensor, valid: torch.Tensor) -> torch.Tensor:
         B, T, _ = step.shape

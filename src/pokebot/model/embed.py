@@ -36,6 +36,7 @@ class EmbedConfig:
     move_dim: int = 32
     item_dim: int = 16
     ability_dim: int = 16
+    activation: str = "relu"
 
 
 class Embedded(NamedTuple):
@@ -48,8 +49,9 @@ def to_torch(batch: dict[str, np.ndarray], device: str | torch.device = "cpu") -
     return {k: torch.from_numpy(v).to(device) for k, v in batch.items()}
 
 
-def _mlp(inp: int, out: int) -> nn.Sequential:
-    return nn.Sequential(nn.Linear(inp, out), nn.ReLU(), nn.Linear(out, out))
+def _mlp(inp: int, out: int, activation: str = "relu") -> nn.Sequential:
+    act: nn.Module = nn.GELU() if activation == "gelu" else nn.ReLU()
+    return nn.Sequential(nn.Linear(inp, out), act, nn.Linear(out, out))
 
 
 class StateEmbedder(nn.Module):
@@ -63,10 +65,10 @@ class StateEmbedder(nn.Module):
         self.items = nn.Embedding(v.items.size, cfg.item_dim, padding_idx=0)
         self.abilities = nn.Embedding(v.abilities.size, cfg.ability_dim, padding_idx=0)
         self.moves = nn.Embedding(v.moves.size, cfg.move_dim, padding_idx=0)
-        self.move_mlp = _mlp(cfg.move_dim + encoder.move.dim, d)
+        self.move_mlp = _mlp(cfg.move_dim + encoder.move.dim, d, cfg.activation)
         mon_in = cfg.species_dim + cfg.item_dim + cfg.ability_dim + d + encoder.mon.dim + self.belief_dim
-        self.mon_mlp = _mlp(mon_in, d)
-        self.global_mlp = _mlp(encoder.glob.dim, d)
+        self.mon_mlp = _mlp(mon_in, d, cfg.activation)
+        self.global_mlp = _mlp(encoder.glob.dim, d, cfg.activation)
 
     def forward(self, b: dict[str, torch.Tensor]) -> Embedded:
         B = b["species"].shape[0]

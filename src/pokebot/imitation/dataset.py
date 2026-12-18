@@ -127,6 +127,7 @@ class ShardWriter:
         data["traj_won"] = np.asarray([m["won"] for _, m in self.trajs], np.bool_)
         data["traj_rating"] = np.asarray([m.get("rating") or 0 for _, m in self.trajs], np.int16)
         data["traj_side"] = np.asarray([m["side"] == "p2" for _, m in self.trajs], np.int8)
+        data["traj_source"] = np.asarray([int(m.get("source", 0)) for _, m in self.trajs], np.int8)
         data["traj_id"] = np.asarray([m["id"] for _, m in self.trajs])
         path = self.out_dir / f"{self.prefix}-{self._n:04d}.npz"
         tmp = path.with_name(f"{path.stem}.tmp.npz")
@@ -198,6 +199,7 @@ def batch_windows(shard: Shard, wins: Sequence[tuple[int, int]], length: int) ->
     out["done"] = np.zeros((B, length), np.bool_)
     out["prev_action"] = np.full((B, length), 13, np.int64)
     out["won"] = np.zeros(B, np.float32)
+    out["rating"] = np.zeros(B, np.int16)
     has_reward = "reward" in d
     if has_reward:
         out["reward"] = np.zeros((B, length), np.float32)
@@ -205,8 +207,10 @@ def batch_windows(shard: Shard, wins: Sequence[tuple[int, int]], length: int) ->
     for i, (a, b) in enumerate(wins):
         n = b - a
         out["valid"][i, :n] = True
-        lo = int(d["traj_start"][traj_of[i]])
-        hi = int(d["traj_start"][traj_of[i] + 1])
+        ti = int(traj_of[i])
+        lo = int(d["traj_start"][ti])
+        hi = int(d["traj_start"][ti + 1])
+        won_i = float(d["traj_won"][ti])
         if n > 0 and b == hi:
             out["done"][i, n - 1] = True
         if has_reward:
@@ -217,7 +221,8 @@ def batch_windows(shard: Shard, wins: Sequence[tuple[int, int]], length: int) ->
             out["prev_action"][i, 1:n] = prev
         else:
             out["prev_action"][i, :n] = prev
-        out["won"][i] = float(d["traj_won"][traj_of[i]])
+        out["won"][i] = won_i
+        out["rating"][i] = int(d["traj_rating"][ti])
     out["action"] = out["action"].astype(np.int64)
     out["action"][~out["valid"]] = -1
     # Unlabelled steps and steps with no legal action can't be trained on.

@@ -1,0 +1,287 @@
+"""Verification tests for net-v2: MultiCriticTwoHot, TD(n) targets, PokePolicyV2,
+joint BC+Q warmup, off-policy AMAGO/AWR RL, buffer collection, and checkpoint compatibility."""
+from __future__ import annotations
+
+import copy
+import random
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import torch
+
+from pokebot.agents.heuristic import HeuristicAgent
+from pokebot.agents.learned import PolicyAgent
+from pokebot.belief import BeliefFeatures
+from pokebot.encoding import StateEncoder
+from pokebot.imitation.dataset import (
+    SHAPED_REWARD_WIN,
+    STATE_KEYS,
+    _DTYPES,
+    Shard,
+    ShardWriter,
+    batch_windows,
+    compute_shaped_rewards,
+)
+from pokebot.imitation.train import TrainConfig, load_policy, save_checkpoint, train as train_bc
+from pokebot.model.embed import EmbedConfig
+from pokebot.model.policy import MultiCriticTwoHot, PokePolicy, PolicyConfig, n_params
+from pokebot.rl.offpolicy import (
+    OffPolicyConfig,
+    ema_update,
+    offpolicy_loss,
+    td_n_targets,
+    train_offpolicy,
+)
+from pokebot.sim import BattleSpec, WorkerPool, play_battles
+from pokebot.teams import TEAMS_DIR, load_dir
+
+
+def _tiny_v2_cfg(num_critics: int = 4, num_bins: int = 96) -> PolicyConfig:
+    return PolicyConfig(
+        embed=EmbedConfig(d_model=32, species_dim=16, move_dim=16, item_dim=8, ability_dim=8, activation="gelu"),
+        entity_layers=1,
+        history_layers=1,
+        heads=4,
+        ff_mult=2,
+        dropout=0.0,
+        max_len=64,
+        activation="gelu",
+        num_critics=num_critics,
+        num_bins=num_bins,
+        v_min=-100.0,
+        v_max=2100.0,
+    )
+
+
+def _synthetic_shard(out_dir: Path, encoder: StateEncoder, n_traj: int = 8, steps_per: int = 12,
+                     include_reward: bool = True, prefix: str = "shard") -> Path:
+    rng = np.random.default_rng(7)
+    writer = ShardWriter(out_dir, prefix=prefix, per_shard=n_traj + 10)
+    slices = encoder.mon.slices
+    present_i = slices["present"].start
+    fainted_i = slices["fainted"].start
+    hp_i = slices["hp"].start
+
+    for ti in range(n_traj):
+        won = (ti % 2 == 0)
+        mon_f32 = np.zeros((steps_per, 12, encoder.mon.dim), dtype=np.float32)
+        mon_f32[:, :6, present_i] = 1.0
+        mon_f32[:, 6:, present_i] = 1.0
+        mon_f32[:, :6, hp_i] = 1.0
+        mon_f32[:, 6:, hp_i] = np.linspace(1.0, 0.2 if won else 0.9, steps_per)[:, None]
+        if won:
+            mon_f32[steps_per // 2 :, 6, hp_i] = 0.0
+            mon_f32[steps_per // 2 :, 6, fainted_i] = 1.0
+        else:
+            mon_f32[steps_per // 2 :, 0, hp_i] = 0.0
+            mon_f32[steps_per // 2 :, 0, fainted_i] = 1.0
+
+        arr: dict[str, np.ndarray] = {
+            "species": rng.integers(1, 50, size=(steps_per, 12), dtype=np.int16),
+            "items": rng.integers(1, 20, size=(steps_per, 12), dtype=np.int16),
+            "abilities": rng.integers(1, 20, size=(steps_per, 12), dtype=np.int16),
+            "moves": rng.integers(1, 50, size=(steps_per, 12, 4), dtype=np.int16),
+            "mon_feats": mon_f32.astype(_DTYPES["mon_feats"]),
+            "move_feats": np.zeros((steps_per, 12, 4, encoder.move.dim), dtype=_DTYPES["move_feats"]),
+            "global_feats": np.zeros((steps_per, encoder.glob.dim), dtype=_DTYPES["global_feats"]),
+            "belief": np.zeros((steps_per, 6, encoder.belief_dim), dtype=_DTYPES["belief"]),
+            "action_mask": np.ones((steps_per, 13), dtype=np.bool_),
+            "action": rng.integers(0, 13, size=(steps_per,), dtype=np.int8),
+            "kind": np.zeros((steps_per,), dtype=np.int8),
+            "turn": np.arange(1, steps_per + 1, dtype=np.int16),
+        }
+        if include_reward:
+            arr["reward"] = compute_shaped_rewards(mon_f32, won, encoder)
+        writer.add(arr, {"id": f"t_{ti}", "side": "p1", "won": won, "rating": 1800 if won else 1550})
+    path = writer.flush()
+    assert path is not None
+    return path
+
+
+def test_multi_critic_two_hot_roundtrip_and_shapes() -> None:
+    mc = MultiCriticTwoHot(d_model=32, num_critics=4, num_bins=96, v_min=-100.0, v_max=2100.0)
+    # Test exact two-hot round-trip across the entire support including endpoints and midpoints.
+    xs = torch.linspace(-100.0, 2100.0, 501)
+    probs = mc.to_two_hot(xs)
+    assert probs.shape == (501, 96)
+    assert torch.allclose(probs.sum(-1), torch.ones_like(xs), atol=1e-5)
+    recovered = (probs * mc.bins).sum(-1)
+    assert float((recovered - xs).abs().max().item()) < 1e-3
+
+    # Clamping outside support stays finite and bounded.
+    oob = mc.to_two_hot(torch.tensor([-500.0, 5000.0]))
+    rec_oob = (oob * mc.bins).sum(-1)
+    assert torch.allclose(rec_oob, torch.tensor([-100.0, 2100.0]), atol=1e-3)
+
+    # Forward shapes: h [N, d], tokens [N, 13, d], moves [N, 4, d]
+    h = torch.randn(7, 32)
+    tokens = torch.randn(7, 13, 32)
+    moves = torch.randn(7, 4, 32)
+    q_logits, q_vals = mc(h, tokens, moves)
+    assert q_logits.shape == (7, 4, 13, 96)
+    assert q_vals.shape == (7, 4, 13)
+    assert torch.all(q_vals >= -100.01) and torch.all(q_vals <= 2100.01)
+
+
+def test_td_n_targets_exact_terminal_and_truncated() -> None:
+    # Sequence 0: ends at t=3 (done[0, 3]=True), padded at t=4.
+    # Sequence 1: truncated mid-battle (no done), all 5 steps valid.
+    rewards = torch.tensor([
+        [10.0, 20.0, -5.0, 2000.0, 999.0],
+        [1.0,  2.0,   3.0,    4.0,   5.0],
+    ], dtype=torch.float32)
+    done = torch.tensor([
+        [False, False, False, True, False],
+        [False, False, False, False, False],
+    ], dtype=torch.bool)
+    valid = torch.tensor([
+        [True, True, True, True, False],
+        [True, True, True, True, True],
+    ], dtype=torch.bool)
+    next_v = torch.tensor([
+        [100.0, 200.0, 300.0, 400.0, 500.0],
+        [10.0,  20.0,  30.0,  40.0,  50.0],
+    ], dtype=torch.float32)
+
+    g = 0.9
+    targets, td_valid = td_n_targets(rewards, done, valid, next_v, gamma=g, n=3)
+
+    # Seq 0 (terminal at t=3):
+    # t=0: r0 + g*r1 + g^2*r2 + g^3*v3
+    assert td_valid[0].tolist() == [True, True, True, True, False]
+    assert abs(float(targets[0, 0]) - (10.0 + g * 20.0 + g**2 * (-5.0) + g**3 * 400.0)) < 1e-3
+    # t=1: hits done at t=3 -> r1 + g*r2 + g^2*r3 (NO bootstrap!)
+    assert abs(float(targets[0, 1]) - (20.0 + g * (-5.0) + g**2 * 2000.0)) < 1e-3
+    # t=2: r2 + g*r3
+    assert abs(float(targets[0, 2]) - (-5.0 + g * 2000.0)) < 1e-3
+    # t=3: terminal r3 only
+    assert abs(float(targets[0, 3]) - 2000.0) < 1e-3
+
+    # Seq 1 (truncated non-terminal):
+    # t=4 has no next state and is not done -> td_valid=False
+    assert td_valid[1].tolist() == [True, True, True, True, False]
+    assert abs(float(targets[1, 0]) - (1.0 + g * 2.0 + g**2 * 3.0 + g**3 * 40.0)) < 1e-3
+    assert abs(float(targets[1, 1]) - (2.0 + g * 3.0 + g**2 * 4.0 + g**3 * 50.0)) < 1e-3
+    assert abs(float(targets[1, 2]) - (3.0 + g * 4.0 + g**2 * 50.0)) < 1e-3
+    assert abs(float(targets[1, 3]) - (4.0 + g * 50.0)) < 1e-3
+
+
+def test_net_v2_preset_param_budget_and_legacy_fallback(tmp_path: Path) -> None:
+    enc = StateEncoder(belief=BeliefFeatures())
+    m = PokePolicy(enc, PolicyConfig.net_v2())
+    total_m = n_params(m) / 1e6
+    assert 20.0 <= total_m <= 30.0, f"unexpected net_v2 param count: {total_m:.2f}M"
+
+    # Legacy shard without `reward` column omits `reward` in batch_windows, and offpolicy_loss
+    # synthesizes terminal rewards cleanly.
+    old_shard_path = _synthetic_shard(tmp_path / "old", enc, n_traj=4, steps_per=8, include_reward=False)
+    sh = Shard.load(old_shard_path)
+    assert "reward" not in sh.data
+    bw = batch_windows(sh, [(0, 8), (8, 16)], length=8)
+    assert "reward" not in bw and "done" in bw and "rating" in bw
+    tiny_m = PokePolicy(enc, _tiny_v2_cfg())
+    tb = {k: torch.from_numpy(v) for k, v in bw.items()}
+    loss_leg, st_leg = offpolicy_loss(tiny_m, copy.deepcopy(tiny_m).eval(), tb, OffPolicyConfig())
+    assert torch.isfinite(loss_leg) and st_leg["n"] > 0
+
+
+def test_bc_with_q_warmup_and_offpolicy_smoke_and_play(tmp_path: Path) -> None:
+    enc = StateEncoder(belief=BeliefFeatures())
+    human_p = _synthetic_shard(tmp_path / "human", enc, n_traj=8, steps_per=10, include_reward=True, prefix="h")
+    buf_p = _synthetic_shard(tmp_path / "buf", enc, n_traj=8, steps_per=10, include_reward=True, prefix="b")
+    val_p = _synthetic_shard(tmp_path / "val", enc, n_traj=4, steps_per=10, include_reward=True, prefix="v")
+
+    # Stage 1: BC + distributional Q-critic warmup with micro-batch + EMA + rating upweight.
+    bc_dir = tmp_path / "bc_v2"
+    bc_cfg = TrainConfig(
+        epochs=1,
+        batch_size=4,
+        micro_batch=2,
+        window=8,
+        lr=1e-3,
+        warmup=2,
+        max_steps=4,
+        critic_weight=5.0,
+        td_n=3,
+        ema_decay=0.95,
+        rating_upweight=1.5,
+        eval_every=4,
+        log_every=2,
+    )
+    bc_best = train_bc([human_p], [val_p], bc_dir, bc_cfg, policy_cfg=_tiny_v2_cfg(), belief=True, device="cpu")
+    assert bc_best.exists()
+    assert (bc_dir / "ema.pt").exists()
+
+    # Stage 2: Off-policy AMAGO/AWR RL from bc_best on mixed human + buffer shards (both adv modes).
+    for mode in ("leaky_relu", "awr"):
+        rl_dir = tmp_path / f"offrl_{mode}"
+        rl_cfg = OffPolicyConfig(
+            total_steps=4,
+            batch_size=4,
+            micro_batch=2,
+            window=8,
+            lr=5e-4,
+            warmup=2,
+            human_frac=0.5,
+            adv_mode=mode,
+            log_every=2,
+            eval_every=4,
+            save_every=4,
+            val_batches=2,
+        )
+        rl_best = train_offpolicy(bc_best, [human_p], [buf_p], [val_p], rl_dir, rl_cfg, device="cpu", resume=False)
+        assert rl_best.exists()
+        assert (rl_dir / "state.pt").exists()
+        assert (rl_dir / "ema.pt").exists()
+
+    # Verify resume works cleanly and PolicyAgent loads & plays real battles!
+    rl_dir = tmp_path / "offrl_leaky_relu"
+    resumed_best = train_offpolicy(
+        bc_best, [human_p], [buf_p], [val_p], rl_dir,
+        OffPolicyConfig(total_steps=6, batch_size=4, micro_batch=2, window=8, warmup=2, eval_every=6, save_every=6),
+        device="cpu", resume=True,
+    )
+    agent = PolicyAgent.from_checkpoint(str(resumed_best), device="cpu")
+    teams = load_dir(TEAMS_DIR / "gen9ou").teams
+    with WorkerPool(1) as pool:
+        packed = [r["packed"] for r in pool.validate("gen9ou", [t.text for t in teams[:2]])]
+        assert all(packed)
+        spec = BattleSpec(0, packed[0], packed[1], seed=321, p1_agent="p", p2_agent="h")
+        res = play_battles([spec], {"p": agent, "h": HeuristicAgent()}, pool, per_worker=1)
+    assert len(res) == 1 and res[0].turns > 0
+
+
+def test_collect_buffer_round_end_to_end(tmp_path: Path) -> None:
+    # Smoke-test `scripts/collect_buffer.py` writing real battles to `.npz` shards with shaped rewards.
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    from collect_buffer import collect_buffer_round
+
+    enc = StateEncoder(belief=BeliefFeatures())
+    m = PokePolicy(enc, _tiny_v2_cfg()).eval()
+    ckpt = tmp_path / "init.pt"
+    save_checkpoint(ckpt, m, {"belief": True, "features": True, "train": {"window": 16}})
+
+    buf_dir = tmp_path / "buf_round"
+    shards, summary = collect_buffer_round(
+        ckpt=ckpt,
+        teams_dir=TEAMS_DIR / "gen9ou",
+        out_dir=buf_dir,
+        games=4,
+        temps=[0.5, 1.0],
+        opp_mix=[("self", 0.5), ("heuristic_belief", 0.5)],
+        workers=1,
+        per_worker=4,
+        per_shard=100,
+        batch_games=4,
+        device="cpu",
+        seed=17,
+    )
+    assert summary["games"] == 4
+    assert summary["trajectories"] >= 4
+    assert len(shards) == 1
+    sh = Shard.load(shards[0])
+    assert "reward" in sh.data and "traj_source" in sh.data
+    assert sh.data["reward"].dtype == np.float32
+    assert np.all(np.isfinite(sh.data["reward"]))
