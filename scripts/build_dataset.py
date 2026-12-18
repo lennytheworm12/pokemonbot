@@ -19,6 +19,9 @@ import zlib
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Sequence
+
+import numpy as np
 
 from pokebot.belief import BeliefFeatures
 from pokebot.encoding import StateEncoder
@@ -53,14 +56,31 @@ def _convert(batch: list[dict]) -> list[tuple]:
         for side, s in res["sides"].items():
             if not s["steps"]:
                 continue
-            arrays = encode_trajectory(_encoder, s["steps"])
+            arrays = encode_trajectory(_encoder, s["steps"], won=s["won"])
             trajs.append((arrays, {"id": res["id"], "side": side, "won": s["won"], "rating": rating[res["id"]]}))
         out.append(("ok", res["id"], trajs, res["stats"]))
     return out
 
 
-def read_replays(patterns: list[str], min_rating: int, since: int, limit: int | None):
-    seen = set()
+def existing_replay_ids(dirs: Sequence[Path]) -> set[str]:
+    """Read `traj_id` from completed shards so `--resume` skips already-converted replays."""
+    ids: set[str] = set()
+    for d in dirs:
+        if not d.exists():
+            continue
+        for p in sorted(d.glob("*.npz")):
+            if p.name.endswith(".tmp.npz"):
+                continue
+            with np.load(p) as z:
+                if "traj_id" in z.files:
+                    ids.update(str(x) for x in z["traj_id"].tolist())
+    return ids
+
+
+def read_replays(patterns: list[str], min_rating: int, since: int, limit: int | None,
+                 skip_ids: set[str] | None = None):
+    seen = set(skip_ids) if skip_ids else set()
+    yielded = 0
     for pat in patterns:
         for path in sorted(glob.glob(pat)):
             with gzip.open(path, "rt", encoding="utf-8") as fh:
@@ -69,8 +89,9 @@ def read_replays(patterns: list[str], min_rating: int, since: int, limit: int | 
                     if r["id"] in seen or (r.get("rating") or 0) < min_rating or (r.get("uploadtime") or 0) < since:
                         continue
                     seen.add(r["id"])
+                    yielded += 1
                     yield r
-                    if limit and len(seen) >= limit:
+                    if limit and yielded >= limit:
                         return
 
 
@@ -89,6 +110,8 @@ def main() -> None:
                     help="share of replays (picked by id hash, so stable across runs) written to <out>/../val")
     ap.add_argument("--no-features", action="store_true", help="skip damage-calc features (faster)")
     ap.add_argument("--no-belief", action="store_true", help="skip the belief over opponent sets (faster)")
+    ap.add_argument("--resume", action="store_true",
+                    help="skip replay ids already present in existing train/val shards")
     args = ap.parse_args()
 
     since = int(datetime.strptime(args.since, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) if args.since else 0
@@ -97,12 +120,16 @@ def main() -> None:
     if out_dir.resolve() == val_dir.resolve():
         # Both writers would number shards from the same files and overwrite each other.
         ap.error(f"--out {args.out} is the validation folder (<out>/../val); pick another name, e.g. {out_dir.parent / 'train'}")
+    skip_ids: set[str] = set()
+    if args.resume:
+        skip_ids = existing_replay_ids([out_dir, val_dir])
+        print(f"resume: skipping {len(skip_ids)} replay ids already in shards", flush=True)
     writer = ShardWriter(out_dir, args.prefix, args.per_shard)
     val_writer = ShardWriter(val_dir, args.prefix, args.per_shard)
 
     def batches():
         b = []
-        for r in read_replays(args.inputs, args.min_rating, since, args.limit):
+        for r in read_replays(args.inputs, args.min_rating, since, args.limit, skip_ids=skip_ids):
             b.append(r)
             if len(b) == args.batch:
                 yield b

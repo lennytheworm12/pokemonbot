@@ -13,6 +13,7 @@ trajectories in a shard are concatenated; `traj_start` marks where each one begi
     action                     int8  [N]   -1 = we couldn't see what they chose (no loss)
     kind                       int8  [N]   0 = start-of-turn choice, 1 = forced switch
     turn                       int16 [N]
+    reward                     f32   [N]   optional per-step shaped reward (+200 on terminal win)
     traj_start                 int64 [T+1]
     traj_won, traj_rating, traj_side    per trajectory
     traj_id                    str   [T]   replay id
@@ -22,7 +23,9 @@ windows of consecutive steps of one trajectory, not single steps.
 """
 from __future__ import annotations
 
+import os
 import random
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Sequence
@@ -38,14 +41,61 @@ _DTYPES = {"species": np.int16, "items": np.int16, "abilities": np.int16, "moves
            "belief": np.float16, "action_mask": np.bool_}
 KIND = {"move": 0, "force": 1}
 
+# Potential-based AggressiveShapedReward:
+#   r_t = 1.0 * (damage_done + hp_gain) + 2.0 * (removed_pokemon - lost_pokemon)  for t < T-1
+#   r_{T-1} = +200.0 if won else 0.0
+# Using full-team HP & alive counts makes shaping exact telescoping (bounded in [-18, +18]),
+# immune to switch/pivot reward farming while matching Metamon's win/loss scale.
+SHAPED_REWARD_HP_WEIGHT = 1.0
+SHAPED_REWARD_KO_WEIGHT = 2.0
+SHAPED_REWARD_WIN = 200.0
 
-def encode_trajectory(encoder: StateEncoder, steps: Sequence[dict[str, Any]]) -> dict[str, np.ndarray]:
+
+def compute_shaped_rewards(mon_feats: np.ndarray, won: bool, encoder: StateEncoder) -> np.ndarray:
+    """Compute per-step shaped rewards from stacked `mon_feats` [T, 12, MON_DIM]."""
+    T = len(mon_feats)
+    rewards = np.zeros(T, dtype=np.float32)
+    if T == 0:
+        return rewards
+    slices = encoder.mon.slices
+    present_i = slices["present"].start
+    fainted_i = slices["fainted"].start
+    hp_i = slices["hp"].start
+
+    present = mon_feats[:, :, present_i] > 0.5
+    hp = np.where(present, np.clip(mon_feats[:, :, hp_i].astype(np.float32), 0.0, 1.0), 0.0)
+    alive = present & ~(mon_feats[:, :, fainted_i] > 0.5)
+
+    if T > 1:
+        my_hp = hp[:, :6].sum(axis=1)
+        opp_hp = hp[:, 6:].sum(axis=1)
+        my_alive = alive[:, :6].sum(axis=1).astype(np.float32)
+        opp_alive = alive[:, 6:].sum(axis=1).astype(np.float32)
+
+        hp_gain = my_hp[1:] - my_hp[:-1]
+        damage_done = opp_hp[:-1] - opp_hp[1:]
+        removed = opp_alive[:-1] - opp_alive[1:]
+        lost = my_alive[:-1] - my_alive[1:]
+        rewards[:-1] = (
+            SHAPED_REWARD_HP_WEIGHT * (damage_done + hp_gain)
+            + SHAPED_REWARD_KO_WEIGHT * (removed - lost)
+        )
+    if won:
+        rewards[-1] += SHAPED_REWARD_WIN
+    return rewards
+
+
+def encode_trajectory(encoder: StateEncoder, steps: Sequence[dict[str, Any]],
+                      won: bool | None = None) -> dict[str, np.ndarray]:
     """Encode one player's steps (from the `convert` worker op) into stacked arrays."""
     states = [encoder.encode(s["obs"], s.get("features")) for s in steps]
+    mon_f32 = np.stack([st.mon_feats for st in states]) if states else np.zeros((0, 12, encoder.mon.dim), np.float32)
     out = {k: np.stack([getattr(st, k) for st in states]).astype(_DTYPES[k]) for k in STATE_KEYS}
     out["action"] = np.asarray([s["action"] for s in steps], np.int8)
     out["kind"] = np.asarray([KIND[s["kind"]] for s in steps], np.int8)
     out["turn"] = np.asarray([s["turn"] or 0 for s in steps], np.int16)
+    if won is not None:
+        out["reward"] = compute_shaped_rewards(mon_f32, bool(won), encoder)
     return out
 
 
@@ -59,7 +109,9 @@ class ShardWriter:
         self.per_shard = per_shard
         self.trajs: list[tuple[dict[str, np.ndarray], dict[str, Any]]] = []
         self.written: list[Path] = []
-        self._n = len(list(self.out_dir.glob(f"{prefix}-*.npz")))
+        pat = re.compile(rf"^{re.escape(prefix)}-(\d+)\.npz$")
+        existing = [int(m.group(1)) for p in self.out_dir.iterdir() if (m := pat.match(p.name))]
+        self._n = (max(existing) + 1) if existing else 0
 
     def add(self, arrays: dict[str, np.ndarray], meta: dict[str, Any]) -> None:
         self.trajs.append((arrays, meta))
@@ -77,7 +129,9 @@ class ShardWriter:
         data["traj_side"] = np.asarray([m["side"] == "p2" for _, m in self.trajs], np.int8)
         data["traj_id"] = np.asarray([m["id"] for _, m in self.trajs])
         path = self.out_dir / f"{self.prefix}-{self._n:04d}.npz"
-        np.savez_compressed(path, **data)
+        tmp = path.with_name(f"{path.stem}.tmp.npz")
+        np.savez_compressed(tmp, **data)
+        os.replace(tmp, path)
         self._n += 1
         self.written.append(path)
         self.trajs = []
@@ -141,18 +195,28 @@ def batch_windows(shard: Shard, wins: Sequence[tuple[int, int]], length: int) ->
             arr[i, : b - a] = src[a:b]
         out[k] = arr
     out["valid"] = np.zeros((B, length), np.bool_)
+    out["done"] = np.zeros((B, length), np.bool_)
     out["prev_action"] = np.full((B, length), 13, np.int64)
     out["won"] = np.zeros(B, np.float32)
+    has_reward = "reward" in d
+    if has_reward:
+        out["reward"] = np.zeros((B, length), np.float32)
     traj_of = np.searchsorted(d["traj_start"], [a for a, _ in wins], side="right") - 1
     for i, (a, b) in enumerate(wins):
-        out["valid"][i, : b - a] = True
+        n = b - a
+        out["valid"][i, :n] = True
         lo = int(d["traj_start"][traj_of[i]])
+        hi = int(d["traj_start"][traj_of[i] + 1])
+        if n > 0 and b == hi:
+            out["done"][i, n - 1] = True
+        if has_reward:
+            out["reward"][i, :n] = d["reward"][a:b]
         prev = d["action"][max(a - 1, lo): b - 1].astype(np.int64)
         prev[prev < 0] = 13
         if a == lo:
-            out["prev_action"][i, 1: b - a] = prev
+            out["prev_action"][i, 1:n] = prev
         else:
-            out["prev_action"][i, : b - a] = prev
+            out["prev_action"][i, :n] = prev
         out["won"][i] = float(d["traj_won"][traj_of[i]])
     out["action"] = out["action"].astype(np.int64)
     out["action"][~out["valid"]] = -1

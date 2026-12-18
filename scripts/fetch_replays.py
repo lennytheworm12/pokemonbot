@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import gzip
 import json
+import os
 import re
 import sys
 import time
@@ -148,17 +149,21 @@ def fetch_metamon(args: argparse.Namespace) -> None:
     shards = range(int(lo), int(hi or lo) + 1)
     for s in shards:
         name = f"train-{s:05d}-of-{N_SHARDS:05d}.parquet"
+        out_path = out_dir / f"metamon-{s:02d}.jsonl.gz"
+        if out_path.exists() and not args.overwrite:
+            print(f"{name}: already have {out_path}, skipping", flush=True)
+            continue
         local = cache / name
         if not local.exists():
             print(f"downloading {name} (~120 MB)", flush=True)
             tmp = local.with_suffix(".part")
             tmp.write_bytes(_get(f"{HF}/{name}"))
-            tmp.rename(local)
+            os.replace(tmp, local)
         table = pq.read_table(local, columns=["id", "formatid", "uploadtime", "rating", "players", "log"])
         rows = table.to_pylist()
-        out_path = out_dir / f"metamon-{s:02d}.jsonl.gz"
+        tmp_out = out_path.with_name(out_path.name + ".part")
         n = 0
-        with gzip.open(out_path, "wt", encoding="utf-8") as fh:
+        with gzip.open(tmp_out, "wt", encoding="utf-8") as fh:
             for r in rows:
                 if r["formatid"] != args.format or (r["uploadtime"] or 0) < since:
                     continue
@@ -172,6 +177,7 @@ def fetch_metamon(args: argparse.Namespace) -> None:
                 r["rating"] = rating
                 fh.write(json.dumps(r) + "\n")
                 n += 1
+        os.replace(tmp_out, out_path)
         print(f"{name}: kept {n} of {len(rows)} -> {out_path}", flush=True)
         if not args.keep_parquet:
             local.unlink()
@@ -195,6 +201,7 @@ def main() -> None:
     mm.add_argument("--shards", default="26-33", help="e.g. 33 or 26-33; Gen 9 OU is in 0-34")
     mm.add_argument("--cache", default=str(OUT_DIR.parent / "parquet"))
     mm.add_argument("--keep-parquet", action="store_true")
+    mm.add_argument("--overwrite", action="store_true", help="re-extract shards even if output .jsonl.gz exists")
     args = ap.parse_args()
     (fetch_showdown if args.source == "showdown" else fetch_metamon)(args)
 
