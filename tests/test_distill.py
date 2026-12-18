@@ -25,7 +25,7 @@ from pokebot.search import (  # noqa: E402
     label_positions,
     label_positions_chunked,
 )
-from pokebot.search.distill import load_labeled_shards  # noqa: E402
+from pokebot.search.distill import _sharpen_targets, load_labeled_shards  # noqa: E402
 from pokebot.sim import BattleSpec, WorkerPool, play_battles  # noqa: E402
 from pokebot.sim.worker import SIM_DIR  # noqa: E402
 from pokebot.teams import TEAMS_DIR, load_dir  # noqa: E402
@@ -181,4 +181,59 @@ def test_distill_resilient_chunked_and_opp_mix(tmp_path: Path) -> None:
     assert cstats2["labeled"] == 0
     reloaded = load_labeled_shards(shards2)
     assert len(reloaded) == len(sub)
+
+
+@needs_node
+def test_distill_option2_features(tmp_path: Path) -> None:
+    # 1. Target sharpening preserves uniform distributions and sharpens skewed ones cleanly.
+    pi = torch.tensor([[0.5, 0.5, 0.0], [0.7, 0.2, 0.1]], dtype=torch.float32)
+    mask = torch.tensor([[True, True, False], [True, True, True]])
+    sharp = _sharpen_targets(pi, mask, 0.75)
+    assert torch.allclose(sharp[0], pi[0], atol=1e-6)
+    assert sharp[1, 0] > pi[1, 0] and sharp[1, 2] < pi[1, 2]
+    assert torch.allclose(sharp.sum(-1), torch.ones(2), atol=1e-6)
+
+    # 2. confident_keep_prob=1.0 still captures positions even when max_prior_prob=0.0.
+    torch.manual_seed(2)
+    enc = make_encoder(belief=True)
+    model = PokePolicy(enc, SMALL)
+    init_ckpt = tmp_path / "init.pt"
+    out_ckpt = tmp_path / "opt2.pt"
+    save_checkpoint(init_ckpt, model, {"belief": True, "features": True, "train": {"window": 8}})
+
+    positions = collect_positions(
+        init_ckpt,
+        TEAMS_DIR / "gen9ou",
+        CollectConfig(
+            games=2,
+            max_prior_prob=0.0,
+            confident_keep_prob=1.0,
+            max_per_battle=4,
+            workers=1,
+            per_worker=2,
+        ),
+        device="cpu",
+    )
+    assert len(positions) > 0
+
+    shards, _ = label_positions_chunked(
+        positions[:4],
+        init_ckpt,
+        tmp_path / "shards",
+        SearchConfig(depth=1, max_worlds=2, max_our_actions=3, max_opp_actions=3, solver_iters=30),
+        LabelConfig(batch_size=4, rust_threads=2),
+        chunk_size=2,
+        device="cpu",
+        progress=False,
+    )
+    metrics = distill_train(
+        init_ckpt,
+        shards,
+        out_ckpt,
+        DistillTrainConfig(epochs=2, batch_size=2, value_blend=0.85, target_temp=0.75, ema_decay=0.9),
+        device="cpu",
+    )
+    assert out_ckpt.exists()
+    assert all(np.isfinite(float(v)) for v in metrics.values())
+
 

@@ -66,6 +66,7 @@ class CollectConfig:
     variant_tweak_rate: float = 0.25
     variant_keep_base: float = 0.40
     opp_mix: tuple[tuple[str, float], ...] = ()
+    confident_keep_prob: float = 0.0
 
 
 @dataclass(frozen=True)
@@ -86,6 +87,7 @@ class DistillTrainConfig:
     grad_clip: float = 1.0
     val_frac: float = 0.05
     ema_decay: float = 0.985
+    target_temp: float = 1.0
     seed: int = 0
 
 
@@ -149,6 +151,7 @@ class _RecordingPolicyAgent(PolicyAgent):
         max_per_battle: int,
         device: str | torch.device,
         rng_sub: random.Random,
+        confident_keep_prob: float = 0.0,
     ) -> None:
         super().__init__(
             model=model,
@@ -160,6 +163,7 @@ class _RecordingPolicyAgent(PolicyAgent):
             encode_in_worker=False,
         )
         self.max_prior_prob = max_prior_prob
+        self.confident_keep_prob = confident_keep_prob
         self.max_per_battle = max_per_battle
         self._rng_sub = rng_sub
         self._hist_wire: dict[Any, list[bytes]] = {}
@@ -198,7 +202,10 @@ class _RecordingPolicyAgent(PolicyAgent):
             pmax = float(np.max(probs_t1[i]))
             party = (d.request.get("side") or {}).get("pokemon") or []
             reviving = bool(party and party[0].get("reviving", False))
-            if not d.is_team_preview and not reviving and len(d.legal) > 1 and pmax < self.max_prior_prob:
+            keep_cand = pmax < self.max_prior_prob or (
+                self.confident_keep_prob > 0.0 and self._rng_sub.random() < self.confident_keep_prob
+            )
+            if not d.is_team_preview and not reviving and len(d.legal) > 1 and keep_cand:
                 self._open_cands.setdefault(key, []).append(
                     (list(hw), list(ps), d.obs, d.side, int(d.obs.get("turn", 0)))
                 )
@@ -232,6 +239,7 @@ def collect_positions(
         max_per_battle=cfg.max_per_battle,
         device=device,
         rng_sub=rng,
+        confident_keep_prob=cfg.confident_keep_prob,
     )
     agents: dict[str, Any] = {"rec": rec_agent}
     opp_keys: list[str] = []
@@ -1139,12 +1147,12 @@ def label_positions_chunked(
     device: str | torch.device = "cpu",
     resume: bool = True,
     progress: bool = True,
+    ctx: _LabelContext | None = None,
 ) -> tuple[list[Path], dict[str, Any]]:
     """Label `positions` in resumable atomic `shard_XXXX.pt` chunks without reloading checkpoints."""
     c_size = max(1, int(chunk_size))
     out_root = Path(out_dir)
     out_root.mkdir(parents=True, exist_ok=True)
-    ctx = _load_label_ctx(ckpt_path, opp_ckpt, device)
     n_tot = len(positions)
     n_chunks = max(1, math.ceil(n_tot / c_size)) if n_tot > 0 else 0
     shard_paths: list[Path] = []
@@ -1162,6 +1170,8 @@ def label_positions_chunked(
                 print(f"[shard {ci + 1}/{n_chunks}] skipped existing {shard_path.name}", flush=True)
             continue
 
+        if ctx is None:
+            ctx = _load_label_ctx(ckpt_path, opp_ckpt, device)
         chunk_stats: dict[str, Any] = {}
         chunk_lcfg = LabelConfig(
             batch_size=label_cfg.batch_size,
@@ -1271,6 +1281,15 @@ def _distill_eval_split(
     return {k: v / max(1, n_tot) for k, v in totals.items()}
 
 
+def _sharpen_targets(pi_t: torch.Tensor, mask: torch.Tensor, temp: float) -> torch.Tensor:
+    if temp == 1.0:
+        return pi_t
+    if temp <= 0.0:
+        raise ValueError(f"target_temp must be positive, got {temp}")
+    p = torch.where(mask & (pi_t > 0.0), pi_t.clamp(min=1e-12).pow(1.0 / temp), torch.zeros_like(pi_t))
+    return p / p.sum(-1, keepdim=True).clamp(min=1e-12)
+
+
 def distill_train(
     init_ckpt: str | Path,
     labeled: Sequence[LabeledPosition] | Sequence[str | Path],
@@ -1313,7 +1332,7 @@ def distill_train(
     best_val = math.inf
     last_train_stats: dict[str, float] = {}
 
-    for _ep in range(cfg.epochs):
+    for ep in range(cfg.epochs):
         model.train()
         order = list(range(len(train_items)))
         rng.shuffle(order)
@@ -1328,7 +1347,8 @@ def distill_train(
                 val_logit = out.value[b_idx, last_t].float()
                 mask = batch["action_mask"][b_idx, last_t]
                 logp = torch.log_softmax(logits.masked_fill(~mask, -1e9), -1)
-                ce = -(pi_t * logp).masked_fill(~mask, 0.0).sum(-1).mean()
+                pi_train = _sharpen_targets(pi_t, mask, cfg.target_temp)
+                ce = -(pi_train * logp).masked_fill(~mask, 0.0).sum(-1).mean()
                 target_v = cfg.value_blend * v_t + (1.0 - cfg.value_blend) * out_t
                 vbce = F.binary_cross_entropy_with_logits(val_logit, target_v)
                 loss = ce + cfg.value_weight * vbce
@@ -1369,6 +1389,19 @@ def distill_train(
                 new_meta["distill"] = {**cfg.__dict__, **last_train_stats, **{f"val_{k}": v for k, v in val_st.items()}}
                 save_checkpoint(out_path, eval_target, new_meta)
             last_train_stats.update({f"val_{k}": v for k, v in val_st.items()})
+            print(
+                f"[epoch {ep + 1}/{cfg.epochs}] train_ce={last_train_stats['train_ce']:.3f} "
+                f"train_vbce={last_train_stats['train_value_bce']:.3f} "
+                f"val_ce={val_st['policy_ce']:.3f} val_kl={val_st['policy_kl']:.3f} "
+                f"val_top1={val_st['top1_agree']:.1%} val_vbce={val_st['value_bce']:.3f}",
+                flush=True,
+            )
+        else:
+            print(
+                f"[epoch {ep + 1}/{cfg.epochs}] train_ce={last_train_stats['train_ce']:.3f} "
+                f"train_vbce={last_train_stats['train_value_bce']:.3f}",
+                flush=True,
+            )
 
     if not out_path.exists():
         eval_target = ema_model if ema_model is not None else model

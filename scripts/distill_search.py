@@ -18,6 +18,7 @@ from pokebot.search.distill import (
     CollectConfig,
     DistillTrainConfig,
     LabelConfig,
+    _load_label_ctx,
     collect_positions,
     distill_train,
     label_positions,
@@ -44,6 +45,18 @@ def _parse_opp_mix(raw: str) -> tuple[tuple[str, float], ...]:
     return tuple(out)
 
 
+def _expand_shard_paths(paths: list[Path]) -> list[Path]:
+    out: list[Path] = []
+    for p in paths:
+        if p.is_dir():
+            out.extend(sorted(p.rglob("*.pt")))
+        elif p.exists():
+            out.append(p)
+        else:
+            raise FileNotFoundError(f"shard path not found: {p}")
+    return out
+
+
 def _add_collect_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--ckpt", required=True)
     ap.add_argument("--opp-ckpt", default=None)
@@ -51,6 +64,7 @@ def _add_collect_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--games", type=int, default=100)
     ap.add_argument("--temperature", type=float, default=0.75)
     ap.add_argument("--max-prior-prob", type=float, default=0.88)
+    ap.add_argument("--confident-keep-prob", type=float, default=0.0, help="fraction of pmax >= max-prior-prob turns still kept for blunder/calibration coverage")
     ap.add_argument("--max-per-battle", type=int, default=12)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--per-worker", type=int, default=16)
@@ -82,6 +96,8 @@ def _add_train_args(ap: argparse.ArgumentParser) -> None:
     ap.add_argument("--value-blend", type=float, default=0.5)
     ap.add_argument("--value-weight", type=float, default=0.5)
     ap.add_argument("--ema-decay", type=float, default=0.985)
+    ap.add_argument("--target-temp", type=float, default=1.0, help="temperature applied to pi_search targets during CE training (<1 sharpens)")
+    ap.add_argument("--extra-shards", type=Path, nargs="*", default=[], help="extra labeled .pt files or shard dirs mixed in as a replay buffer")
 
 
 def _search_cfg_from_args(args) -> SearchConfig:
@@ -149,6 +165,7 @@ def main() -> int:
             max_per_battle=args.max_per_battle, workers=args.workers, per_worker=args.per_worker,
             seed=args.seed, format_id=args.format, variants=args.variants,
             opp_mix=_parse_opp_mix(args.opp_mix),
+            confident_keep_prob=args.confident_keep_prob,
         )
         pos = collect_positions(args.ckpt, args.teams, ccfg, device=args.device, opp_ckpt=args.opp_ckpt)
         save_positions(args.out, pos)
@@ -192,9 +209,10 @@ def main() -> int:
         tcfg = DistillTrainConfig(
             epochs=args.epochs, batch_size=args.train_batch, lr=args.lr,
             value_blend=args.value_blend, value_weight=args.value_weight,
-            ema_decay=args.ema_decay, seed=args.seed,
+            ema_decay=args.ema_decay, target_temp=args.target_temp, seed=args.seed,
         )
-        st = distill_train(args.init, args.shards, args.out, tcfg, device=args.device)
+        all_shards = _expand_shard_paths(list(args.shards) + list(args.extra_shards))
+        st = distill_train(args.init, all_shards, args.out, tcfg, device=args.device)
         print(f"distilled checkpoint saved -> {args.out} ({st})")
         return 0
 
@@ -204,6 +222,7 @@ def main() -> int:
             max_per_battle=args.max_per_battle, workers=args.workers, per_worker=args.per_worker,
             seed=args.seed, format_id=args.format, variants=args.variants,
             opp_mix=_parse_opp_mix(args.opp_mix),
+            confident_keep_prob=args.confident_keep_prob,
         )
         scfg = _search_cfg_from_args(args)
         resume = not args.no_resume
@@ -249,13 +268,22 @@ def main() -> int:
         agg: dict = {"total": 0, "labeled": 0, "dropped": 0, "drop_reasons": {}, "resumed": 0}
         shards: list[Path] = []
         chunk_files = sorted(pos_dir.glob("chunk_*.pt"))
+        label_ctx = None
         for k, cf in enumerate(chunk_files):
             lcfg = LabelConfig(batch_size=args.label_batch, rust_threads=args.rust_threads, seed=args.seed + 1 + k)
+            out_chunk_dir = shard_dir / cf.stem
+            if resume and (out_chunk_dir / "shard_0000.pt").exists():
+                sub_shards = sorted(out_chunk_dir.glob("shard_*.pt"))
+                shards.extend(sub_shards)
+                agg["resumed"] += len(sub_shards)
+                continue
+            if label_ctx is None:
+                label_ctx = _load_label_ctx(args.ckpt, args.opp_ckpt, args.device)
             t_c = time.perf_counter()
             chunk = load_positions(cf)
             sub_shards, st = label_positions_chunked(
-                chunk, args.ckpt, shard_dir / cf.stem, scfg, lcfg,
-                chunk_size=c_size, opp_ckpt=args.opp_ckpt, device=args.device, resume=resume, progress=False,
+                chunk, args.ckpt, out_chunk_dir, scfg, lcfg,
+                chunk_size=c_size, opp_ckpt=args.opp_ckpt, device=args.device, resume=resume, progress=False, ctx=label_ctx,
             )
             shards.extend(sub_shards)
             for key in ("total", "labeled", "dropped", "resumed"):
@@ -271,6 +299,12 @@ def main() -> int:
                 )
             del chunk
             gc.collect()
+        if label_ctx is not None:
+            del label_ctx
+            gc.collect()
+            if str(args.device).startswith("cuda"):
+                import torch
+                torch.cuda.empty_cache()
         print(
             f"labeled {agg['labeled']} new positions across {len(shards)} shards "
             f"(resumed {agg['resumed']}, dropped {agg['dropped']}: {agg['drop_reasons']}) "
@@ -278,12 +312,16 @@ def main() -> int:
             flush=True,
         )
 
+        extra = _expand_shard_paths(list(args.extra_shards))
+        all_shards = shards + extra
+        if extra:
+            print(f"training on {len(shards)} new shards + {len(extra)} replay shards", flush=True)
         tcfg = DistillTrainConfig(
             epochs=args.epochs, batch_size=args.train_batch, lr=args.lr,
             value_blend=args.value_blend, value_weight=args.value_weight,
-            ema_decay=args.ema_decay, seed=args.seed,
+            ema_decay=args.ema_decay, target_temp=args.target_temp, seed=args.seed,
         )
-        st = distill_train(args.ckpt, shards, args.out_ckpt, tcfg, device=args.device)
+        st = distill_train(args.ckpt, all_shards, args.out_ckpt, tcfg, device=args.device)
         print(f"distilled -> {args.out_ckpt}: {st}")
         return 0
 
