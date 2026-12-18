@@ -13,6 +13,7 @@ from .distill import (
     label_positions_chunked,
 )
 from .engine import SearchConfig, SearchEngine, SearchStats
+from .mcts import MctsConfig, MctsResult, MctsSearchEngine, MctsStats
 from .solver import SolveResult, solve_bayesian_game
 
 __all__ = [
@@ -21,6 +22,10 @@ __all__ = [
     "DistillTrainConfig",
     "LabelConfig",
     "LabeledPosition",
+    "MctsConfig",
+    "MctsResult",
+    "MctsSearchEngine",
+    "MctsStats",
     "SearchConfig",
     "SearchEngine",
     "SearchPosition",

@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 
 mod encode;
 mod features;
+mod mcts;
 
 #[derive(Default)]
 struct Outbox {
@@ -93,8 +94,8 @@ impl FeatureCalc {
 }
 
 #[pyclass(unsendable)]
-struct NativeEncoder {
-    inner: encode::NativeEncoderInner,
+pub(crate) struct NativeEncoder {
+    pub(crate) inner: Arc<encode::NativeEncoderInner>,
 }
 
 #[pymethods]
@@ -103,7 +104,9 @@ impl NativeEncoder {
     fn new(spec_json: &str) -> PyResult<Self> {
         let inner = encode::NativeEncoderInner::from_spec_json(spec_json)
             .map_err(PyValueError::new_err)?;
-        Ok(Self { inner })
+        Ok(Self {
+            inner: Arc::new(inner),
+        })
     }
 
     #[getter]
@@ -112,7 +115,7 @@ impl NativeEncoder {
     }
 }
 
-fn step_resolve_inner(
+pub(crate) fn step_resolve_inner(
     inner: &mut RsBattle,
     my_sid: SideID,
     my_choice: &str,
@@ -565,7 +568,7 @@ fn smoke(format: &str, p1_team: &str, p2_team: &str, seed_base: u32) -> PyResult
     Ok((b.inner.turn as i32, b.inner.winner.clone().unwrap_or_default()))
 }
 
-fn side_id_pure(side: &str) -> Result<SideID, String> {
+pub(crate) fn side_id_pure(side: &str) -> Result<SideID, String> {
     match side {
         "p1" => Ok(SideID::P1),
         "p2" => Ok(SideID::P2),
@@ -861,6 +864,7 @@ fn pokesim_native(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_class::<Battle>()?;
     m.add_class::<FeatureCalc>()?;
     m.add_class::<NativeEncoder>()?;
+    m.add_class::<mcts::MctsPool>()?;
     m.add_function(wrap_pyfunction!(smoke, m)?)?;
     m.add_function(wrap_pyfunction!(prepare_worlds_parallel, m)?)?;
     m.add_function(wrap_pyfunction!(expand_snapshots_parallel, m)?)?;

@@ -58,6 +58,11 @@ def parse_players(text: str, store: RatingStore, fp_search_ms: int = 100) -> dic
                 if not Path(ckpt_path).exists():
                     raise SystemExit(f"{name}: no checkpoint at {ckpt_path}")
                 out[name] = {"agent": "search", "ckpt": ckpt_path, "sha256": file_sha256(ckpt_path)}
+            elif path.startswith("mcts:"):
+                ckpt_path = path[len("mcts:"):]
+                if not Path(ckpt_path).exists():
+                    raise SystemExit(f"{name}: no checkpoint at {ckpt_path}")
+                out[name] = {"agent": "mcts", "ckpt": ckpt_path, "sha256": file_sha256(ckpt_path)}
             else:
                 if not Path(path).exists():
                     raise SystemExit(f"{name}: no checkpoint at {path}")
@@ -118,6 +123,38 @@ def make_agent(spec: dict, args, teams: list[str]):
         )
         return SearchAgent.from_checkpoint(spec["ckpt"], opp_ckpt=args.search_opp_ckpt,
                                          device=args.device, config=cfg)
+    if spec.get("agent") == "mcts":
+        from pokebot.agents.search import MctsSearchAgent
+        from pokebot.search import MctsConfig
+
+        w2, w3 = (int(x) for x in args.mcts_chance_widen.split(",", 1))
+        cfg = MctsConfig(
+            max_sims=args.mcts_sims,
+            wave_size=args.mcts_wave,
+            max_depth=args.mcts_depth,
+            max_ms=args.mcts_max_ms,
+            max_worlds=args.search_worlds,
+            max_our_actions=args.search_our_actions,
+            max_opp_actions=args.search_opp_actions,
+            internal_our_actions=args.mcts_internal_actions,
+            internal_opp_actions=args.mcts_internal_actions,
+            deep_our_actions=args.mcts_deep_actions,
+            deep_opp_actions=args.mcts_deep_actions,
+            frontier_block=not args.mcts_puct_mode,
+            root_chance_samples=args.mcts_root_chance,
+            c_puct=args.mcts_c_puct,
+            chance_widen_2=w2,
+            chance_widen_3=w3,
+            prior_weight=args.search_prior_weight,
+            lam_me=args.search_lam_me,
+            lam_opp=args.search_lam_opp,
+            mix_actions=args.search_mix,
+            skip_prob_threshold=args.search_skip_prob,
+            rust_threads=args.mcts_threads,
+            format_id=args.format,
+        )
+        return MctsSearchAgent.from_checkpoint(spec["ckpt"], opp_ckpt=args.search_opp_ckpt,
+                                               device=args.device, config=cfg)
     if "agent" in spec:
         return AGENTS[spec["agent"]]()
     from pokebot.agents.learned import PolicyAgent
@@ -191,9 +228,15 @@ def cmd_play(args) -> int:
                     for pname in (a, b):
                         ag = agents.get(pname)
                         if hasattr(ag, "stats") and ag.stats.decisions:
+                            extra = ""
+                            if hasattr(ag.stats, "total_sims"):
+                                extra = (
+                                    f", {ag.stats.total_sims} sims, avg_depth={ag.stats.avg_depth:.2f}, "
+                                    f"widens={ag.stats.chance_widens}"
+                                )
                             print(f"  search stats ({pname}): {ag.stats.ms_per_decision:.1f} ms/decision "
                                   f"({ag.stats.searched_decisions}/{ag.stats.decisions} searched, "
-                                  f"{ag.stats.total_leaves} leaves)", flush=True)
+                                  f"{ag.stats.total_leaves} leaves{extra})", flush=True)
         finally:
             if fp_pool:
                 fp_pool.close()
@@ -320,6 +363,17 @@ def main() -> int:
     p.add_argument("--search-lam-me", type=float, default=0.05, help="piKL KL regularization weight for our policy (0=RM+)")
     p.add_argument("--search-lam-opp", type=float, default=0.08, help="piKL KL regularization weight for opponent (0=RM+)")
     p.add_argument("--search-mix", action="store_true", help="sample from equilibrium distribution instead of argmax")
+    p.add_argument("--mcts-sims", type=int, default=256, help="MCTS simulations per decision for mcts: players")
+    p.add_argument("--mcts-wave", type=int, default=32, help="MCTS leaves per GPU wave per decision")
+    p.add_argument("--mcts-depth", type=int, default=6, help="MCTS max search depth in plies")
+    p.add_argument("--mcts-c-puct", type=float, default=0.65, help="MCTS PUCT exploration constant (scaled for [0,1] values)")
+    p.add_argument("--mcts-max-ms", type=float, default=0.0, help="MCTS wall-clock time cap per decision/batch in ms (0=off)")
+    p.add_argument("--mcts-threads", type=int, default=0, help="Rust worker threads for MctsPool (0=auto)")
+    p.add_argument("--mcts-chance-widen", default="16,40", help="progressive chance-widening visit thresholds w2,w3 (PUCT mode)")
+    p.add_argument("--mcts-internal-actions", type=int, default=3, help="max pruned actions per side at depth-1 MCTS nodes")
+    p.add_argument("--mcts-deep-actions", type=int, default=2, help="max pruned actions per side at depth>=2 MCTS nodes")
+    p.add_argument("--mcts-root-chance", type=int, default=2, help="chance samples on top high-reach root cells in frontier mode")
+    p.add_argument("--mcts-puct-mode", action="store_true", help="use single-leaf PUCT instead of equilibrium complete-subgame frontier expansion")
     p.set_defaults(fn=cmd_play)
 
     p = sub.add_parser("table", help="refit and print the ladder")
