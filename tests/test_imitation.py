@@ -234,3 +234,19 @@ def test_policy_agent_plays_legal_games(tmp_path):
         results = play_battles(specs, {"bc": agent, "rnd": AGENTS["random"]()}, pool)
     assert len(results) == 2 and all(r.turns > 0 for r in results)
     assert not agent.memory  # forgotten at the end of each battle
+
+
+def test_build_dataset_counts_nested_stats():
+    """Zoroark games report a nested "illusion" group, which the running totals must flatten."""
+    import importlib.util
+    from collections import Counter
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[1] / "scripts" / "build_dataset.py"
+    spec = importlib.util.spec_from_file_location("build_dataset", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    total: Counter = Counter()
+    for stats in ({"labelled": 3, "illusion": {"broken": 1}}, {"labelled": 2}, {"labelled": 1, "illusion": {"broken": 2}}):
+        total.update(mod._flat_counts(stats))
+    assert total == {"labelled": 6, "illusion_broken": 3}
