@@ -31,7 +31,7 @@ SMALL = PolicyConfig(embed=EmbedConfig(d_model=32, species_dim=16, move_dim=8, i
 
 @needs_node
 def test_node_replay_tests():
-    r = subprocess.run(["node", "--test", "test/replay.test.mjs"], cwd=SIM_DIR, capture_output=True, text=True, timeout=600)
+    r = subprocess.run(["node", "--test", "test/replay.test.mjs", "test/illusion.test.mjs"], cwd=SIM_DIR, capture_output=True, text=True, timeout=600)
     assert r.returncode == 0, r.stdout[-3000:] + r.stderr[-2000:]
 
 
