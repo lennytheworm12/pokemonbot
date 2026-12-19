@@ -48,3 +48,12 @@ test('chat, timers and other noise are dropped; bad replays are rejected with a 
   assert.throws(() => convertReplay('|gen|8\n|gametype|singles\n'), e => e.kind === 'not_gen9');
   assert.throws(() => convertReplay('|gen|9\n|gametype|singles\n|player|p1|a|\n|player|p2|b|\n'), e => e.kind === 'no_winner');
 });
+
+test('cosmetic formes the calc does not list (Minior-Blue, Gastrodon-East...) get their base stats', async () => {
+  const {makeMon} = await import('../src/features.mjs');
+  for (const [forme, base] of [['Minior-Blue', 'Minior'], ['Gastrodon-East', 'Gastrodon'], ['Florges-Blue', 'Florges'], ['Sawsbuck-Summer', 'Sawsbuck']]) {
+    const a = makeMon({species: forme, opts: {level: 100}, hpFrac: 1});
+    const b = makeMon({species: base, opts: {level: 100}, hpFrac: 1});
+    assert.deepEqual(a.stats, b.stats);
+  }
+});

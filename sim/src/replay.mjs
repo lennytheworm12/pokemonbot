@@ -27,8 +27,12 @@
 //   replacement first (they choose simultaneously online).
 // Forced continuations (Outrage's later turns, recharge, Struggle) are not choices: no label.
 //
-// Battles with Illusion ("|replace|") or Transform are skipped: they make the revealed sets
-// unreliable.
+// Illusion (Zoroark): the log names a disguised Zoroark after the Pokemon it copies. We work out
+// which switch-ins were really Zoroark (src/illusion.mjs) and give each player a log where their
+// own disguises carry the real name, since they knew; the opponent keeps the disguised lines, as
+// they saw them. Team sheets are rebuilt from the fully resolved log.
+// Transform (Ditto's Imposter): while transformed, the active's moves are the target's (5 PP
+// each), taken from the target's rebuilt set; labels index into those moves.
 import {Battle as ClientBattle} from '@pkmn/client';
 import {Generations} from '@pkmn/data';
 import {Dex as DataDex} from '@pkmn/dex';
@@ -38,6 +42,7 @@ import {teraOf} from './clientfix.mjs';
 import {buildObservation} from './observation.mjs';
 import {buildFeatures} from './features.mjs';
 import {BeliefTracker, drawParticles, coherence, priorKey} from './belief.mjs';
+import {resolveIllusion} from './illusion.mjs';
 
 const GENS = new Generations(DataDex);
 const GEN = GENS.get(9);
@@ -128,6 +133,7 @@ export function reconstructTeams(lines) {
   const preview = {p1: [], p2: []};
   const nick = new Map(); // key -> nickname seen on the field
   for (const line of lines) {
+    if (line === null) continue; // dropped by resolveIllusion
     const parts = line.split('|');
     if (parts[1] === 'poke') preview[parts[2]].push(speciesFromDetails(parts[3]));
     if (parts[1] === 'switch' || parts[1] === 'drag') {
@@ -212,6 +218,17 @@ class PlayerTrack {
     return this.view[this.side].active[0]?.speciesForme;
   }
 
+  /** The active's moves: its own set's, or the target's (5 PP each) while Transformed. */
+  activeMoves() {
+    const set = this.byKey.get(this.order[0]);
+    const target = this.view[this.side].active[0]?.volatiles?.transform?.pokemon;
+    if (!target) return {moves: set.moves, transformed: false};
+    const foe = this.side === 'p1' ? 'p2' : 'p1';
+    const theirs = this.foeTeam?.find(t => t.key === keyOf(foe, target.speciesForme));
+    const moves = theirs ? theirs.moves : target.moveSlots.filter(m => !m.virtual).map(m => m.id);
+    return {moves: moves.length ? moves : set.moves, transformed: true};
+  }
+
   add(line) {
     const own = this.ownLine(line);
     const parts = line.split('|');
@@ -281,13 +298,16 @@ class PlayerTrack {
     const set = this.byKey.get(this.order[0]);
     const vol = active?.volatiles || {};
     const item = pokemon[0].item;
-    const moves = set.moves.map(name => {
+    const {moves: names, transformed} = this.activeMoves();
+    if (transformed) pokemon[0].moves = names.map(toID);
+    const moves = names.map(name => {
       const m = Dex.moves.get(name);
       const slot = active?.moveSlots.find(s => s.id === m.id);
-      const maxpp = m.noPPBoosts ? m.pp : Math.floor(m.pp * 8 / 5);
-      const pp = Math.max(0, maxpp - (slot?.ppUsed || 0));
+      // Transformed moves have 5 PP; the client credits their use to the target, so not tracked.
+      const maxpp = transformed ? 5 : m.noPPBoosts ? m.pp : Math.floor(m.pp * 8 / 5);
+      const pp = transformed ? maxpp : Math.max(0, maxpp - (slot?.ppUsed || 0));
       let disabled = pp === 0;
-      if (CHOICE.has(item) && this.locked && set.moves.map(toID).includes(this.locked) && m.id !== this.locked) disabled = true;
+      if (CHOICE.has(item) && this.locked && names.map(toID).includes(this.locked) && m.id !== this.locked) disabled = true;
       if (vol.encore && this.locked && m.id !== this.locked) disabled = true;
       if (vol.taunt && m.category === 'Status') disabled = true;
       if (item === 'assaultvest' && m.category === 'Status') disabled = true;
@@ -316,8 +336,7 @@ class PlayerTrack {
   }
 
   moveSlot(moveName) {
-    const id = toID(moveName);
-    return this.byKey.get(this.order[0]).moves.map(toID).indexOf(id);
+    return this.activeMoves().moves.map(toID).indexOf(toID(moveName));
   }
 }
 
@@ -367,7 +386,6 @@ export function convertReplay(log, {features = true, belief = true} = {}) {
   const has = cmd => lines.some(l => l.startsWith(`|${cmd}|`) || l === `|${cmd}`);
   if (!lines.includes('|gen|9')) throw new ReplayError('not_gen9', 'not a Gen 9 battle');
   if (!lines.includes('|gametype|singles')) throw new ReplayError('not_singles', 'not singles');
-  if (has('replace') || lines.some(l => l.startsWith('|-transform|'))) throw new ReplayError('illusion', 'Illusion or Transform');
   const winLine = lines.find(l => l.startsWith('|win|'));
   if (!winLine) throw new ReplayError('no_winner', 'no winner (tie or unfinished)');
   const names = {};
@@ -379,8 +397,14 @@ export function convertReplay(log, {features = true, belief = true} = {}) {
   const winner = SIDES.find(s => names[s] === winName);
   if (!winner) throw new ReplayError('no_winner', `winner ${winName} is not a player`);
 
-  const teams = reconstructTeams(lines);
+  const illusion = resolveIllusion(lines);
+  const own = illusion ? illusion.own : {p1: lines, p2: lines};
+  const teams = reconstructTeams(illusion ? illusion.truth : lines);
   const tracks = Object.fromEntries(SIDES.map(s => [s, new PlayerTrack(s, teams[s], {features, belief})]));
+  // Where the disguises showed the player chose their own team order, start from that order.
+  if (illusion) for (const s of SIDES) tracks[s].order = illusion.orders[s].map(b => `${s}:${b}`);
+  tracks.p1.foeTeam = teams.p2;
+  tracks.p2.foeTeam = teams.p1;
   const stats = {labelled: 0, unlabelled: 0, illegal: 0};
   const pending = {p1: null, p2: null}; // the open decision whose action we're waiting to see
   const needsReplacement = new Set();
@@ -395,10 +419,13 @@ export function convertReplay(log, {features = true, belief = true} = {}) {
     }
   };
 
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i].split('|');
+    const cmd = raw[1];
+    const side = sideOf(raw[2]);
+    // A side's own actions are read from its own resolved log (Zoroark under its real name).
+    const line = (SIDES.includes(side) ? own[side][i] : lines[i]) ?? lines[i];
     const parts = line.split('|');
-    const cmd = parts[1];
-    const side = sideOf(parts[2]);
     const kw = parts.slice(3).filter(x => x.startsWith('['));
     const from = kw.find(x => x.startsWith('[from]')) || '';
 
@@ -449,7 +476,7 @@ export function convertReplay(log, {features = true, belief = true} = {}) {
       needsReplacement.add(side);
     }
 
-    for (const s of SIDES) tracks[s].add(line);
+    for (const s of SIDES) if (own[s][i] !== null) tracks[s].add(own[s][i]);
 
     if (cmd === 'start') phase = 'start';
     if (cmd === 'turn') {
@@ -484,5 +511,6 @@ export function convertReplay(log, {features = true, belief = true} = {}) {
       species: t.species, item: t.item, ability: t.ability, moves: t.moves, teraType: t.teraType, revealed: t.revealed,
     }))};
   }
+  if (illusion) stats.illusion = illusion.stats;
   return {winner, turns, sides, stats};
 }
