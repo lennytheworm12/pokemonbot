@@ -16,7 +16,7 @@ import random
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Iterator, Sequence
+from typing import Any, Sequence
 
 import numpy as np
 import torch
@@ -25,7 +25,7 @@ import torch.nn.functional as F
 from ..belief import BeliefFeatures
 from ..encoding import StateEncoder
 from ..model.policy import PokePolicy, PolicyConfig, n_params
-from .dataset import iterate_batches
+from .dataset import StreamPos, iterate_batches, stream_batches
 
 
 @dataclass
@@ -56,6 +56,8 @@ class TrainConfig:
     eval_every: int = 2000
     max_steps: int | None = None
     seed: int = 0
+    save_every: int = 500    # steps between full training states (what a restarted run continues from)
+    loaders: int = 2         # shards unpacked in the background at once (~0.8 GB of RAM each)
 
 
 def make_encoder(belief: bool = True) -> StateEncoder:
@@ -195,16 +197,69 @@ def load_policy(path: str | Path, device: str | torch.device = "cpu") -> tuple[P
     return model, encoder, meta
 
 
+# Two files written in turn, in place: if a disconnect cuts one write short, the other is intact.
+# (Replacing a file through a temporary one would move a full copy to the trash on Google Drive.)
+STATE_FILES = ("state-a.pt", "state-b.pt")
+# Settings that decide which batches come next and the learning rate at each step.
+_RESUME_KEYS = ("epochs", "batch_size", "window", "lr", "min_lr", "weight_decay", "warmup", "value_weight",
+                "critic_weight", "td_n", "gamma", "reward_scale", "target_tau", "ema_decay",
+                "rating_upweight_threshold", "rating_upweight", "min_rating", "winners_only", "grad_clip",
+                "max_steps", "seed")
+
+
+def resume_settings(cfg: TrainConfig, policy_cfg: PolicyConfig, shards: Sequence[Path], belief: bool) -> dict[str, Any]:
+    """What must match for a saved state to continue the same run. The GPU-dependent settings
+    (micro_batch, bf16) and the logging ones may change between sessions."""
+    return {**{k: getattr(cfg, k) for k in _RESUME_KEYS}, "belief": belief,
+            "model": policy_cfg.to_dict(), "shards": [Path(p).name for p in shards]}
+
+
+def load_state(out_dir: Path) -> tuple[dict[str, Any] | None, int]:
+    """The newest readable training state in `out_dir` (None if there is none) and the slot to
+    write next. Raises if states exist but none can be read, rather than silently starting over."""
+    found: list[tuple[dict[str, Any], int]] = []
+    broken = []
+    for i, name in enumerate(STATE_FILES):
+        p = Path(out_dir) / name
+        if not p.exists():
+            continue
+        try:
+            found.append((torch.load(p, map_location="cpu", weights_only=False), i))
+        except Exception as e:  # cut-off write: torch raises several different types
+            broken.append(f"{p}: {type(e).__name__}: {e}")
+            print(f"skipping unreadable training state {broken[-1]}", flush=True)
+    if not found:
+        if len(broken) > 1:
+            raise RuntimeError("no readable training state; use --no-resume to start over\n" + "\n".join(broken))
+        return None, 0
+    state, i = max(found, key=lambda f: f[0]["step"])
+    return state, 1 - i
+
+
 def train(shards: Sequence[Path], val: Sequence[Path], out_dir: Path, cfg: TrainConfig,
           policy_cfg: PolicyConfig = PolicyConfig(), belief: bool = True, device: str | None = None,
-          resume: Path | None = None) -> Path:
+          init: Path | None = None, resume: bool = True) -> Path:
+    """Train and return the best checkpoint. With `resume`, a run that was cut off continues from
+    the training state in `out_dir`: same step, learning rate, optimizer and next batch. `init`
+    only sets the starting weights of a new run."""
+    out_dir = Path(out_dir)
+    state, slot = load_state(out_dir) if resume else (None, 0)
+    settings = resume_settings(cfg, policy_cfg, shards, belief)
+    if state is not None and state["settings"] != settings:
+        old = state["settings"]
+        diff = [k if k in ("shards", "model") else f"{k} (was {old.get(k)}, now {v})"
+                for k, v in settings.items() if old.get(k) != v]
+        raise ValueError(f"{out_dir} holds a run with different settings: {', '.join(diff)}. "
+                         f"Use the same settings, another --out, or --no-resume to start over.")
+    if not resume:
+        for name in STATE_FILES:  # or a later resume could pick up the old run
+            (out_dir / name).unlink(missing_ok=True)
     dev = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
     torch.manual_seed(cfg.seed)
-    rng = random.Random(cfg.seed)
     encoder = make_encoder(belief)
     model = PokePolicy(encoder, policy_cfg).to(dev)
-    if resume:
-        model.load_state_dict(torch.load(resume, map_location=dev, weights_only=False)["state_dict"])
+    if init and state is None:
+        model.load_state_dict(torch.load(init, map_location=dev, weights_only=False)["state_dict"])
     print(f"model: {n_params(model) / 1e6:.2f}M parameters on {dev}", flush=True)
     use_q = model.critics is not None and cfg.critic_weight > 0.0
     target_model = copy.deepcopy(model).to(dev).eval() if use_q else None
@@ -240,20 +295,53 @@ def train(shards: Sequence[Path], val: Sequence[Path], out_dir: Path, cfg: Train
 
     meta = {"belief": belief, "features": True, "train": cfg.__dict__, "history": []}
     out_dir.mkdir(parents=True, exist_ok=True)
-    step, t0 = 0, time.time()
+    step = 0
     run: dict[str, float] = {}
     best = math.inf
+    pos: StreamPos = (0, 0, 0)
+    if state is not None:
+        model.load_state_dict(state["model"])
+        if target_model is not None:
+            target_model.load_state_dict(state["target_model"])
+        if ema_model is not None:
+            ema_model.load_state_dict(state["ema_model"])
+        opt.load_state_dict(state["opt"])
+        sched.load_state_dict(state["sched"])
+        step, best, run, pos = state["step"], state["best"], state["run"], tuple(state["pos"])
+        meta["history"] = state["history"]
+        torch.set_rng_state(state["rng"])
+        if dev.type == "cuda" and state["cuda_rng"] is not None:
+            torch.cuda.set_rng_state(state["cuda_rng"], dev)
+        del state
+        print(f"resumed at step {step}/{total_steps} (epoch {pos[0] + 1}, shard {pos[1] + 1}/{len(shards)})", flush=True)
+    saved_step = step
     last = out_dir / "last.pt"
     mb = cfg.micro_batch if cfg.micro_batch > 0 else cfg.batch_size
 
-    def batches() -> Iterator[dict[str, np.ndarray]]:
-        for _ in range(cfg.epochs if not cfg.max_steps else 10 ** 6):
-            yield from iterate_batches(shards, cfg.batch_size, cfg.window, rng, cfg.min_rating, cfg.winners_only)
+    def save_state() -> None:
+        nonlocal slot, saved_step
+        torch.save({
+            "step": step, "pos": pos, "best": best, "run": run, "history": meta["history"], "settings": settings,
+            "model": model.state_dict(), "opt": opt.state_dict(), "sched": sched.state_dict(),
+            "target_model": target_model.state_dict() if target_model is not None else None,
+            "ema_model": ema_model.state_dict() if ema_model is not None else None,
+            "rng": torch.get_rng_state(),
+            "cuda_rng": torch.cuda.get_rng_state(dev) if dev.type == "cuda" else None,
+        }, out_dir / STATE_FILES[slot])
+        slot, saved_step = 1 - slot, step
 
+    batches = stream_batches(shards, cfg.batch_size, cfg.window, cfg.seed, None if cfg.max_steps else cfg.epochs,
+                             cfg.min_rating, cfg.winners_only, start=pos, loaders=cfg.loaders)
     model.train()
-    for batch in batches():
-        if step >= total_steps:
+    t0 = t_log = time.time()
+    n_log, wait = 0, 0.0
+    while step < total_steps:
+        t_wait = time.time()
+        item = next(batches, None)
+        wait += time.time() - t_wait
+        if item is None:
             break
+        pos, batch = item
         opt.zero_grad(set_to_none=True)
         n_chunks = max(1, math.ceil(cfg.batch_size / mb))
         agg_st: dict[str, float] = {}
@@ -277,15 +365,21 @@ def train(shards: Sequence[Path], val: Sequence[Path], out_dir: Path, cfg: Train
         if ema_model is not None:
             ema_update(ema_model, model, cfg.ema_decay)
         step += 1
+        n_log += 1
         for k, v in agg_st.items():
             if not math.isnan(v):
                 run[k] = 0.98 * run.get(k, v) + 0.02 * v
         if step % cfg.log_every == 0:
             q_str = f"  q_ce {run['critic_ce']:.3f}  q_mae {run['q_mae']:.1f}" if "critic_ce" in run else ""
-            print(f"step {step}/{total_steps}  loss {run['loss']:.3f}  acc {run['acc']:.3f}  "
+            dt = max(time.time() - t_log, 1e-9)
+            speed = f"{n_log / dt:.2f} steps/s (waiting for data {wait / dt:.0%})"
+            if dev.type == "cuda":
+                speed += f"  vram {torch.cuda.max_memory_allocated(dev) / 2 ** 30:.1f} GB"
+            print(f"step {step}/{total_steps}  loss {run['loss']:.3f}  ce {run['ce']:.3f}  acc {run['acc']:.3f}  "
                   f"(moves {run.get('acc_move_choice', math.nan):.3f}, switches {run.get('acc_switch_choice', math.nan):.3f}, "
                   f"forced {run.get('acc_forced', math.nan):.3f})  value {run['value_bce']:.3f}{q_str}  "
-                  f"lr {sched.get_last_lr()[0]:.2e}  {time.time() - t0:.0f}s", flush=True)
+                  f"lr {sched.get_last_lr()[0]:.2e}  {speed}  {time.time() - t0:.0f}s", flush=True)
+            t_log, n_log, wait = time.time(), 0, 0.0
         if val and (step % cfg.eval_every == 0 or step == total_steps):
             eval_net = ema_model if ema_model is not None else model
             ev = evaluate(eval_net, val, cfg, dev, target_model=target_model)
@@ -297,10 +391,20 @@ def train(shards: Sequence[Path], val: Sequence[Path], out_dir: Path, cfg: Train
             save_checkpoint(last, model, meta)
             if ema_model is not None:
                 save_checkpoint(out_dir / "ema.pt", ema_model, meta)
+            (out_dir / "history.json").write_text(json.dumps(meta["history"], indent=2))
+            t_log, n_log, wait = time.time(), 0, 0.0
+        # After the validation above, so a checkpoint cut off mid-write is written again on resume.
+        if step % cfg.save_every == 0:
+            t_save = time.time()
+            save_state()
+            t_log += time.time() - t_save
+    batches.close()
+    if step != saved_step:
+        save_state()
     save_checkpoint(last, model, meta)
     if ema_model is not None:
         save_checkpoint(out_dir / "ema.pt", ema_model, meta)
-    if val:
+    if val and not (meta["history"] and meta["history"][-1]["step"] == step):
         eval_net = ema_model if ema_model is not None else model
         ev = evaluate(eval_net, val, cfg, dev, target_model=target_model)
         meta["history"].append({"step": step, **ev})

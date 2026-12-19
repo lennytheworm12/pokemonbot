@@ -23,9 +23,14 @@ windows of consecutive steps of one trajectory, not single steps.
 """
 from __future__ import annotations
 
+import itertools
 import os
+import queue
 import random
 import re
+import threading
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator, Sequence
@@ -242,3 +247,93 @@ def iterate_batches(paths: Sequence[Path], batch_size: int, length: int, rng: ra
         rng.shuffle(wins)
         for i in range(0, len(wins) - batch_size + 1, batch_size):
             yield batch_windows(shard, wins[i: i + batch_size], length)
+
+
+# Where a training stream is: (epoch, shard number within the epoch, batch number within the shard).
+StreamPos = tuple[int, int, int]
+
+
+def stream_batches(paths: Sequence[Path], batch_size: int, length: int, seed: int = 0, epochs: int | None = 1,
+                   min_rating: int = 0, winners_only: bool = False, start: StreamPos = (0, 0, 0),
+                   loaders: int = 2, queue_size: int = 4) -> Iterator[tuple[StreamPos, dict[str, np.ndarray]]]:
+    """Training batches, prepared in background threads, as (position after this batch, batch).
+
+    Passing a yielded position back as `start` continues with exactly the batches that would have
+    come next. That works because each epoch's shard order and each shard's windows come from their
+    own generator, seeded by (seed, epoch, shard name), not from one running generator.
+    `epochs=None` repeats forever. Up to `loaders` + 1 unpacked shards are in memory at once."""
+    paths = [Path(p) for p in paths]
+    if not paths:
+        raise ValueError("no shards to train on")
+    out: queue.Queue = queue.Queue(maxsize=max(1, queue_size))
+    stop = threading.Event()
+
+    def load(epoch: int, path: Path) -> tuple[Shard, list[tuple[int, int]]]:
+        rng = random.Random(f"{seed}/{epoch}/{path.name}")
+        shard = Shard.load(path)
+        wins = windows(shard, select_trajectories(shard, min_rating, winners_only), length, rng)
+        rng.shuffle(wins)
+        return shard, wins
+
+    def plan() -> Iterator[tuple[int, int, Path]]:
+        for epoch in itertools.count(start[0]) if epochs is None else range(start[0], epochs):
+            order = list(paths)
+            random.Random(f"{seed}/{epoch}").shuffle(order)
+            for i in range(start[1] if epoch == start[0] else 0, len(order)):
+                yield epoch, i, order[i]
+
+    def put(item: Any) -> bool:
+        while not stop.is_set():
+            try:
+                out.put(item, timeout=0.2)
+                return True
+            except queue.Full:
+                pass
+        return False
+
+    def produce() -> None:
+        pool = ThreadPoolExecutor(max(1, loaders), thread_name_prefix="shard-load")
+        try:
+            todo, pending = plan(), deque()
+            empty_shards = 0
+
+            def top_up() -> None:
+                for epoch, i, path in itertools.islice(todo, max(1, loaders) - len(pending)):
+                    pending.append((epoch, i, pool.submit(load, epoch, path)))
+
+            while not stop.is_set():
+                top_up()
+                if not pending:
+                    break
+                epoch, i, fut = pending.popleft()
+                top_up()  # the next shards unpack while this one is used
+                shard, wins = fut.result()
+                del fut
+                n = len(wins) // batch_size
+                empty_shards = 0 if n else empty_shards + 1
+                if empty_shards >= len(paths):
+                    raise ValueError(f"no shard has {batch_size} windows to fill a batch "
+                                     f"(min_rating={min_rating}, winners_only={winners_only})")
+                for b in range(start[2] if (epoch, i) == start[:2] else 0, n):
+                    batch = batch_windows(shard, wins[b * batch_size: (b + 1) * batch_size], length)
+                    if not put(((epoch, i, b + 1), batch)):
+                        return
+            put(None)
+        except BaseException as e:  # hand it to the training thread
+            put(e)
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
+    thread = threading.Thread(target=produce, name="batch-stream", daemon=True)
+    thread.start()
+    try:
+        while True:
+            item = out.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
+    finally:
+        stop.set()
+        thread.join(timeout=30)

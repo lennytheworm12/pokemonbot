@@ -3,8 +3,11 @@
     python scripts/train_bc.py --shards "data/replays/shards/*.npz" --val "data/replays/val/*.npz" \
         --epochs 3 --out runs/bc1
 
-On Colab, see notebooks/train_bc_colab.ipynb. Checkpoints: <out>/best.pt (lowest validation
+On Colab, see notebooks/train_net_v2_colab.ipynb. Checkpoints: <out>/best.pt (lowest validation
 loss) and <out>/last.pt; play them with `python scripts/eval_policy.py --ckpt <out>/best.pt`.
+
+If the run is cut off, run the same command again: it continues from the training state in <out>
+(same step, learning rate, optimizer and next batch). --no-resume starts over.
 """
 from __future__ import annotations
 
@@ -58,7 +61,10 @@ def main() -> None:
     ap.add_argument("--log-every", type=int, default=100)
     ap.add_argument("--no-belief", action="store_true", help="shards were built with --no-belief")
     ap.add_argument("--device", default=None)
-    ap.add_argument("--resume", default=None, help="checkpoint to start from")
+    ap.add_argument("--init", default=None, help="checkpoint whose weights a new run starts from")
+    ap.add_argument("--no-resume", action="store_true", help="start over even if --out holds an unfinished run")
+    ap.add_argument("--save-every", type=int, default=500, help="steps between saved training states")
+    ap.add_argument("--loaders", type=int, default=2, help="shards unpacked in the background (~0.8 GB RAM each)")
     args = ap.parse_args()
 
     v2 = args.preset == "net-v2"
@@ -95,6 +101,7 @@ def main() -> None:
         eval_every=args.eval_every, log_every=args.log_every,
         critic_weight=critic_weight, td_n=args.td_n, ema_decay=ema_decay, bf16=args.bf16,
         rating_upweight=rating_upweight, rating_upweight_threshold=args.rating_upweight_threshold,
+        save_every=args.save_every, loaders=args.loaders,
     )
     pcfg = PolicyConfig(
         embed=EmbedConfig(
@@ -106,7 +113,7 @@ def main() -> None:
         activation=activation, num_critics=num_critics, num_bins=args.num_bins,
     )
     best = train(shards, val, Path(args.out), cfg, pcfg, belief=not args.no_belief, device=args.device,
-                 resume=Path(args.resume) if args.resume else None)
+                 init=Path(args.init) if args.init else None, resume=not args.no_resume)
     print(f"done: {best}")
 
 
