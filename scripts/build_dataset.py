@@ -59,6 +59,17 @@ def _convert(batch: list[dict]) -> list[tuple]:
     return out
 
 
+def _flat_counts(stats: dict) -> dict[str, int]:
+    """Converter stats with nested groups flattened: Zoroark games add {"illusion": {...}}."""
+    out: dict[str, int] = {}
+    for k, v in stats.items():
+        if isinstance(v, dict):
+            out.update({f"{k}_{k2}": n for k2, n in _flat_counts(v).items()})
+        else:
+            out[k] = int(v)
+    return out
+
+
 def read_replays(patterns: list[str], min_rating: int, since: int, limit: int | None):
     seen = set()
     for pat in patterns:
@@ -121,7 +132,7 @@ def main() -> None:
                     errors[res[2]] += 1
                     continue
                 n_ok += 1
-                labels.update(res[3])
+                labels.update(_flat_counts(res[3]))
                 to_val = zlib.crc32(res[1].encode()) % 10_000 < args.val_frac * 10_000
                 for arrays, meta in res[2]:
                     n_steps += len(arrays["action"])
