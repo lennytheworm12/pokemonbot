@@ -163,6 +163,23 @@ function ownSpec(reqMon, set, {tera = false, boosts = {}, view = null} = {}) {
   };
 }
 
+// The calc doesn't list cosmetic formes (Minior-Blue, Florges-Blue, Gastrodon-East, Alcremie-*,
+// Sawsbuck-Summer...) and crashed on them; they share the base species' stats and typing.
+const calcNames = new Map();
+function calcSpecies(name) {
+  let out = calcNames.get(name);
+  if (out === undefined) {
+    out = name;
+    if (!GEN.species.get(toCalcID(name))) {
+      const base = Dex.species.get(name);
+      if (base.exists && GEN.species.get(toCalcID(base.baseSpecies))) out = base.baseSpecies;
+    }
+    calcNames.set(name, out);
+  }
+  return out;
+}
+const toCalcID = s => ('' + s).toLowerCase().replace(/[^a-z0-9]+/g, '');
+
 export function makeMon(spec) {
   // The client can report boosts past +-6 (e.g. a boost line it applies twice); the calc
   // indexes a table with them and crashes, so clamp.
@@ -171,7 +188,7 @@ export function makeMon(spec) {
   if (boosts && Object.values(boosts).some(b => !(b >= -6 && b <= 6))) {
     opts = {...opts, boosts: Object.fromEntries(Object.entries(boosts).map(([k, b]) => [k, Math.max(-6, Math.min(6, b || 0))]))};
   }
-  const mon = new Pokemon(GEN, spec.species, opts);
+  const mon = new Pokemon(GEN, calcSpecies(spec.species), opts);
   mon.originalCurHP = Math.max(1, Math.round(mon.maxHP() * spec.hpFrac));
   return mon;
 }
@@ -325,7 +342,10 @@ function wmakeRoom() {
 function wmonOf(spec) {
   const k = keyOf(spec);
   let m = WMONS.get(k);
-  if (m === undefined) WMONS.set(k, m = fastcalc.addMon(spec));
+  if (m === undefined) {
+    const species = calcSpecies(spec.species);
+    WMONS.set(k, m = fastcalc.addMon(species === spec.species ? spec : {...spec, species}));
+  }
   return m;
 }
 
