@@ -26,6 +26,7 @@ def _init(workers: int, device: str, torch_threads: int) -> None:
     from ..sim import WorkerPool
 
     torch.set_num_threads(torch_threads)
+    torch.backends.cuda.matmul.allow_tf32 = True  # as in Trainer: play and update use the same math
     _STATE["pool"] = WorkerPool(workers)
     _STATE["device"] = device
     _STATE["models"] = {}

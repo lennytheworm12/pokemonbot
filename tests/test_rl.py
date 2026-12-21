@@ -13,7 +13,8 @@ from pokebot.imitation.train import make_encoder, save_checkpoint  # noqa: E402
 from pokebot.model.embed import EmbedConfig  # noqa: E402
 from pokebot.model.policy import PokePolicy, PolicyConfig  # noqa: E402
 from pokebot.rl.league import League, LeagueConfig, Member  # noqa: E402
-from pokebot.rl.ppo import PPOConfig, evaluate_trajectories, history_index, ppo_update, returns_and_advantages  # noqa: E402
+from pokebot.rl.ppo import (  # noqa: E402
+    PPOConfig, evaluate_trajectories, history_index, history_states, ppo_update, reference_logp, returns_and_advantages)
 from pokebot.rl.rollout import RolloutAgent, Trajectory  # noqa: E402
 from pokebot.sim import BattleSpec, WorkerPool, play_battles  # noqa: E402
 from pokebot.sim.worker import SIM_DIR  # noqa: E402
@@ -56,6 +57,24 @@ def test_history_index_matches_play_windows():
     idx, last = history_index([3, 5], window=2)
     assert idx.tolist() == [[0, -1], [0, 1], [1, 2], [3, -1], [3, 4], [4, 5], [5, 6], [6, 7]]
     assert last.tolist() == [0, 1, 1, 0, 1, 1, 1, 1]
+
+
+@pytest.mark.parametrize("lengths", [[3, 5], [1, 4, 9], [12], [4, 4]])
+def test_history_states_match_one_window_per_decision(lengths):
+    """One pass per trajectory (plus slid windows) gives what a separate window per decision gives."""
+    torch.manual_seed(0)
+    model = PokePolicy(make_encoder(belief=True), PolicyConfig(**{**SMALL.__dict__, "history_layers": 2})).double().eval()
+    window, n = 4, sum(lengths)
+    step = torch.randn(n, 32, dtype=torch.double, requires_grad=True)
+    idx, last = (torch.from_numpy(a) for a in history_index(lengths, window))
+    padded = torch.cat([step, step.new_zeros(1, 32)])
+    want = model.run_history(padded[idx], idx >= 0)[torch.arange(n), last]
+    got = history_states(model, step, lengths, window)
+    assert torch.allclose(got, want, atol=1e-10)
+    w = torch.randn_like(want)
+    g_want, = torch.autograd.grad((want * w).sum(), step)
+    g_got, = torch.autograd.grad((got * w).sum(), step)
+    assert torch.allclose(g_got, g_want, atol=1e-10)
 
 
 def test_league_pfsp_prefers_hard_opponents():
