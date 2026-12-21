@@ -31,6 +31,7 @@ from typing import Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 
 from ..model.policy import PokePolicy, STEP_KEYS
 from .rollout import STATE_FIELDS, Trajectory
@@ -91,6 +92,9 @@ def history_index(lengths: Sequence[int], window: int) -> tuple[np.ndarray, np.n
     return np.asarray(idx, np.int64).reshape(-1, window), np.asarray(last, np.int64)
 
 
+TAIL_WINDOWS = 64  # slid windows run at once in history_states
+
+
 def history_states(model: PokePolicy, step: torch.Tensor, lengths: Sequence[int], window: int) -> torch.Tensor:
     """History output [N, d] at every decision, as computed at play time from its own window.
 
@@ -112,9 +116,17 @@ def history_states(model: PokePolicy, step: torch.Tensor, lengths: Sequence[int]
     tail = [(s + t - window + 1, s + t) for s, T in zip(starts, lengths) for t in range(window, T)]
     h_t = out_head.new_zeros(step.shape[0], out_head.shape[-1]).index_copy(0, where, out_head)
     if tail:
-        lo = torch.tensor([a for a, _ in tail], device=dev)
-        x = step[lo[:, None] + torch.arange(window, device=dev)[None, :]]
-        out_tail = model.run_history(x, torch.ones(x.shape[:2], dtype=torch.bool, device=dev))[:, -1]
+        def last_state(lo: torch.Tensor) -> torch.Tensor:
+            x = step[lo[:, None] + torch.arange(window, device=dev)[None, :]]
+            return model.run_history(x, torch.ones(x.shape[:2], dtype=torch.bool, device=dev))[:, -1]
+
+        los = torch.tensor([a for a, _ in tail], device=dev).split(TAIL_WINDOWS)
+        if len(los) > 1 and torch.is_grad_enabled():
+            # A stall game can have hundreds of slid windows. Keeping all their activations for the
+            # backward pass doesn't fit a small GPU, so each piece is recomputed there instead.
+            out_tail = torch.cat([checkpoint(last_state, lo, use_reentrant=False) for lo in los])
+        else:
+            out_tail = torch.cat([last_state(lo) for lo in los])
         h_t = h_t.index_copy(0, torch.tensor([b for _, b in tail], device=dev), out_tail.to(h_t.dtype))
     return h_t
 

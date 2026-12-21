@@ -60,8 +60,9 @@ def test_history_index_matches_play_windows():
 
 
 @pytest.mark.parametrize("lengths", [[3, 5], [1, 4, 9], [12], [4, 4]])
-def test_history_states_match_one_window_per_decision(lengths):
-    """One pass per trajectory (plus slid windows) gives what a separate window per decision gives."""
+def test_history_states_match_one_window_per_decision(lengths, monkeypatch):
+    """One pass per trajectory (plus slid windows, in pieces) gives what a separate window per decision gives."""
+    monkeypatch.setattr("pokebot.rl.ppo.TAIL_WINDOWS", 3)
     torch.manual_seed(0)
     model = PokePolicy(make_encoder(belief=True), PolicyConfig(**{**SMALL.__dict__, "history_layers": 2})).double().eval()
     window, n = 4, sum(lengths)
