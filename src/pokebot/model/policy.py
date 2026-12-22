@@ -315,9 +315,10 @@ class PokePolicy(nn.Module):
         value = self.value_head(h).squeeze(-1)
         return PolicyOutput(logits, value, step)
 
-    def forward_with_q(self, batch: dict[str, torch.Tensor]) -> PolicyQOutput:
+    def forward_with_q(self, batch: dict[str, torch.Tensor], critic_trunk_grad: float = 1.0) -> PolicyQOutput:
         """Forward pass returning policy logits, scalar value logit, step vectors, and
-        multi-critic distributional Q-outputs (`num_critics > 0`)."""
+        multi-critic distributional Q-outputs (`num_critics > 0`). `critic_trunk_grad` scales the
+        gradient the critics send into the shared layers (0 = the critics only train themselves)."""
         assert self.critics is not None, "forward_with_q requires PolicyConfig.num_critics > 0"
         B, T = batch["valid"].shape
         flat = {k: batch[k].reshape(B * T, *batch[k].shape[2:]) for k in STEP_KEYS}
@@ -330,7 +331,11 @@ class PokePolicy(nn.Module):
         mask = batch["action_mask"].bool()
         logits = logits.masked_fill(~mask, -1e9)
         value = self.value_head(h).squeeze(-1)
-        q_logits_flat, q_vals_flat = self.critics(h_flat, tokens, moves)
+        q_in = (h_flat, tokens, moves)
+        if critic_trunk_grad != 1.0:  # same values, scaled gradient
+            g = critic_trunk_grad
+            q_in = tuple(x.detach() if g == 0.0 else x.detach() + g * (x - x.detach()) for x in q_in)
+        q_logits_flat, q_vals_flat = self.critics(*q_in)
         C = self.critics.num_critics
         nb = self.critics.num_bins
         q_logits = q_logits_flat.view(B, T, C, N_ACTIONS, nb)

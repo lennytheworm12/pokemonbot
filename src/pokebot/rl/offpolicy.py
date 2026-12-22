@@ -38,13 +38,20 @@ class OffPolicyConfig:
     human_min_rating: int = 0
     # Loss weights (mirroring AMAGO / Kakuna hybrid offline + online objective)
     critic_weight: float = 10.0
+    critic_trunk_grad: float = 1.0  # scales the critics' gradient into the shared layers (0 = none)
+    critic_warmup: int = 0  # extra steps before the rest: only the critics train, everything else is frozen
     offline_coeff: float = 1.0
     bc_anchor_coeff: float = 0.10  # small pure-BC anchor prevents collapse while critics warm up
     online_coeff: float = 0.25
     entropy_coeff: float = 0.003
     value_bce_weight: float = 0.25
-    # Advantage filter ("leaky_relu" or "awr")
-    adv_mode: str = "leaky_relu"
+    # What the critic's push (online_coeff) is measured in: "returns" (the spread of the returns, as
+    # in Metamon) or "advantage" (the much smaller spread of the advantages, so a far stronger push).
+    online_scale: str = "returns"
+    # Which logged moves the policy copies: "binary" keeps every move the critic rates above the
+    # policy's average at the same weight and drops the rest (Metamon); "leaky_relu" and "awr" grow
+    # the weight with the size of the advantage.
+    adv_mode: str = "binary"
     adv_neg_slope: float = 0.05
     awr_beta: float = 1.0
     adv_clip: float = 15.0
@@ -53,7 +60,10 @@ class OffPolicyConfig:
     gamma: float = 0.999
     reward_scale: float = 10.0
     target_tau: float = 0.005
-    target_q_reduction: str = "subset_min"  # "subset_min" (REDQ/AMAGO min of 2), "min", or "mean"
+    # "subset_min" (REDQ/AMAGO min of 2), "min", "mean", or "auto": subset_min while the policy is
+    # pushed towards the critic's top move (online_coeff > 0), which the minimum guards against
+    # overrating, and mean otherwise, where the minimum only underestimates.
+    target_q_reduction: str = "auto"
     ema_decay: float = 0.995
     bf16: bool = True
     # Logging & checkpointing
@@ -180,6 +190,29 @@ def two_hot_critic_loss(
     return loss, mae
 
 
+def advantage_weights(adv: torch.Tensor, adv_norm: Any, cfg: OffPolicyConfig) -> torch.Tensor:
+    """Behavior-cloning weight of each logged move, given its raw advantage `Q(s, a) - V(s)`."""
+    if cfg.adv_mode == "binary":
+        return (adv > 0.0).float()
+    adv_n = adv_norm.normalize(adv)
+    if cfg.adv_mode == "awr":
+        w = torch.exp((adv_n / max(cfg.awr_beta, 1e-3)).clamp(max=10.0))
+    elif cfg.adv_mode == "leaky_relu":
+        w = F.leaky_relu(adv_n, negative_slope=cfg.adv_neg_slope)
+    else:
+        raise ValueError(f"unknown adv_mode {cfg.adv_mode!r}")
+    return w.clamp(min=1e-3, max=cfg.adv_clip)
+
+
+def returns_scale(td_targets: torch.Tensor, td_valid: torch.Tensor, cfg: OffPolicyConfig) -> torch.Tensor:
+    """Spread (standard deviation) of the batch's return targets, at least 10% of a win, so a batch
+    of near-identical positions can't blow up what is divided by it."""
+    floor = 0.1 * SHAPED_REWARD_WIN * cfg.reward_scale
+    x = td_targets[td_valid].float()
+    std = x.std(unbiased=False) if x.numel() > 1 else td_targets.new_tensor(0.0)
+    return std.clamp(min=floor)
+
+
 def offpolicy_loss(
     model: PokePolicy,
     target_model: PokePolicy,
@@ -189,7 +222,7 @@ def offpolicy_loss(
 ) -> tuple[torch.Tensor, dict[str, float]]:
     """Compute joint distributional critic + advantage-filtered offline BC + online Q-max actor loss."""
     assert model.critics is not None and model.adv_norm is not None
-    out = model.forward_with_q(batch)
+    out = model.forward_with_q(batch, critic_trunk_grad=cfg.critic_trunk_grad)
     action = batch["action"]
     valid = batch["valid"].bool()
     act_mask = batch["action_mask"].bool()
@@ -199,9 +232,12 @@ def offpolicy_loss(
         t_out = target_model.forward_with_q(batch)
         pi_t = torch.softmax(t_out.logits.float().masked_fill(~act_mask, -1e9), dim=-1)
         c_n = t_out.q_vals.shape[2]
-        if cfg.target_q_reduction == "min" or (cfg.target_q_reduction == "subset_min" and (not model.training or c_n <= 2)):
+        reduction = cfg.target_q_reduction
+        if reduction == "auto":
+            reduction = "subset_min" if cfg.online_coeff > 0.0 else "mean"
+        if reduction == "min" or (reduction == "subset_min" and (not model.training or c_n <= 2)):
             q_t = t_out.q_vals.min(dim=2).values
-        elif cfg.target_q_reduction == "subset_min" and c_n > 2:
+        elif reduction == "subset_min" and c_n > 2:
             sub_idx = torch.randperm(c_n, device=t_out.q_vals.device)[:2]
             q_t = t_out.q_vals.index_select(2, sub_idx).min(dim=2).values
         else:
@@ -236,15 +272,7 @@ def offpolicy_loss(
             adv_lab = adv_all[labelled]
             if update_norm and model.training:
                 model.adv_norm.update(adv_lab)
-            adv_n = model.adv_norm.normalize(adv_lab)
-            if cfg.adv_mode == "awr":
-                w = torch.exp((adv_n / max(cfg.awr_beta, 1e-3)).clamp(max=10.0)).clamp(
-                    min=1e-3, max=cfg.adv_clip
-                )
-            else:
-                w = F.leaky_relu(adv_n, negative_slope=cfg.adv_neg_slope).clamp(
-                    min=1e-3, max=cfg.adv_clip
-                )
+            w = advantage_weights(adv_lab, model.adv_norm, cfg)
             pos_frac = float((adv_lab > 0.0).float().mean().item())
             w_mean = float(w.mean().item())
         ce_vec = F.cross_entropy(logits_f[labelled], action[labelled], reduction="none")
@@ -263,7 +291,13 @@ def offpolicy_loss(
     # 3. Online conservative critic maximization + entropy bonus.
     if bool(valid.any()) and (cfg.online_coeff > 0.0 or cfg.entropy_coeff > 0.0):
         q_cons = out.q_vals.detach().min(dim=2).values  # [B, T, 13]
-        q_adv_norm = model.adv_norm.normalize(q_cons - v_cur.detach().unsqueeze(-1))
+        q_adv = q_cons - v_cur.detach().unsqueeze(-1)
+        if cfg.online_scale == "returns":
+            q_adv_norm = q_adv / returns_scale(td_targets, td_valid, cfg)
+        elif cfg.online_scale == "advantage":
+            q_adv_norm = model.adv_norm.normalize(q_adv)
+        else:
+            raise ValueError(f"unknown online_scale {cfg.online_scale!r}")
         online_loss = -(pi_cur * q_adv_norm).masked_fill(~act_mask, 0.0).sum(-1)[valid].mean()
         entropy = -(pi_cur * log_pi_cur).masked_fill(~act_mask, 0.0).sum(-1)[valid].mean()
     else:
@@ -413,6 +447,24 @@ def evaluate_offpolicy(
     return {k: v / max(weight, 1) for k, v in totals.items()}
 
 
+def set_critics_only(model: PokePolicy, on: bool) -> None:
+    """Critic warm-up: freeze everything except the critics (`on`), or unfreeze it all."""
+    for n, p in model.named_parameters():
+        p.requires_grad_(not on or n.startswith("critics."))
+
+
+def clip_grads(model: PokePolicy, cfg: OffPolicyConfig) -> None:
+    """Clip gradients. When the critics' pull on the shared layers is scaled, they are clipped on
+    their own, so large critic gradients don't shrink the policy's step."""
+    if cfg.critic_trunk_grad == 1.0:
+        torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
+        return
+    heads = list(model.critics.parameters())
+    ids = {id(p) for p in heads}
+    torch.nn.utils.clip_grad_norm_([p for p in model.parameters() if id(p) not in ids], cfg.grad_clip)
+    torch.nn.utils.clip_grad_norm_(heads, cfg.grad_clip)
+
+
 def train_offpolicy(
     init_ckpt: Path,
     human_shards: Sequence[Path],
@@ -442,7 +494,12 @@ def train_offpolicy(
 
     opt = torch.optim.AdamW(model.parameters(), lr=cfg.lr, weight_decay=cfg.weight_decay)
 
+    end = cfg.critic_warmup + cfg.total_steps
+
     def lr_lambda(s: int) -> float:
+        if s < cfg.critic_warmup:
+            return 1.0
+        s -= cfg.critic_warmup
         if s < cfg.warmup:
             return float(s + 1) / float(max(1, cfg.warmup))
         prog = min(1.0, float(s - cfg.warmup) / float(max(1, cfg.total_steps - cfg.warmup)))
@@ -466,7 +523,7 @@ def train_offpolicy(
         start_step = int(st_ck["step"])
         best_val = float(st_ck.get("best_val", math.inf))
         history = list(st_ck.get("history", []))
-        print(f"resumed off-policy RL at step {start_step}/{cfg.total_steps}", flush=True)
+        print(f"resumed off-policy RL at step {start_step}/{end}", flush=True)
 
     print(
         f"offpolicy model: {n_params(model) / 1e6:.2f}M params on {dev} "
@@ -497,7 +554,13 @@ def train_offpolicy(
     t0 = time.time()
     model.train()
 
-    for step in range(start_step + 1, cfg.total_steps + 1):
+    for step in range(start_step + 1, end + 1):
+        warming = step <= cfg.critic_warmup
+        if step == start_step + 1 or step == cfg.critic_warmup + 1:
+            set_critics_only(model, warming)
+            run.clear()
+            if cfg.critic_warmup:
+                print("critic warm-up: everything else frozen" if warming else "warm-up over: training everything", flush=True)
         batch = next(batch_iter)
         opt.zero_grad(set_to_none=True)
         n_chunks = max(1, math.ceil(cfg.batch_size / mb))
@@ -514,7 +577,7 @@ def train_offpolicy(
                 if not math.isnan(v):
                     agg_st[k] = agg_st.get(k, 0.0) + v / n_chunks
 
-        torch.nn.utils.clip_grad_norm_(model.parameters(), cfg.grad_clip)
+        clip_grads(model, cfg)
         opt.step()
         sched.step()
         ema_update(target_model, model, 1.0 - cfg.target_tau)
@@ -524,9 +587,9 @@ def train_offpolicy(
         for k, v in agg_st.items():
             run[k] = 0.95 * run.get(k, v) + 0.05 * v
 
-        if step % cfg.log_every == 0 or step == cfg.total_steps:
+        if step % cfg.log_every == 0 or step == end:
             print(
-                f"step {step}/{cfg.total_steps}  loss {run.get('loss', 0.0):.3f}  "
+                f"step {step}/{end}  loss {run.get('loss', 0.0):.3f}  "
                 f"critic_ce {run.get('critic_ce', 0.0):.3f}  q_mae {run.get('q_mae', 0.0):.1f}  "
                 f"raw_ce {run.get('raw_ce', 0.0):.3f}  acc {run.get('acc', 0.0):.3f}  "
                 f"ent {run.get('entropy', 0.0):.3f}  vbce {run.get('value_bce', 0.0):.3f}  "
@@ -534,7 +597,7 @@ def train_offpolicy(
                 flush=True,
             )
 
-        if val_shards and (step % cfg.eval_every == 0 or step == cfg.total_steps):
+        if val_shards and (step % cfg.eval_every == 0 or step == end):
             eval_net = ema_model if cfg.ema_decay > 0.0 else model
             ev = evaluate_offpolicy(eval_net, target_model, val_shards, cfg, dev)
             history.append({"step": step, **ev})
@@ -544,7 +607,7 @@ def train_offpolicy(
                 best_val = score
                 save_checkpoint(out_dir / "best.pt", eval_net, {**meta_base, "step": step, "val": ev})
 
-        if step % cfg.save_every == 0 or step == cfg.total_steps:
+        if step % cfg.save_every == 0 or step == end:
             eval_net = ema_model if cfg.ema_decay > 0.0 else model
             save_checkpoint(out_dir / "last.pt", model, {**meta_base, "step": step})
             save_checkpoint(out_dir / "ema.pt", eval_net, {**meta_base, "step": step})

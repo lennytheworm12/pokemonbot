@@ -13,7 +13,8 @@ fi
 say train
 $PY scripts/train_offpolicy.py --init runs/net_v2_phase3/best.pt --human-shards "data/replays_v2/shards/*.npz" \
   --buffer-shards "$R/buffer/**/*.npz" --val runs/net_v2_ab/val --out $R/train --steps 3000 --batch 128 --micro-batch 32 \
-  --window 64 --warmup 300 --human-frac 0.3 --human-min-rating 1500 --eval-every 500 --save-every 500 --log-every 50 \
+  --window 64 --warmup 300 --human-frac 0.3 --human-min-rating 1500 \
+  --adv-mode leaky_relu --online-scale advantage --target-q-reduction subset_min --eval-every 500 --save-every 500 --log-every 50 \
   --device cuda >> $R/train.log 2>&1 || { say TRAIN-FAILED; exit 1; }
 say games
 for o in net_v2=runs/net_v2_phase3/best.pt distill_v2=runs/distill_v2/best.pt rl3=runs/rl3/best.pt; do

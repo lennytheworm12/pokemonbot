@@ -47,18 +47,28 @@ def main() -> int:
     ap.add_argument("--human-frac", type=float, default=0.30)
     ap.add_argument("--human-min-rating", type=int, default=0)
     ap.add_argument("--critic-weight", type=float, default=10.0)
+    ap.add_argument("--critic-trunk-grad", type=float, default=1.0,
+                    help="scale of the critics' gradient into the shared layers (0 = critics only train themselves)")
+    ap.add_argument("--critic-warmup", type=int, default=0,
+                    help="extra steps first with only the critics training and everything else frozen")
     ap.add_argument("--offline-coeff", type=float, default=1.0)
     ap.add_argument("--bc-anchor-coeff", type=float, default=0.10, help="pure-BC anchor weight to stabilize early RL")
     ap.add_argument("--online-coeff", type=float, default=0.25)
     ap.add_argument("--entropy-coeff", type=float, default=0.003)
     ap.add_argument("--value-bce-weight", type=float, default=0.25)
-    ap.add_argument("--adv-mode", choices=["leaky_relu", "awr"], default="leaky_relu")
+    ap.add_argument("--online-scale", choices=["returns", "advantage"], default="returns",
+                    help="unit of the --online-coeff push: the spread of returns (Metamon), or of advantages "
+                         "(far stronger; runs before this option used it)")
+    ap.add_argument("--adv-mode", choices=["binary", "leaky_relu", "awr"], default="binary",
+                    help="weight of the logged moves: binary = keep or drop (Metamon); leaky_relu (used before "
+                         "binary existed) and awr grow with the critic's score")
     ap.add_argument("--adv-clip", type=float, default=15.0)
     ap.add_argument("--td-n", type=int, default=3)
     ap.add_argument("--gamma", type=float, default=0.999)
     ap.add_argument("--reward-scale", type=float, default=10.0)
     ap.add_argument("--target-tau", type=float, default=0.005)
-    ap.add_argument("--target-q-reduction", choices=["subset_min", "min", "mean"], default="subset_min")
+    ap.add_argument("--target-q-reduction", choices=["auto", "subset_min", "min", "mean"], default="auto",
+                    help="auto = subset_min with --online-coeff > 0, else mean (earlier runs: subset_min)")
     ap.add_argument("--ema-decay", type=float, default=0.995)
     ap.add_argument("--log-every", type=int, default=50)
     ap.add_argument("--eval-every", type=int, default=1000)
@@ -85,11 +95,14 @@ def main() -> int:
         human_frac=args.human_frac,
         human_min_rating=args.human_min_rating,
         critic_weight=args.critic_weight,
+        critic_trunk_grad=args.critic_trunk_grad,
+        critic_warmup=args.critic_warmup,
         offline_coeff=args.offline_coeff,
         bc_anchor_coeff=args.bc_anchor_coeff,
         online_coeff=args.online_coeff,
         entropy_coeff=args.entropy_coeff,
         value_bce_weight=args.value_bce_weight,
+        online_scale=args.online_scale,
         adv_mode=args.adv_mode,
         adv_clip=args.adv_clip,
         td_n=args.td_n,

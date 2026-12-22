@@ -26,7 +26,7 @@ from pokebot.actions import Action
 from pokebot.agents import AGENTS
 from pokebot.agents.learned import PolicyAgent
 from pokebot.decision import Decision
-from pokebot.imitation.dataset import STATE_KEYS, _DTYPES, ShardWriter, compute_shaped_rewards
+from pokebot.imitation.dataset import STATE_KEYS, ShardWriter, played_trajectory
 from pokebot.imitation.train import load_policy
 from pokebot.sim import BattleSpec, RunStats, WorkerPool, play_battles
 from pokebot.teams import FixedPool, load_dir
@@ -57,8 +57,6 @@ class BufferRecordingAgent(PolicyAgent):
         self.temps = list(temps) if temps else [0.75]
         self._battle_temp: dict[tuple[Any, str], float] = {}
         self._trajs: dict[tuple[Any, str], list[dict[str, Any]]] = {}
-        self._fs_idx = encoder.glob.slices["force_switch"].start
-        self._turn_idx = encoder.glob.slices["turn"].start
 
     def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
         logits, _, batch, mems = self._forward(items)
@@ -79,12 +77,8 @@ class BufferRecordingAgent(PolicyAgent):
             mems[i]["prev"] = a
             out.append(Action(a))
 
-            step_rec = {k: batch[k][i].astype(_DTYPES[k], copy=True) for k in STATE_KEYS}
-            step_rec["mon_feats_f32"] = batch["mon_feats"][i].astype(np.float32, copy=True)
-            step_rec["action"] = np.int8(a)
-            gf = batch["global_feats"][i]
-            step_rec["kind"] = np.int8(1 if float(gf[self._fs_idx]) > 0.5 else 0)
-            step_rec["turn"] = np.int16(int(round(float(gf[self._turn_idx]) * 100.0)))
+            step_rec = {k: batch[k][i].copy() for k in STATE_KEYS}
+            step_rec["action"] = a
             self._trajs.setdefault(key, []).append(step_rec)
         return out
 
@@ -94,13 +88,8 @@ class BufferRecordingAgent(PolicyAgent):
         steps = self._trajs.pop(key, None)
         if not steps:
             return None
-        mon_f32 = np.stack([s["mon_feats_f32"] for s in steps], axis=0)
-        arrays = {k: np.stack([s[k] for s in steps], axis=0).astype(_DTYPES[k]) for k in STATE_KEYS}
-        arrays["action"] = np.asarray([s["action"] for s in steps], dtype=np.int8)
-        arrays["kind"] = np.asarray([s["kind"] for s in steps], dtype=np.int8)
-        arrays["turn"] = np.asarray([s["turn"] for s in steps], dtype=np.int16)
-        arrays["reward"] = compute_shaped_rewards(mon_f32, won, self.encoder)
-        return arrays
+        states = {k: np.stack([s[k] for s in steps]) for k in STATE_KEYS}
+        return played_trajectory(states, np.asarray([s["action"] for s in steps]), won, self.encoder)
 
     def end_battle(self, battle: object) -> None:
         super().end_battle(battle)
