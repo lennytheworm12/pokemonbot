@@ -31,6 +31,7 @@ from typing import Sequence
 import numpy as np
 import torch
 import torch.nn.functional as F
+from torch.utils.checkpoint import checkpoint
 
 from ..model.policy import PokePolicy, STEP_KEYS
 from .rollout import STATE_FIELDS, Trajectory
@@ -91,6 +92,45 @@ def history_index(lengths: Sequence[int], window: int) -> tuple[np.ndarray, np.n
     return np.asarray(idx, np.int64).reshape(-1, window), np.asarray(last, np.int64)
 
 
+TAIL_WINDOWS = 64  # slid windows run at once in history_states
+
+
+def history_states(model: PokePolicy, step: torch.Tensor, lengths: Sequence[int], window: int) -> torch.Tensor:
+    """History output [N, d] at every decision, as computed at play time from its own window.
+
+    The history network is causal and positions count from the window's start, so while a game
+    still fits in the window (decision < `window`), every decision's window is a prefix of the
+    same sequence: one pass per trajectory gives them all. Later decisions, whose window has
+    slid, are run one window each."""
+    dev = step.device
+    padded = torch.cat([step, step.new_zeros(1, step.shape[-1])])  # index -1 -> zero row
+    starts = np.concatenate([[0], np.cumsum(lengths)[:-1]]).astype(np.int64)
+    heads = np.minimum(lengths, window)
+    L = int(heads.max())
+    cols = np.arange(L)
+    in_head = cols[None, :] < heads[:, None]
+    head_idx = np.where(in_head, starts[:, None] + cols[None, :], -1)
+    idx_t = torch.from_numpy(head_idx).to(dev)
+    out_head = model.run_history(padded[idx_t], idx_t >= 0)[idx_t >= 0]
+    where = torch.from_numpy(head_idx[in_head]).to(dev)
+    tail = [(s + t - window + 1, s + t) for s, T in zip(starts, lengths) for t in range(window, T)]
+    h_t = out_head.new_zeros(step.shape[0], out_head.shape[-1]).index_copy(0, where, out_head)
+    if tail:
+        def last_state(lo: torch.Tensor) -> torch.Tensor:
+            x = step[lo[:, None] + torch.arange(window, device=dev)[None, :]]
+            return model.run_history(x, torch.ones(x.shape[:2], dtype=torch.bool, device=dev))[:, -1]
+
+        los = torch.tensor([a for a, _ in tail], device=dev).split(TAIL_WINDOWS)
+        if len(los) > 1 and torch.is_grad_enabled():
+            # A stall game can have hundreds of slid windows. Keeping all their activations for the
+            # backward pass doesn't fit a small GPU, so each piece is recomputed there instead.
+            out_tail = torch.cat([checkpoint(last_state, lo, use_reentrant=False) for lo in los])
+        else:
+            out_tail = torch.cat([last_state(lo) for lo in los])
+        h_t = h_t.index_copy(0, torch.tensor([b for _, b in tail], device=dev), out_tail.to(h_t.dtype))
+    return h_t
+
+
 def evaluate_trajectories(model: PokePolicy, trajs: Sequence[Trajectory], window: int,
                           device: torch.device) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
     """Masked logits [N,13], value logits [N] and action masks [N,13] for every decision of
@@ -99,13 +139,7 @@ def evaluate_trajectories(model: PokePolicy, trajs: Sequence[Trajectory], window
     flat = {k: torch.from_numpy(np.concatenate([t.states[k] for t in trajs])).to(device) for k in STATE_FIELDS}
     prev = torch.from_numpy(np.concatenate([t.prev for t in trajs])).to(device)
     step, tokens, moves = model.encode_steps({k: flat[k] for k in STEP_KEYS}, prev)
-    idx, last = history_index(lengths, window)
-    idx_t = torch.from_numpy(idx).to(device)
-    valid = idx_t >= 0
-    padded = torch.cat([step, step.new_zeros(1, step.shape[-1])])  # index -1 -> zero row
-    x = padded[idx_t]
-    h = model.run_history(x, valid)
-    h_t = h[torch.arange(len(idx), device=device), torch.from_numpy(last).to(device)]
+    h_t = history_states(model, step, lengths, window)
     logits = model.score(h_t, tokens, moves)
     mask = flat["action_mask"].bool()
     logits = logits.masked_fill(~mask, -1e9)
@@ -148,6 +182,20 @@ def _chunks(lengths: Sequence[int], max_steps: int) -> list[list[int]]:
     return out
 
 
+@torch.no_grad()
+def reference_logp(ref: PokePolicy, trajs: Sequence[Trajectory], cfg: PPOConfig,
+                   device: torch.device) -> list[torch.Tensor]:
+    """The reference policy's log-probabilities for each trajectory. The reference is frozen, so
+    one pass serves every epoch."""
+    out: list[torch.Tensor] = []
+    for chunk in _chunks([len(t) for t in trajs], cfg.micro_steps or cfg.minibatch_steps):
+        sub = [trajs[j] for j in chunk]
+        logits, _, _ = evaluate_trajectories(ref, sub, cfg.window, device)
+        logp = torch.log_softmax(logits.float() / cfg.temperature, -1)
+        out.extend(p.clone() for p in logp.split([len(t) for t in sub]))
+    return out
+
+
 def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optimizer,
                trajs: Sequence[Trajectory], cfg: PPOConfig, device: torch.device, rng: random.Random,
                beta: float = 0.0, shaping: float = 0.0, train_policy: bool = True,
@@ -164,6 +212,7 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
     model.eval()  # no dropout: log-probs must match the ones recorded at play time
     stop = False
     first = True
+    ref_logps = reference_logp(ref, trajs, cfg, device) if ref is not None and train_policy and beta > 0.0 else None
     filter_val = cfg.value_peer_only and peer_opponents is not None
     for epoch in range(cfg.epochs):
         for mb in _minibatches(trajs, cfg.minibatch_steps, rng):
@@ -211,10 +260,8 @@ def ppo_update(model: PokePolicy, ref: PokePolicy | None, opt: torch.optim.Optim
                 p_all = logp_all.exp()
                 ent = -(p_all * logp_all).masked_fill(~mask, 0.0).sum(-1)[choice].sum() if choice.any() else zero
                 kl_ref = zero
-                if ref is not None and train_policy and beta > 0.0:
-                    with torch.no_grad():
-                        ref_logits, _, _ = evaluate_trajectories(ref, csub, cfg.window, device)
-                        ref_logp = torch.log_softmax(ref_logits.float() / cfg.temperature, -1)
+                if ref_logps is not None:
+                    ref_logp = torch.cat([ref_logps[i] for i in cmb])
                     kl_ref = _masked_kl(logp_all, ref_logp, mask)[choice].sum() if choice.any() else zero
                 nc = max(n_choice, 1)
                 v_term = (cfg.vf_coef * vloss / n_val) if n_val > 0 else zero
