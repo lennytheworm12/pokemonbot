@@ -47,6 +47,10 @@ def main() -> int:
     ap.add_argument("--human-frac", type=float, default=0.30)
     ap.add_argument("--human-min-rating", type=int, default=0)
     ap.add_argument("--critic-weight", type=float, default=10.0)
+    ap.add_argument("--critic-trunk-grad", type=float, default=1.0,
+                    help="scale of the critics' gradient into the shared layers (0 = critics only train themselves)")
+    ap.add_argument("--critic-warmup", type=int, default=0,
+                    help="extra steps first with only the critics training and everything else frozen")
     ap.add_argument("--offline-coeff", type=float, default=1.0)
     ap.add_argument("--bc-anchor-coeff", type=float, default=0.10, help="pure-BC anchor weight to stabilize early RL")
     ap.add_argument("--online-coeff", type=float, default=0.25)
@@ -85,6 +89,8 @@ def main() -> int:
         human_frac=args.human_frac,
         human_min_rating=args.human_min_rating,
         critic_weight=args.critic_weight,
+        critic_trunk_grad=args.critic_trunk_grad,
+        critic_warmup=args.critic_warmup,
         offline_coeff=args.offline_coeff,
         bc_anchor_coeff=args.bc_anchor_coeff,
         online_coeff=args.online_coeff,

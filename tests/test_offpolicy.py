@@ -24,7 +24,7 @@ from pokebot.imitation.dataset import (
     batch_windows,
     compute_shaped_rewards,
 )
-from pokebot.imitation.train import TrainConfig, load_policy, save_checkpoint, train as train_bc
+from pokebot.imitation.train import TrainConfig, load_policy, save_checkpoint, to_device, train as train_bc
 from pokebot.model.embed import EmbedConfig
 from pokebot.model.policy import MultiCriticTwoHot, PokePolicy, PolicyConfig, n_params
 from pokebot.rl.offpolicy import (
@@ -342,6 +342,47 @@ def test_bc_with_q_warmup_and_offpolicy_smoke_and_play(tmp_path: Path) -> None:
         spec = BattleSpec(0, packed[0], packed[1], seed=321, p1_agent="p", p2_agent="h")
         res = play_battles([spec], {"p": agent, "h": HeuristicAgent()}, pool, per_worker=1)
     assert len(res) == 1 and res[0].turns > 0
+
+
+def test_critic_warmup_and_trunk_grad(tmp_path: Path) -> None:
+    enc = StateEncoder(belief=BeliefFeatures())
+    path = _synthetic_shard(tmp_path, enc, n_traj=4, steps_per=8, include_reward=True, prefix="g")
+    shard = Shard.load(path)
+    starts = shard.data["traj_start"]
+    batch = to_device(batch_windows(shard, [(int(starts[i]), int(starts[i + 1])) for i in range(4)], 8),
+                      torch.device("cpu"))
+    torch.manual_seed(0)
+    model = PokePolicy(enc, _tiny_v2_cfg()).eval()
+
+    # critic_trunk_grad changes what the critics train, not what they output.
+    norm, outs = {}, {}
+    for g in (0.0, 0.5, 1.0):
+        model.zero_grad(set_to_none=True)
+        out = model.forward_with_q(batch, critic_trunk_grad=g)
+        out.q_logits.float().pow(2).mean().backward()
+        outs[g] = out.q_logits.detach()
+        assert any(float(p.grad.abs().sum()) > 0 for p in model.critics.parameters())
+        norm[g] = sum(float(p.grad.pow(2).sum()) for n, p in model.named_parameters()
+                      if not n.startswith("critics.") and p.grad is not None) ** 0.5
+    assert torch.allclose(outs[0.0], outs[1.0]) and torch.allclose(outs[0.5], outs[1.0], atol=1e-5)
+    assert norm[0.0] == 0 and norm[1.0] > 0 and abs(norm[0.5] / norm[1.0] - 0.5) < 1e-3
+
+    # Warm-up steps change only the critics; the steps after them train everything.
+    ckpt = tmp_path / "init.pt"
+    save_checkpoint(ckpt, model, {"belief": True, "features": True, "train": {"window": 8}})
+    init = {k: v.clone() for k, v in model.state_dict().items()}
+    cfg = OffPolicyConfig(total_steps=2, critic_warmup=3, critic_trunk_grad=0.0, online_coeff=0.0, batch_size=4,
+                          micro_batch=2, window=8, warmup=1, ema_decay=0.0, eval_every=5, save_every=3)
+    out_dir = tmp_path / "rl"
+    train_offpolicy(ckpt, [path], [], [path], out_dir, cfg, device="cpu")
+
+    def changed(step: int) -> set[str]:
+        sd = load_policy(out_dir / "snapshots" / f"step{step:06d}.pt")[0].state_dict()
+        return {k for k, v in sd.items() if not k.startswith("adv_norm") and not torch.equal(v, init[k])}
+
+    warm, end = changed(3), changed(5)
+    assert warm and all(k.startswith("critics.") for k in warm)
+    assert any(k.startswith("critics.") for k in end) and any(k.startswith("move") or "history" in k for k in end)
 
 
 def test_collect_buffer_round_end_to_end(tmp_path: Path) -> None:
