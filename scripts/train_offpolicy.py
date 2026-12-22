@@ -56,13 +56,19 @@ def main() -> int:
     ap.add_argument("--online-coeff", type=float, default=0.25)
     ap.add_argument("--entropy-coeff", type=float, default=0.003)
     ap.add_argument("--value-bce-weight", type=float, default=0.25)
-    ap.add_argument("--adv-mode", choices=["leaky_relu", "awr"], default="leaky_relu")
+    ap.add_argument("--online-scale", choices=["returns", "advantage"], default="returns",
+                    help="unit of the --online-coeff push: the spread of returns (Metamon), or of advantages "
+                         "(far stronger; runs before this option used it)")
+    ap.add_argument("--adv-mode", choices=["binary", "leaky_relu", "awr"], default="binary",
+                    help="weight of the logged moves: binary = keep or drop (Metamon); leaky_relu (used before "
+                         "binary existed) and awr grow with the critic's score")
     ap.add_argument("--adv-clip", type=float, default=15.0)
     ap.add_argument("--td-n", type=int, default=3)
     ap.add_argument("--gamma", type=float, default=0.999)
     ap.add_argument("--reward-scale", type=float, default=10.0)
     ap.add_argument("--target-tau", type=float, default=0.005)
-    ap.add_argument("--target-q-reduction", choices=["subset_min", "min", "mean"], default="subset_min")
+    ap.add_argument("--target-q-reduction", choices=["auto", "subset_min", "min", "mean"], default="auto",
+                    help="auto = subset_min with --online-coeff > 0, else mean (earlier runs: subset_min)")
     ap.add_argument("--ema-decay", type=float, default=0.995)
     ap.add_argument("--log-every", type=int, default=50)
     ap.add_argument("--eval-every", type=int, default=1000)
@@ -96,6 +102,7 @@ def main() -> int:
         online_coeff=args.online_coeff,
         entropy_coeff=args.entropy_coeff,
         value_bce_weight=args.value_bce_weight,
+        online_scale=args.online_scale,
         adv_mode=args.adv_mode,
         adv_clip=args.adv_clip,
         td_n=args.td_n,

@@ -170,6 +170,39 @@ def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):
 
 
 @needs_node
+def test_save_games_writes_training_shards(tiny_ckpt, tmp_path):
+    from pokebot.imitation.dataset import SHAPED_REWARD_WIN, STATE_KEYS, Shard, batch_windows
+    from pokebot.rl.train import RLConfig, Trainer
+
+    cfg = RLConfig(iters=1, games_per_iter=6, workers=1, per_worker=8, baselines="heuristic", save_games=True,
+                   ppo=PPOConfig(epochs=1, minibatch_steps=256))
+    tr = Trainer(tmp_path / "rl", cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
+    with WorkerPool(1) as pool:
+        trajs, _ = tr.collect(pool)
+    tr._save_games(trajs)
+    tr._save_games(trajs)  # a retried iteration replaces its shard instead of adding the games twice
+    files = list((tmp_path / "rl" / "games").glob("*.npz"))
+    assert [f.name for f in files] == ["it00001-0000.npz"]
+
+    sh = Shard.load(files[0])
+    assert sh.n_traj == len(trajs) and sh.n_steps == sum(map(len, trajs))
+    glob = tr.encoder.glob.slices
+    for i, t in enumerate(trajs):
+        lo, hi = sh.bounds(i)
+        assert sh.data["action"][lo:hi].tolist() == t.action.tolist()
+        assert bool(sh.data["traj_won"][i]) == (t.outcome > 0)
+        assert (sh.data["reward"][hi - 1] >= SHAPED_REWARD_WIN - 1) == (t.outcome > 0)
+        for k in STATE_KEYS:
+            np.testing.assert_array_equal(sh.data[k][lo:hi], t.states[k].astype(sh.data[k].dtype))
+        turn = t.states["global_feats"][:, glob["turn"].start]
+        np.testing.assert_allclose(sh.data["turn"][lo:hi], turn * 100, atol=0.5)
+        # The previous actions the loader rebuilds are the ones the policy saw while playing.
+        b = batch_windows(sh, [(lo, hi)], hi - lo)
+        np.testing.assert_array_equal(b["prev_action"][0], t.prev)
+    assert {int(x) for x in sh.data["traj_source"]} <= {1, 2}
+
+
+@needs_node
 def test_actor_processes_play_the_same_games(tiny_ckpt, tmp_path):
     from pokebot.rl.train import RLConfig, Trainer
 

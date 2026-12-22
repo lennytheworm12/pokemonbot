@@ -4,7 +4,7 @@
 
 Rerunning the same command resumes from runs/rl1/state.pt (its saved settings win over the
 flags, except --device, --iters, --hours, --micro-batch, --actors, --workers, --per-worker, --engine, --eval-every,
---[no-]eval-ema, --snapshot-cache and --recycle-every). Create runs/rl1/STOP to stop cleanly after the iteration.
+--[no-]eval-ema, --[no-]save-games, --snapshot-cache and --recycle-every). Create runs/rl1/STOP to stop cleanly after the iteration.
 Smoke test (tiny, a few minutes on CPU):
 
     python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl_smoke \
@@ -102,6 +102,9 @@ def main() -> int:
                     help="sample at most K distinct past snapshots per iteration (0=all)")
     ap.add_argument("--milestone-every", type=int, default=0,
                     help="retain past snapshots at multiples of N iters beyond --max-past (0=off)")
+    ap.add_argument("--save-games", action=argparse.BooleanOptionalAction, default=None,
+                    help="keep the learner's games in <out>/games as shards for train_offpolicy.py (default on "
+                         "for a new run; a resumed run keeps its setting unless this is given)")
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--engine", choices=["js", "native"], default=None,
                     help="battle simulator for the sim workers: js (@pkmn/sim) or native (Rust engine, build with "
@@ -120,7 +123,8 @@ def main() -> int:
                    eval_every=args.eval_every or 10, eval_games=args.eval_games, eval_vs=args.eval_vs, gate=args.gate,
                    baselines=args.baselines, seed=args.seed, gate_min=args.gate_min, anchors=",".join(anchors),
                    ema_decay=args.ema_decay, eval_ema=bool(args.eval_ema), value_warmup_iters=args.value_warmup,
-                   lr_end=args.lr_end, past_temperature=args.past_temperature, league_use_ema=args.league_use_ema,
+                   save_games=args.save_games is not False, lr_end=args.lr_end,
+                   past_temperature=args.past_temperature, league_use_ema=args.league_use_ema,
                    ppo=PPOConfig(lr=args.lr, temperature=args.temperature, micro_steps=args.micro_batch or 0,
                                  epochs=args.epochs, minibatch_steps=args.minibatch, grad_clip=args.grad_clip,
                                  ent_coef=args.ent_coef, value_peer_only=args.value_peer_only),
@@ -159,6 +163,8 @@ def main() -> int:
         tr.cfg.snapshot_cache = args.snapshot_cache
     if args.recycle_every is not None:
         tr.cfg.recycle_every = args.recycle_every
+    if args.save_games is not None:
+        tr.cfg.save_games = args.save_games
     reload_teams = False
     if args.teams and args.teams != tr.cfg.teams_dir:
         tr.cfg.teams_dir = args.teams

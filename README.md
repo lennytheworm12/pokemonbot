@@ -392,6 +392,9 @@ Every 10 iterations: a snapshot joins the league, and 200 greedy paired games vs
 heuristic_belief act as a gate (best.pt is kept; two evals below 45% vs bc2 roll back and halve the
 learning rate). State is saved every iteration: rerun the same command to resume.
 
+The learner's games are kept in `<out>/games` as training shards (about 6 MB per 512 games), which
+`scripts/train_offpolicy.py --buffer-shards "<out>/games/*.npz"` trains on. Turn it off with `--no-save-games`.
+
 ```bash
 python scripts/train_rl.py --init runs/bc2/best.pt --anchor bc2=runs/bc2/best.pt --out runs/rl1 --device cuda --variants
 powershell -ExecutionPolicy Bypass -File scripts\train_rl.ps1 -Name rl1 -Extra "--variants"   # detached on Windows

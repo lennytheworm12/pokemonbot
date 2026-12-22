@@ -16,7 +16,8 @@ One iteration:
 
 Outputs in `out_dir`: state.pt (resume), snapshots/itNNNNN.pt (loadable like any BC checkpoint,
 so scripts/rate.py and eval_policy.py take them), best.pt, metrics.jsonl, eval.jsonl, run.log;
-with ema_decay > 0 also ema.pt and snapshots/emaNNNNN.pt (the averaged weights).
+with ema_decay > 0 also ema.pt and snapshots/emaNNNNN.pt (the averaged weights); with save_games
+also games/itNNNNN-0000.npz (the learner's games, as shards for off-policy training).
 
 The KL reference is `ref_ckpt` (default: the init checkpoint), so a run can start from an RL
 checkpoint and still be pulled towards the BC policy.
@@ -39,6 +40,7 @@ import torch
 
 from ..agents import AGENTS
 from ..agents.learned import PolicyAgent
+from ..imitation.dataset import ShardWriter, played_trajectory
 from ..imitation.train import load_policy, save_checkpoint
 from ..sim import BattleSpec, RunStats, SimError, WorkerPool, play_battles
 from ..teams import TEAMS_DIR, FixedPool, Team, load_dir
@@ -86,6 +88,8 @@ class RLConfig:
     snapshot_cache: int = 12          # past snapshots kept loaded at once
     device: str = "cpu"
     seed: int = 0
+    save_games: bool = False          # keep the learner's games in out_dir/games as .npz shards, which
+                                      # scripts/train_offpolicy.py reads (--buffer-shards)
     lr_end: float = 0.0               # >0: decay lr linearly from ppo.lr to lr_end over iters
     past_temperature: float = 0.0     # >0: stochastic temperature for past snapshots during rollouts
     league_use_ema: bool = False      # add EMA snapshots instead of raw snapshots to league
@@ -380,6 +384,20 @@ class Trainer:
                 "n_vs": {k: v[1] for k, v in by_opp.items()}}
         return trajs, info
 
+    def _save_games(self, trajs: list) -> None:
+        """Write this iteration's trajectories as one shard, replacing any left by an attempt at the
+        same iteration that didn't finish."""
+        games, it = self.out / "games", self.iter + 1
+        for old in games.glob(f"it{it:05d}-*.npz"):
+            old.unlink()
+        w = ShardWriter(games, prefix=f"it{it:05d}", per_shard=len(trajs) + 1)
+        for t in trajs:
+            won = t.outcome > 0
+            w.add(played_trajectory(t.states, t.action, won, self.encoder),
+                  {"id": f"{self.out.name}_it{it:05d}_{t.battle}_{t.side}", "side": t.side, "won": won,
+                   "rating": 2000, "source": 1 if t.opponent == "self" else 2})  # as in collect_buffer.py
+        w.flush()
+
     def evaluate(self, pool: WorkerPool, model=None) -> dict[str, float]:
         """Greedy paired games (same teams and seed from both sides) on the whole team pool,
         the same setup as scripts/eval_policy.py, so numbers compare with BC's."""
@@ -410,6 +428,11 @@ class Trainer:
         cfg = self.cfg
         t0 = time.time()
         trajs, info = self.collect(pool)
+        if cfg.save_games:
+            try:
+                self._save_games(trajs)
+            except OSError as e:  # e.g. a full disk: lose the copy, not the training run
+                self.log(f"  could not save iteration {self.iter + 1}'s games: {e}")
         t1 = time.time()
         self._set_lr()
         beta = _lin(cfg.beta_start, cfg.beta_end, self.iter, cfg.beta_iters)

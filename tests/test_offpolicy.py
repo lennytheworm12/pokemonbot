@@ -29,8 +29,10 @@ from pokebot.model.embed import EmbedConfig
 from pokebot.model.policy import MultiCriticTwoHot, PokePolicy, PolicyConfig, n_params
 from pokebot.rl.offpolicy import (
     OffPolicyConfig,
+    advantage_weights,
     ema_update,
     offpolicy_loss,
+    returns_scale,
     td_n_targets,
     train_offpolicy,
 )
@@ -305,8 +307,8 @@ def test_bc_with_q_warmup_and_offpolicy_smoke_and_play(tmp_path: Path) -> None:
     assert bc_best.exists()
     assert (bc_dir / "ema.pt").exists()
 
-    # Stage 2: Off-policy AMAGO/AWR RL from bc_best on mixed human + buffer shards (both adv modes).
-    for mode in ("leaky_relu", "awr"):
+    # Stage 2: Off-policy AMAGO/AWR RL from bc_best on mixed human + buffer shards (all adv modes).
+    for mode in ("binary", "leaky_relu", "awr"):
         rl_dir = tmp_path / f"offrl_{mode}"
         rl_cfg = OffPolicyConfig(
             total_steps=4,
@@ -383,6 +385,68 @@ def test_critic_warmup_and_trunk_grad(tmp_path: Path) -> None:
     warm, end = changed(3), changed(5)
     assert warm and all(k.startswith("critics.") for k in warm)
     assert any(k.startswith("critics.") for k in end) and any(k.startswith("move") or "history" in k for k in end)
+
+
+def _loss_setup(tmp_path: Path):
+    enc = StateEncoder(belief=BeliefFeatures())
+    path = _synthetic_shard(tmp_path, enc, n_traj=6, steps_per=8, prefix="w")
+    shard = Shard.load(path)
+    starts = shard.data["traj_start"]
+    batch = to_device(batch_windows(shard, [(int(starts[i]), int(starts[i + 1])) for i in range(6)], 8),
+                      torch.device("cpu"))
+    torch.manual_seed(0)
+    model = PokePolicy(enc, _tiny_v2_cfg()).eval()
+    torch.manual_seed(1)
+    target = PokePolicy(enc, _tiny_v2_cfg()).eval()
+    return model, target, batch
+
+
+def test_advantage_weights_keep_or_drop_vs_scaled() -> None:
+    from pokebot.model.policy import RunningScale
+
+    adv = torch.tensor([-300.0, -1.0, 0.0, 1.0, 300.0])
+    norm = RunningScale()
+    norm.update(adv)
+    assert advantage_weights(adv, norm, OffPolicyConfig(adv_mode="binary")).tolist() == [0, 0, 0, 1, 1]
+    # The earlier rule: weight follows the size of the advantage, with a small floor.
+    w = advantage_weights(adv, norm, OffPolicyConfig(adv_mode="leaky_relu"))
+    scale = float(norm.scale())
+    assert w[:3].tolist() == pytest.approx([1e-3] * 3)
+    assert w[3:].tolist() == pytest.approx([1 / scale, 300 / scale])
+    with pytest.raises(ValueError):
+        advantage_weights(adv, norm, OffPolicyConfig(adv_mode="nope"))
+
+
+def test_online_push_is_measured_against_the_spread_of_returns(tmp_path: Path) -> None:
+    targets = torch.tensor([[0.0, 2000.0, 9e9]])
+    ok = torch.tensor([[True, True, False]])
+    assert float(returns_scale(targets, ok, OffPolicyConfig())) == pytest.approx(1000.0)
+    same = torch.full((1, 3), 700.0)
+    assert float(returns_scale(same, ok, OffPolicyConfig())) == pytest.approx(200.0)  # floor: 10% of a win
+    assert float(returns_scale(same, torch.zeros_like(ok), OffPolicyConfig())) == pytest.approx(200.0)
+
+    # Same critics and batch: the pushes differ exactly by the ratio of the two scales.
+    model, target, batch = _loss_setup(tmp_path)
+    model.adv_norm.ema_sq.fill_(20.0 ** 2)
+
+    def push(scale: str) -> float:
+        cfg = OffPolicyConfig(online_scale=scale, target_q_reduction="mean")
+        return offpolicy_loss(model, target, batch, cfg, update_norm=False)[1]["online_loss"]
+
+    ratio = push("advantage") / push("returns")
+    assert ratio >= 10.0 - 1e-3  # returns spread is at least 200, advantages here 20
+
+
+def test_auto_target_reduction_follows_online_coeff(tmp_path: Path) -> None:
+    model, target, batch = _loss_setup(tmp_path)
+
+    def critic(reduction: str, online: float) -> float:
+        cfg = OffPolicyConfig(target_q_reduction=reduction, online_coeff=online)
+        return offpolicy_loss(model, target, batch, cfg, update_norm=False)[1]["critic_ce"]
+
+    assert critic("mean", 0.0) != critic("subset_min", 0.0)
+    assert critic("auto", 0.0) == critic("mean", 0.0)
+    assert critic("auto", 0.25) == critic("subset_min", 0.25)
 
 
 def test_collect_buffer_round_end_to_end(tmp_path: Path) -> None:

@@ -104,6 +104,19 @@ def encode_trajectory(encoder: StateEncoder, steps: Sequence[dict[str, Any]],
     return out
 
 
+def played_trajectory(states: dict[str, np.ndarray], action: np.ndarray, won: bool,
+                      encoder: StateEncoder) -> dict[str, np.ndarray]:
+    """Shard arrays for one side of a battle our own agent played, from its stacked encoded states
+    ([T, ...] at full precision: the rewards come from HP changes) and actions."""
+    glob = states["global_feats"]
+    out = {k: states[k].astype(_DTYPES[k]) for k in STATE_KEYS}
+    out["action"] = np.asarray(action, np.int8)
+    out["kind"] = (glob[:, encoder.glob.slices["force_switch"].start] > 0.5).astype(np.int8)
+    out["turn"] = np.rint(glob[:, encoder.glob.slices["turn"].start].astype(np.float64) * 100).astype(np.int16)
+    out["reward"] = compute_shaped_rewards(states["mon_feats"].astype(np.float32), won, encoder)
+    return out
+
+
 class ShardWriter:
     """Collects encoded trajectories and writes a shard every `per_shard` of them."""
 
