@@ -12,3 +12,6 @@ where = ["src"]
 
 [tool.setuptools.package-data]
 pokebot = ["encoding/*.json"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
