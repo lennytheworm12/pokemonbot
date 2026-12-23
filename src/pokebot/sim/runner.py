@@ -93,7 +93,24 @@ def play_battles(
     stats: RunStats | None = None,
     batch_workers: bool = True,
     dedup_belief: bool = True,
+    fuse: bool = True,
 ) -> list[BattleResult]:
+    """Plays every spec and returns the results in spec order. With `fuse`, learned agents whose
+    networks have the same shape are scored together, in one call instead of one per agent."""
+    fused = {}
+    if fuse and sum(hasattr(a, "model") for a in agents.values()) > 1:
+        from ..agents.fused import fuse_agents  # imports torch, which rule-based agents don't need
+
+        fused = fuse_agents(agents)
+    try:
+        return _play(specs, agents, fused, pool, per_worker, keep_logs, stats, batch_workers, dedup_belief)
+    finally:
+        for group in {id(g): g for g in fused.values()}.values():
+            group.close()
+
+
+def _play(specs: Iterable[BattleSpec], agents: dict[str, Agent], fused: dict, pool: WorkerPool, per_worker: int,
+          keep_logs: bool, stats: RunStats | None, batch_workers: bool, dedup_belief: bool) -> list[BattleResult]:
     queue = list(specs)
     queue.reverse()  # pop() from the end keeps spec order
     total = len(queue)
@@ -142,9 +159,19 @@ def play_battles(
                 for d in b.pending:
                     who = b.spec.p1_agent if d.side == "p1" else b.spec.p2_agent
                     by_agent.setdefault(who, []).append((b, d))
+        asks = {who: [(d, b.rngs[d.side]) for b, d in items] for who, items in by_agent.items()}
+        answers: dict[str, list[str]] = {}
+        for who in asks:
+            if who in answers:
+                continue
+            if who in fused:
+                group = fused[who]
+                answers.update(group.act_many({w: a for w, a in asks.items() if fused.get(w) is group}))
+            else:
+                answers[who] = agents[who].act_many(asks[who])
         choices: dict[int, dict[str, str]] = {}
         for who, items in by_agent.items():
-            picked = agents[who].act_many([(d, b.rngs[d.side]) for b, d in items])
+            picked = answers[who]
             for (b, d), c in zip(items, picked):
                 choices.setdefault(b.spec.id, {})[d.side] = c
         out = {}

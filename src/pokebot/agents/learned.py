@@ -69,14 +69,13 @@ class PolicyAgent(Agent):
             if mem is not None and "pages" in mem:
                 self.history.release(mem["pages"])
 
+    def act_previews(self, items: list[tuple[Decision, random.Random]]) -> list[str | None]:
+        """Team previews lead as written; None for decisions the network has to make."""
+        return [self.act(d, rng) if d.is_team_preview else None for d, rng in items]
+
     def act_many(self, items: list[tuple[Decision, random.Random]]) -> list[str]:
-        out: list[str | None] = [None] * len(items)
-        todo = []
-        for i, (d, rng) in enumerate(items):
-            if d.is_team_preview:
-                out[i] = self.act(d, rng)  # lead as written
-            else:
-                todo.append(i)
+        out = self.act_previews(items)
+        todo = [i for i, c in enumerate(out) if c is None]
         if todo:
             picked = self._choose([items[i] for i in todo])
             for i, a in zip(todo, picked):
@@ -88,19 +87,35 @@ class PolicyAgent(Agent):
     def choose(self, d: Decision, rng: random.Random) -> Action:
         return self._choose([(d, rng)])[0]
 
+    def encode_items(self, items: list[tuple[Decision, random.Random]]) -> dict[str, np.ndarray]:
+        enc = self.encoder
+        if all(d.encoded is not None for d, _ in items):  # encoded by the sim workers
+            return enc.decode_worker_batch([d.encoded for d, _ in items])
+        return stack([enc.decode_worker(d.encoded) if d.encoded is not None else enc.encode(d.obs, d.features)
+                      for d, _ in items])
+
+    def recall(self, items: list[tuple[Decision, random.Random]]) -> list[dict[str, Any]]:
+        """Each decision's memory entry (a new one at the start of a battle)."""
+        return [self.memory.setdefault((d.battle, d.side), {"steps": [], "prev": NO_ACTION}) for d, _ in items]
+
+    def remember(self, mem: dict[str, Any], step: torch.Tensor) -> bool:
+        """Append a battle's new step vector. True if the battle has outgrown the window, so its
+        history has to be run in full; otherwise its kept history (mem["pages"]) still applies."""
+        mem["steps"].append(step)
+        pages = mem.setdefault("pages", [])
+        if len(mem["steps"]) > self.window:  # positions shift: the kept history no longer applies
+            mem["steps"] = mem["steps"][-self.window:]
+            self.history.release(pages)
+            mem["slid"] = True
+        return mem.get("slid", False)
+
     @torch.no_grad()
     def _forward(self, items: list[tuple[Decision, random.Random]]):
         """Score a batch of decisions: masked logits [N,13], value logits [N], the encoded
         states (numpy, batched) and each decision's memory entry. Appends this step's vector
         to each battle's history (the caller sets mem["prev"] once it has picked)."""
         m, dev = self.model, self.device
-        enc = self.encoder
-        if all(d.encoded is not None for d, _ in items):  # encoded by the sim workers
-            batch = enc.decode_worker_batch([d.encoded for d, _ in items])
-        else:
-            batch = stack([enc.decode_worker(d.encoded) if d.encoded is not None else enc.encode(d.obs, d.features)
-                           for d, _ in items])
-        mems = [self.memory.setdefault((d.battle, d.side), {"steps": [], "prev": NO_ACTION}) for d, _ in items]
+        batch, mems = self.encode_items(items), self.recall(items)
         flat = {k: torch.from_numpy(batch[k]).to(dev) for k in STEP_KEYS}
         prev = torch.tensor([mem["prev"] for mem in mems], device=dev)
         step, tokens, moves = m.encode_steps(flat, prev)
@@ -117,13 +132,7 @@ class PolicyAgent(Agent):
         [N, d] at that step, looking at the last `window` steps of the battle."""
         short, slid = [], []
         for i, (mem, s) in enumerate(zip(mems, step)):
-            mem["steps"].append(s)
-            pages = mem.setdefault("pages", [])
-            if len(mem["steps"]) > self.window:  # positions shift: the cached history no longer applies
-                mem["steps"] = mem["steps"][-self.window:]
-                self.history.release(pages)
-                mem["slid"] = True
-            (slid if mem.get("slid") else short).append(i)
+            (slid if self.remember(mem, s) else short).append(i)
         parts = []
         if short:
             parts.append(self.history.advance(step if not slid else step[short], [mems[i]["pages"] for i in short],
@@ -140,16 +149,20 @@ class PolicyAgent(Agent):
 
     def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
         logits, _, _, mems = self._forward(items)
-        out = []
         # One transfer from the GPU for the whole batch: waiting for it once per decision is slow.
         if self.greedy:
-            best = logits.argmax(-1).tolist()
-        else:
-            probs = torch.softmax(logits / self.temperature, -1).cpu().numpy().astype(np.float64)
-        for i, (d, rng) in enumerate(items):
-            a = best[i] if self.greedy else int(rng.choices(range(probs.shape[1]), weights=probs[i])[0])
+            return self.pick(items, mems, logits.argmax(-1).tolist())
+        return self.pick(items, mems, torch.softmax(logits / self.temperature, -1).cpu().numpy().astype(np.float64))
+
+    def pick(self, items: list[tuple[Decision, random.Random]], mems: list[dict[str, Any]],
+             picks: Any) -> list[Action]:
+        """Final actions, remembered as each battle's previous one. `picks` holds, per decision,
+        the best action (greedy) or the action probabilities to sample from."""
+        out = []
+        for (d, rng), mem, p in zip(items, mems, picks):
+            a = p if self.greedy else int(rng.choices(range(len(p)), weights=p)[0])
             if Action(a) not in d.legal:  # encoder mask and request legality should agree
                 a = d.legal[0].index
-            mems[i]["prev"] = a
+            mem["prev"] = a
             out.append(Action(a))
         return out

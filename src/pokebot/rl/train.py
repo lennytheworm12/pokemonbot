@@ -32,6 +32,7 @@ import os
 import random
 import time
 from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
@@ -384,13 +385,13 @@ class Trainer:
                 "n_vs": {k: v[1] for k, v in by_opp.items()}}
         return trajs, info
 
-    def _save_games(self, trajs: list) -> None:
-        """Write this iteration's trajectories as one shard, replacing any left by an attempt at the
-        same iteration that didn't finish."""
-        games, it = self.out / "games", self.iter + 1
+    def _save_games(self, trajs: list, it: int) -> None:
+        """Write iteration `it`'s trajectories as shards of 512 (a small one needs little extra
+        memory), replacing any left by an attempt at the same iteration that didn't finish."""
+        games = self.out / "games"
         for old in games.glob(f"it{it:05d}-*.npz"):
             old.unlink()
-        w = ShardWriter(games, prefix=f"it{it:05d}", per_shard=len(trajs) + 1)
+        w = ShardWriter(games, prefix=f"it{it:05d}", per_shard=512)
         for t in trajs:
             won = t.outcome > 0
             w.add(played_trajectory(t.states, t.action, won, self.encoder),
@@ -428,11 +429,11 @@ class Trainer:
         cfg = self.cfg
         t0 = time.time()
         trajs, info = self.collect(pool)
-        if cfg.save_games:
-            try:
-                self._save_games(trajs)
-            except OSError as e:  # e.g. a full disk: lose the copy, not the training run
-                self.log(f"  could not save iteration {self.iter + 1}'s games: {e}")
+        saving = None
+        if cfg.save_games:  # while the update runs: compressing takes a while and only reads the games
+            saver = ThreadPoolExecutor(1)
+            saving = saver.submit(self._save_games, trajs, self.iter + 1)
+            saver.shutdown(wait=False)
         t1 = time.time()
         self._set_lr()
         beta = _lin(cfg.beta_start, cfg.beta_end, self.iter, cfg.beta_iters)
@@ -445,6 +446,11 @@ class Trainer:
         )
         upd = ppo_update(self.model, self.ref, self.opt, trajs, cfg.ppo, self.dev, self.rng,
                          beta=beta, shaping=shaping, train_policy=not warm, peer_opponents=peer_opps)
+        if saving is not None:
+            try:
+                saving.result()
+            except OSError as e:  # e.g. a full disk: lose the copy, not the training run
+                self.log(f"  could not save iteration {self.iter + 1}'s games: {e}")
         if torch.cuda.is_available():
             torch.cuda.empty_cache()  # give the update's peak back to the actors sharing the GPU
         if self.ema is not None:
