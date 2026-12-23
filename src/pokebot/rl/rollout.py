@@ -64,7 +64,7 @@ class RolloutAgent(PolicyAgent):
         kw.setdefault("greedy", False)
         super().__init__(*args, **kw)
         self._open: dict[Any, list[dict[str, Any]]] = {}
-        self.finished: dict[tuple[int, str], list[dict[str, Any]]] = {}
+        self.finished: dict[tuple[int, str], dict[str, Any]] = {}
 
     def end_battle(self, battle: object) -> None:
         super().end_battle(battle)
@@ -72,7 +72,24 @@ class RolloutAgent(PolicyAgent):
             steps = self._open.pop((battle, side), None)
             if steps:
                 # battle is (run_key, spec.id); trajectories are looked up by spec id.
-                self.finished[(battle[1], side)] = steps  # type: ignore[index]
+                self.finished[(battle[1], side)] = self._arrays(steps)  # type: ignore[index]
+
+    def _arrays(self, steps: list[dict[str, Any]]) -> dict[str, Any]:
+        """A finished battle's steps as arrays, made right away so that only one copy of the
+        round's states (about 17 KB per decision) is ever in memory."""
+        if all(s["wire"] is not None for s in steps):
+            states = self.encoder.decode_worker_batch([s["wire"] for s in steps])
+        else:
+            rows = [s["state"] or vars(self.encoder.decode_worker(s["wire"])) for s in steps]
+            states = {k: np.stack([r[k] for r in rows]) for k in STATE_FIELDS}
+        return dict(
+            states={k: states[k] for k in STATE_FIELDS},
+            prev=np.asarray([s["prev"] for s in steps], np.int64),
+            action=np.asarray([s["action"] for s in steps], np.int64),
+            logp=np.asarray([s["logp"] for s in steps], np.float32),
+            value=np.asarray([s["value"] for s in steps], np.float32),
+            potential=np.asarray([s["potential"] for s in steps], np.float32),
+        )
 
     @torch.no_grad()
     def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
@@ -80,13 +97,16 @@ class RolloutAgent(PolicyAgent):
         logp_all = torch.log_softmax(logits.float() / self.temperature, -1).cpu().numpy()
         value = value.float().cpu().numpy()
         out = []
+        # Encoded by the sim workers: the bytes are the state. Slices of `batch` would keep the
+        # whole batch in memory until its last battle ends.
         for i, (d, rng) in enumerate(items):
             p = np.exp(logp_all[i].astype(np.float64))
             a = int(rng.choices(range(len(p)), weights=p)[0])
             if Action(a) not in d.legal:  # mask and request legality should agree
                 a = d.legal[0].index
             self._open.setdefault((d.battle, d.side), []).append({
-                "state": {k: batch[k][i] for k in STATE_FIELDS},
+                "wire": d.encoded,
+                "state": {k: batch[k][i] for k in STATE_FIELDS} if d.encoded is None else None,
                 "prev": mems[i]["prev"],
                 "action": a,
                 "logp": float(logp_all[i][a]),
@@ -101,15 +121,7 @@ class RolloutAgent(PolicyAgent):
         steps = self.finished.pop((battle_id, side), None)
         if not steps:
             return None
-        return Trajectory(
-            battle=battle_id, side=side,
-            states={k: np.stack([s["state"][k] for s in steps]) for k in STATE_FIELDS},
-            prev=np.asarray([s["prev"] for s in steps], np.int64),
-            action=np.asarray([s["action"] for s in steps], np.int64),
-            logp=np.asarray([s["logp"] for s in steps], np.float32),
-            value=np.asarray([s["value"] for s in steps], np.float32),
-            potential=np.asarray([s["potential"] for s in steps], np.float32),
-        )
+        return Trajectory(battle=battle_id, side=side, **steps)
 
     def clear(self) -> None:
         self._open.clear()

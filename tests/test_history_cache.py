@@ -52,4 +52,4 @@ def test_matches_full_window(window, activation):
     assert held + len(agent.history._free) == agent.history._pages  # no page lost or shared
     for mem in mems.values():
         agent.history.release(mem.get("pages", []))
-    assert agent.history._pages == 0 and not agent.history._kv  # nothing kept once all battles are over
+    assert agent.history._pages == 0 and not agent.history.kv  # nothing kept once all battles are over

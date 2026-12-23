@@ -23,6 +23,9 @@ PAGE = 8  # decisions per page
 
 
 class HistoryCache:
+    """The tables and page bookkeeping, plus `advance` for one model. Rows don't care which model
+    filled them, so models with the same layer sizes can share one (see pokebot.model.fused)."""
+
     def __init__(self, model: PokePolicy, device: torch.device):
         self.model = model
         self.device = device
@@ -35,7 +38,7 @@ class HistoryCache:
     def clear(self) -> None:
         self._free: list[int] = []
         self._pages = 0
-        self._kv: list[torch.Tensor] = []  # per layer: [rows, 2, heads, d / heads]
+        self.kv: list[torch.Tensor] = []  # per layer: [rows, 2, heads, d / heads]
 
     def release(self, pages: list[int]) -> None:
         """Take back a battle's pages (empties the list). With no battle left, the tables are
@@ -45,7 +48,7 @@ class HistoryCache:
         if len(self._free) == self._pages:
             self.clear()
 
-    def _new_page(self) -> int:
+    def new_page(self) -> int:
         if not self._free:
             old, self._pages = self._pages, max(64, 2 * self._pages)
             self._free = list(range(self._pages - 1, old - 1, -1))
@@ -54,40 +57,48 @@ class HistoryCache:
                 grown = torch.zeros(self._pages * PAGE, 2, self.heads, self.d // self.heads,
                                     device=self.device, dtype=dtype)
                 if old:
-                    grown[: old * PAGE] = self._kv[i]
-                    self._kv[i] = grown
+                    grown[: old * PAGE] = self.kv[i]
+                    self.kv[i] = grown
                 else:
-                    self._kv.append(grown)
+                    self.kv.append(grown)
         return self._free.pop()
+
+    def place(self, pages: list[list[int]], pos: list[int]) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+        """Rows for one new decision in each of N battles: (all rows of the battle so far [N, L],
+        the new decision's row [N], which of the rows are real [N, 1, 1, L]). Extends `pages`."""
+        N, L = len(pos), max(pos) + 1
+        table = np.zeros((N, (L + PAGE - 1) // PAGE), np.int64)
+        for i, (pg, t) in enumerate(zip(pages, pos)):
+            if t == len(pg) * PAGE:
+                pg.append(self.new_page())
+            table[i, : len(pg)] = pg
+        pos_np = np.asarray(pos, np.int64)
+        rows = (table[:, :, None] * PAGE + np.arange(PAGE)).reshape(N, -1)[:, :L]
+        seen = np.arange(L)[None, :] <= pos_np[:, None]
+        return (torch.from_numpy(rows).to(self.device), torch.from_numpy(rows[np.arange(N), pos_np]).to(self.device),
+                torch.from_numpy(seen).to(self.device)[:, None, None, :])
+
+    def attend(self, layer: int, qkv: torch.Tensor, rows: torch.Tensor, new: torch.Tensor,
+               seen: torch.Tensor) -> torch.Tensor:
+        """Attention output [N, d] of the new decisions, from their projected queries, keys and
+        values [N, 3 d]; keeps the keys and values."""
+        N = qkv.shape[0]
+        qkv = qkv.view(N, 3, self.heads, -1)
+        kv = self.kv[layer]
+        kv[new] = qkv[:, 1:]
+        k, v = kv[rows].permute(2, 0, 3, 1, 4).unbind(0)  # [N, heads, L, d / heads], the new one included
+        return F.scaled_dot_product_attention(qkv[:, 0].unsqueeze(2), k, v, attn_mask=seen).reshape(N, self.d)
 
     @torch.no_grad()
     def advance(self, step: torch.Tensor, pages: list[list[int]], pos: list[int]) -> torch.Tensor:
         """History output [N, d] for one new decision in each of N battles. `step` [N, d] are the
         new step vectors, `pos` how many decisions of each battle went through here before, and
         `pages` each battle's page list, extended here."""
-        N, L = len(pos), max(pos) + 1
-        n_pages = (L + PAGE - 1) // PAGE
-        table = np.zeros((N, n_pages), np.int64)
-        for i, (pg, t) in enumerate(zip(pages, pos)):
-            if t == len(pg) * PAGE:
-                pg.append(self._new_page())
-            table[i, : len(pg)] = pg
-        pos_np = np.asarray(pos, np.int64)
-        rows_np = (table[:, :, None] * PAGE + np.arange(PAGE)).reshape(N, -1)[:, :L]
-        rows = torch.from_numpy(rows_np).to(self.device)
-        new = torch.from_numpy(rows_np[np.arange(N), pos_np]).to(self.device)
-        seen = torch.from_numpy(np.arange(L)[None, :] <= pos_np[:, None]).to(self.device)[:, None, None, :]
-
-        x = step + self.model.pos(torch.from_numpy(pos_np).to(self.device))
-        shape = (N, self.heads, self.d // self.heads)
-        for la, kv in zip(self.layers, self._kv):
+        rows, new, seen = self.place(pages, pos)
+        x = step + self.model.pos(torch.tensor(pos, device=self.device))
+        for i, la in enumerate(self.layers):
             at = la.self_attn
-            q, k, v = F.linear(la.norm1(x), at.in_proj_weight, at.in_proj_bias).chunk(3, -1)
-            kv[new] = torch.stack([k.reshape(shape), v.reshape(shape)], 1).to(kv.dtype)
-            past = kv[rows]  # [N, L, 2, heads, d / heads], this decision included
-            a = F.scaled_dot_product_attention(
-                q.reshape(shape).unsqueeze(2), past[:, :, 0].transpose(1, 2), past[:, :, 1].transpose(1, 2),
-                attn_mask=seen)
-            x = x + at.out_proj(a.reshape(N, self.d))
+            qkv = F.linear(la.norm1(x), at.in_proj_weight, at.in_proj_bias)
+            x = x + at.out_proj(self.attend(i, qkv, rows, new, seen))
             x = x + la.linear2(la.activation(la.linear1(la.norm2(x))))
         return self.model.history_norm(x)

@@ -152,11 +152,12 @@ def test_training_loop_runs_and_resumes(tiny_ckpt, tmp_path):
 
     cfg = RLConfig(iters=2, games_per_iter=4, workers=1, per_worker=8, value_warmup_iters=1,
                    snapshot_every=1, eval_every=2, eval_games=4, eval_vs="bc,heuristic", gate="bc", gate_min=0.0,
-                   baselines="heuristic", ppo=PPOConfig(epochs=1, minibatch_steps=256))
+                   baselines="heuristic", save_games=True, ppo=PPOConfig(epochs=1, minibatch_steps=256))
     out = tmp_path / "rl"
     tr = Trainer(out, cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
     tr.run()
     assert tr.iter == 2
+    assert sorted(f.name for f in (out / "games").iterdir()) == ["it00001-0000.npz", "it00002-0000.npz"]
     assert (out / "snapshots" / "it00002.pt").exists() and (out / "best.pt").exists()
     lines = (out / "metrics.jsonl").read_text().splitlines()
     assert len(lines) == 2 and json.loads(lines[0])["value_only"] and not json.loads(lines[1])["value_only"]
@@ -179,8 +180,8 @@ def test_save_games_writes_training_shards(tiny_ckpt, tmp_path):
     tr = Trainer(tmp_path / "rl", cfg, str(tiny_ckpt), {"bc": str(tiny_ckpt)}, log=lambda m: None)
     with WorkerPool(1) as pool:
         trajs, _ = tr.collect(pool)
-    tr._save_games(trajs)
-    tr._save_games(trajs)  # a retried iteration replaces its shard instead of adding the games twice
+    tr._save_games(trajs, 1)
+    tr._save_games(trajs, 1)  # a retried iteration replaces its shard instead of adding the games twice
     files = list((tmp_path / "rl" / "games").glob("*.npz"))
     assert [f.name for f in files] == ["it00001-0000.npz"]
 
