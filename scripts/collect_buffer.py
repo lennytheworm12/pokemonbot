@@ -61,17 +61,22 @@ class BufferRecordingAgent(PolicyAgent):
     def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
         logits, _, batch, mems = self._forward(items)
         out: list[Action] = []
+        temps = []
+        for d, rng in items:
+            key = (d.battle, d.side)
+            if key not in self._battle_temp:
+                self._battle_temp[key] = rng.choice(self.temps)
+            temps.append(self._battle_temp[key])
+        # One transfer from the GPU for the whole batch: waiting for it once per decision is slow.
+        div = torch.tensor([t if t > 1e-4 else 1.0 for t in temps], dtype=torch.float32, device=logits.device)
+        best = logits.argmax(-1).tolist()
+        probs = torch.softmax(logits.float() / div[:, None], -1).cpu().numpy().astype(np.float64)
         for i, (d, rng) in enumerate(items):
             key = (d.battle, d.side)
-            temp = self._battle_temp.get(key)
-            if temp is None:
-                temp = rng.choice(self.temps)
-                self._battle_temp[key] = temp
-            if temp <= 1e-4:
-                a = int(logits[i].argmax())
+            if temps[i] <= 1e-4:
+                a = best[i]
             else:
-                p = torch.softmax(logits[i].float() / temp, -1).cpu().numpy().astype(np.float64)
-                a = int(rng.choices(range(len(p)), weights=p)[0])
+                a = int(rng.choices(range(probs.shape[1]), weights=probs[i])[0])
             if Action(a) not in d.legal:
                 a = d.legal[0].index
             mems[i]["prev"] = a

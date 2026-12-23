@@ -4,7 +4,8 @@
     play_battles(specs, {"bc": agent, "heuristic": HeuristicAgent()}, pool)
 
 The network looks at the battle so far, so the agent remembers, per battle, one vector per
-past decision (the step vectors, which don't change once computed) and the action it took.
+past decision (the step vectors, which don't change once computed) and the action it took. The
+history network's own work on past decisions is kept too (see pokebot.model.history_cache).
 Decisions from many battles are scored in one batch.
 """
 from __future__ import annotations
@@ -20,6 +21,7 @@ import torch
 from ..actions import Action
 from ..decision import Decision
 from ..encoding import stack
+from ..model.history_cache import HistoryCache
 from ..model.policy import NO_ACTION, STEP_KEYS
 from .base import Agent
 
@@ -38,7 +40,8 @@ class PolicyAgent(Agent):
         self.temperature = temperature
         self.device = torch.device(device)
         self.needs_belief = encoder.belief is not None
-        self.memory: dict[Any, dict[str, Any]] = {}  # battle -> {"steps": [tensor d], "prev": int}
+        self.memory: dict[Any, dict[str, Any]] = {}  # battle -> {"steps": [tensor d], "prev": int, ...}
+        self.history = HistoryCache(self.model, self.device)
         # Encode in the sim workers (in parallel) rather than on this process's one thread.
         self.encode_in_worker = encode_in_worker
         self._worker_encoder: tuple[str, dict[str, Any]] | None | bool = False
@@ -62,7 +65,9 @@ class PolicyAgent(Agent):
 
     def end_battle(self, battle: object) -> None:
         for side in ("p1", "p2"):
-            self.memory.pop((battle, side), None)
+            mem = self.memory.pop((battle, side), None)
+            if mem is not None and "pages" in mem:
+                self.history.release(mem["pages"])
 
     def act_many(self, items: list[tuple[Decision, random.Random]]) -> list[str]:
         out: list[str | None] = [None] * len(items)
@@ -100,41 +105,49 @@ class PolicyAgent(Agent):
         prev = torch.tensor([mem["prev"] for mem in mems], device=dev)
         step, tokens, moves = m.encode_steps(flat, prev)
 
-        # History windows: the last `window` steps of each battle, this one included.
-        hist = []
-        for mem, s in zip(mems, step):
-            mem["steps"].append(s)
-            if len(mem["steps"]) > self.window:
-                mem["steps"] = mem["steps"][-self.window:]
-            hist.append(mem["steps"])
-        # One stack and one masked copy for the whole batch (row-major order of `valid` is the
-        # order of `flat`), rather than two small device ops per decision.
-        lens = [len(h) for h in hist]
-        L = max(lens)
-        d_model = step.shape[-1]
-        valid_np = np.arange(L)[None, :] < np.asarray(lens)[:, None]
-        valid = torch.from_numpy(valid_np).to(dev)
-        flat = [s for h in hist for s in h]
-        x = torch.zeros(len(items), L, d_model, device=dev)
-        x[valid] = torch.stack(flat)
-        h = m.run_history(x, valid)
-        last = torch.tensor([len(hh) - 1 for hh in hist], device=dev)
-        h_t = h[torch.arange(len(items), device=dev), last]
+        h_t = self._history(mems, step)
         logits = m.score(h_t, tokens, moves)
         mask = torch.from_numpy(batch["action_mask"]).to(dev)
         logits = logits.masked_fill(~mask, -1e9)
         value = m.value_head(h_t).squeeze(-1)
         return logits, value, batch, mems
 
+    def _history(self, mems: list[dict[str, Any]], step: torch.Tensor) -> torch.Tensor:
+        """Appends each battle's new step vector [N, d] and returns the history network's output
+        [N, d] at that step, looking at the last `window` steps of the battle."""
+        short, slid = [], []
+        for i, (mem, s) in enumerate(zip(mems, step)):
+            mem["steps"].append(s)
+            pages = mem.setdefault("pages", [])
+            if len(mem["steps"]) > self.window:  # positions shift: the cached history no longer applies
+                mem["steps"] = mem["steps"][-self.window:]
+                self.history.release(pages)
+                mem["slid"] = True
+            (slid if mem.get("slid") else short).append(i)
+        parts = []
+        if short:
+            parts.append(self.history.advance(step if not slid else step[short], [mems[i]["pages"] for i in short],
+                                              [len(mems[i]["steps"]) - 1 for i in short]))
+        if slid:  # full windows, all of the same length
+            x = torch.stack([s for i in slid for s in mems[i]["steps"]]).view(len(slid), self.window, -1)
+            valid = torch.ones(x.shape[:2], dtype=torch.bool, device=x.device)
+            parts.append(self.model.run_history(x, valid)[:, -1])
+        if len(parts) == 1:
+            return parts[0]
+        back = np.empty(len(mems), np.int64)
+        back[short + slid] = np.arange(len(mems))
+        return torch.cat(parts)[torch.from_numpy(back).to(step.device)]
+
     def _choose(self, items: list[tuple[Decision, random.Random]]) -> list[Action]:
         logits, _, _, mems = self._forward(items)
         out = []
+        # One transfer from the GPU for the whole batch: waiting for it once per decision is slow.
+        if self.greedy:
+            best = logits.argmax(-1).tolist()
+        else:
+            probs = torch.softmax(logits / self.temperature, -1).cpu().numpy().astype(np.float64)
         for i, (d, rng) in enumerate(items):
-            if self.greedy:
-                a = int(logits[i].argmax())
-            else:
-                p = torch.softmax(logits[i] / self.temperature, -1).cpu().numpy().astype(np.float64)
-                a = int(rng.choices(range(len(p)), weights=p)[0])
+            a = best[i] if self.greedy else int(rng.choices(range(probs.shape[1]), weights=probs[i])[0])
             if Action(a) not in d.legal:  # encoder mask and request legality should agree
                 a = d.legal[0].index
             mems[i]["prev"] = a

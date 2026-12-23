@@ -115,3 +115,4 @@ class RolloutAgent(PolicyAgent):
         self._open.clear()
         self.finished.clear()
         self.memory.clear()
+        self.history.clear()
